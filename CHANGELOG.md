@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.3.0 — Equipe: foto e áudio nas conversas e comunicados, foto de prova nas tarefas (fases 5 e 6)
+
+- Conversas da Equipe (Gestão, Geral e privadas): botões 📷 e 🎤 enviam foto ou áudio (com ou sem texto). Comunicado pode levar foto ou áudio. Tarefa pode "Pedir foto de prova ao concluir": quem faz só conclui tirando a foto; a gestão e quem fez veem em "Ver foto de prova".
+- Privacidade: os arquivos ficam na parte privada do servidor de mídia (`eq/`, que o endereço público não serve) e só voltam por `/equipe/midia` com a mesma regra de acesso (conversa privada só para os dois; comunicado para a equipe; prova para a gestão e quem fez), sem cache público. Ninguém usa o arquivo enviado por outra pessoa.
+- Mesmos limites e formatos das Mensagens (foto JPG/PNG/WebP até 8 MiB; áudio MP3/OGG/M4A até 16 MiB). Colunas novas aditivas.
+- Testes: `tests/worker_equipe.js` (111) e `tests/equipe_ui.py` (141).
+
 ## 8.2.0 — Equipe: dúvidas prioritárias e entendimento confirmado
 
 - Funcionárias registram dúvidas junto dos comunicados: visíveis à equipe ou, com Sigilo, apenas à autora e gestão. Pendências têm prioridade; gestão encaminha para conversa privada ou Geral, registra orientação e a autora confirma que entendeu ou reabre a dúvida.

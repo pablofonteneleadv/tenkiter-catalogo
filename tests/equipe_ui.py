@@ -21,10 +21,12 @@ def estado_novo(publica):
 def duvida_fixture(ident=1, sigilo=False, minha=False, estado='nova'):
     return dict(id=ident, autor='88999990001' if minha else '88999990002', autor_nome='Pablo' if minha else 'Iara', texto='Como conferir o tamanho antes de entregar?', sigilo=sigilo, comunicado=None, estado=estado, sala='', gestor_nome='', resposta='', em='2026-11-27T14:00:00Z', minha=minha, podeConversar=False)
 
+JPG_BYTES = bytes.fromhex('ffd8ffe000104a46494600010100000100010000ffd9')
+
 def instalar(ctx, st):
     def rota(route):
         req = route.request; u = urlparse(req.url); p = u.path; q = parse_qs(u.query)
-        corpo = json.loads(req.post_data or '{}') if req.method == 'POST' else {}
+        corpo = json.loads(req.post_data or '{}') if req.method == 'POST' and p != '/equipe/anexo' else {}
         st['chamadas'].append((req.method, p, corpo))
         J = lambda d, s=200: route.fulfill(status=s, content_type='application/json', body=json.dumps(d))
         if p == '/equipe/inicio':
@@ -37,7 +39,9 @@ def instalar(ctx, st):
             st['tarefas'].insert(0, {'id': 3, 'titulo': corpo['titulo'], 'detalhe': corpo.get('detalhe', ''), 'para': 'Todas' if corpo['para'] == 'todos' else 'Iara', 'minha': corpo['para'] == 'todos', 'prazo': corpo.get('prazo', ''), 'repete': corpo.get('repete', ''), 'criador': 'Pablo', 'feita': None, 'atrasada': False}); return J({'ok': True, 'id': 3})
         if p == '/equipe/tarefa/feita':
             for t in st['tarefas']:
-                if t['id'] == corpo['tarefa']: t['feita'] = None if corpo.get('desfazer') else {'por': 'Pablo', 'em': '2026-11-27T13:20:00Z'}
+                if t['id'] == corpo['tarefa']:
+                    if t.get('prova') and not corpo.get('desfazer') and not corpo.get('anexo'): return J({'ok': False, 'erro': 'Esta tarefa pede uma foto de prova.', 'pedeProva': True}, 400)
+                    t['feita'] = None if corpo.get('desfazer') else {'por': 'Pablo', 'em': '2026-11-27T13:20:00Z', 'prova': bool(corpo.get('anexo')), 'dia': 'unica'}
             return J({'ok': True})
         if p == '/equipe/tarefa/apagar': st['tarefas'] = [t for t in st['tarefas'] if t['id'] != corpo['tarefa']]; return J({'ok': True})
         if p == '/equipe/comunicado/apagar': st['coms'] = [c for c in st['coms'] if c['id'] != corpo['comunicado']]; return J({'ok': True})
@@ -77,7 +81,9 @@ def instalar(ctx, st):
             return J({'ok': True, 'sala': sala, 'mensagens': [m for m in st['msgs'].setdefault(sala, []) if m['id'] > depois]})
         if p == '/equipe/mensagem':
             sala = corpo.get('sala') or ('p:88999990001:' + corpo['com']); l = st['msgs'].setdefault(sala, [])
-            l.append({'id': 100 + len(l), 'minha': True, 'autor': 'Pablo', 'texto': corpo['texto'], 'em': '2026-11-27T13:05:00Z'}); return J({'ok': True, 'sala': sala, 'id': 100 + len(l)})
+            l.append({'id': 100 + len(l), 'minha': True, 'autor': 'Pablo', 'texto': corpo['texto'], 'em': '2026-11-27T13:05:00Z', 'anexo': 'imagem' if corpo.get('anexo') else ''}); return J({'ok': True, 'sala': sala, 'id': 100 + len(l)})
+        if p == '/equipe/anexo': st['uploads'] = st.get('uploads', 0) + 1; return J({'ok': True, 'anexo': 'eq/202611/' + 'a' * 24 + '.jpg', 'tipo': q.get('tipo', [''])[0]})
+        if p == '/equipe/midia': st['midias'] = st.get('midias', []) + [u.query]; return route.fulfill(status=200, content_type='image/jpeg', body=JPG_BYTES)
         return J({'ok': False, 'erro': 'rota'}, 404)
     ctx.route('**/equipe/**', rota)
     ctx.route('**/script.google.com/**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"ok":false}'))
@@ -122,14 +128,31 @@ with sync_playwright() as pw:
         chk(f'{w}: Conversas: grupos Gestão e Geral em destaque, com não lidas', pg.locator('.sala[data-sala=gestao]').count() == 1 and '1' in pg.inner_text('.sala[data-sala=geral] .tk-selo'))
         pg.click('.sala[data-sala=geral]'); pg.wait_for_selector('.bal')
         chk(f'{w}: abrir o Geral mostra as mensagens com o nome de quem escreveu', 'Iara' in pg.inner_text('.bal') and 'Bom dia, equipe!' in pg.inner_text('.bal'))
-        pg.fill('.escrever textarea', 'Bom dia! Hoje chega mercadoria.'); pg.click('.escrever button'); pg.wait_for_selector('.bal.minha')
+        pg.fill('.escrever textarea', 'Bom dia! Hoje chega mercadoria.'); pg.click('.escrever button[type=submit]'); pg.wait_for_selector('.bal.minha')
         chk(f'{w}: enviar mensagem no grupo', any(c[1] == '/equipe/mensagem' and c[2].get('sala') == 'geral' for c in st['chamadas']) and 'Hoje chega mercadoria' in pg.inner_text('.bal.minha'))
         if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_grupo_390.png'))
         pg.go_back(); pg.wait_for_selector('.sala[data-sala=geral]')
         chk(f'{w}: Voltar do celular sai da conversa e volta para a lista', pg.locator('.escrever').count() == 0)
         pg.locator('summary', has_text='Conversa privada').click(); pg.locator('details button', has_text='Iara').click(); pg.wait_for_selector('.escrever')
-        pg.fill('.escrever textarea', 'me ajuda na vitrine?'); pg.click('.escrever button'); pg.wait_for_selector('.bal.minha')
+        pg.fill('.escrever textarea', 'me ajuda na vitrine?'); pg.click('.escrever button[type=submit]'); pg.wait_for_selector('.bal.minha')
         chk(f'{w}: conversa privada com uma colega', any(c[1] == '/equipe/mensagem' and c[2].get('com') == '88999990002' for c in st['chamadas']))
+        # fases 5 e 6: foto na conversa (vai pela parte privada) e tarefa com foto de prova
+        with pg.expect_file_chooser() as fc: pg.click('.escrever button[aria-label="Enviar foto"]')
+        fc.value.set_files({'name': 'vitrine.jpg', 'mimeType': 'image/jpeg', 'buffer': JPG_BYTES})
+        pg.wait_for_selector('.bal.minha .eq-midia img')
+        chk(f'{w}: foto enviada na conversa aparece no balão (carregada com a sessão, não por link público)', any(c[1] == '/equipe/mensagem' and c[2].get('anexo', '').startswith('eq/') for c in st['chamadas']) and any(m.startswith('msg=') for m in st.get('midias', [])))
+        if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_foto_390.png'))
+        pg.go_back(); pg.wait_for_selector('.sala[data-sala=geral]')
+        st['tarefas'].insert(0, {'id': 9, 'titulo': 'Foto da vitrine pronta', 'detalhe': '', 'para': 'Pablo', 'minha': True, 'prazo': '', 'repete': '', 'criador': 'Karla', 'feita': None, 'atrasada': False, 'prova': True})
+        pg.click('#eq-aba-tarefas'); pg.evaluate('window.TKEquipe && TKEquipe.recarregar && TKEquipe.recarregar()'); pg.wait_for_selector('[data-tarefa="9"]', timeout=25000)
+        chk(f'{w}: tarefa avisa que pede foto de prova', 'pede foto de prova' in pg.inner_text('[data-tarefa="9"]'))
+        with pg.expect_file_chooser() as fc: pg.locator('[data-tarefa="9"] input[type=checkbox]').check()
+        fc.value.set_files({'name': 'prova.jpg', 'mimeType': 'image/jpeg', 'buffer': JPG_BYTES})
+        pg.wait_for_function("document.querySelector('[data-tarefa=\"9\"]').textContent.includes('feita por')", timeout=15000)
+        chk(f'{w}: concluir tarefa com prova envia a foto junto', any(c[1] == '/equipe/tarefa/feita' and c[2].get('tarefa') == 9 and c[2].get('anexo', '').startswith('eq/') for c in st['chamadas']))
+        pg.locator('[data-tarefa="9"] button', has_text='Ver foto de prova').click(); pg.wait_for_selector('[data-tarefa="9"] .eq-midia img')
+        chk(f'{w}: "Ver foto de prova" mostra a foto', any(m.startswith('tarefa=9') for m in st.get('midias', [])))
+        pg.click('#eq-aba-conversas'); pg.wait_for_selector('.sala[data-sala=geral]')
         alvos = pg.evaluate("[...document.querySelectorAll('button, summary, textarea')].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect()).filter(r=>r.height<44||r.width<44).length")
         chk(f'{w}: toques de pelo menos 44 px', alvos == 0, alvos)
         chk(f'{w}: sem rolagem horizontal', pg.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'))

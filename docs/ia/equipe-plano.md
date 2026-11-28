@@ -15,8 +15,8 @@ Tirar o trabalho do **celular pessoal** das funcionárias. Toda comunicação de
 2. Grupos Gestão e Geral + conversas privadas — **feito (8.0.0)**.
 3. Gestão definida pelas permissões, sem lista na tela — **esta PR (8.1.0)** + publicação manual do Apps Script (passo P1).
 4. Tarefas gerais e individuais — **esta PR (8.1.0)**.
-5. Foto e áudio nas conversas e comunicados — **pendente (fase 5)**.
-6. Foto de prova ao concluir tarefa — **pendente (fase 6)**.
+5. Foto e áudio nas conversas e comunicados — **feito (8.3.0)**.
+6. Foto de prova ao concluir tarefa — **feito (8.3.0)**.
 7. Congelar os grupos de gestão do WhatsApp — **pendente (fase 7, depende de data do Pablo)**.
 
 ## 2. Decisões do Pablo (não mudar sem pedir)
@@ -93,3 +93,8 @@ Regras para todas: branch `ia/equipe-<assunto>-<AAAAMMDD>`; testes antes/depois 
 - Worker: `node tests/worker_equipe.js` com **Node 24** (precisa de `node:sqlite`).
 - Tela: servir a raiz (`python -m http.server 8795 --bind 127.0.0.1`) e `TK_BASE=http://127.0.0.1:8795/ PYTHONUTF8=1 python tests/equipe_ui.py`. Capturas em `tests/saida/` (não commitar).
 - Vizinhos para comparar base × candidata: `worker_app_pin.js`, `worker_esteira.js`, `worker_mensagens_conversa.js`, `app_troca_pessoa_ui.py`.
+
+## Checkpoint 28/11/2026 (Claude)
+- Revisão da PR 534 (fase 4B, Mensageiro só com permissão explícita, sem rodapés): três testes do Mensageiro estavam com a regra antiga (catálogo abria conversas) e foram ajustados; demais vizinhos iguais à base.
+- Apps Script Catálogo 4.32 e RH 3.40 conferidos no ar (`equipeGestao: true`). Achado: o padrão do Apps Script dava o Mensageiro ao perfil "Equipe catálogo 1"; Catálogo **4.33** e RH **3.41** (Cofre) tiram esse padrão — **aguardando publicação manual do Pablo**.
+- Fases 5 e 6 feitas nesta continuação (8.3.0). Resta só a fase 7 (data do Pablo, P3).

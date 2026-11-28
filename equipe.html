@@ -35,6 +35,9 @@
   .bal.minha { align-self:flex-end; background:#fff1df; }
   .bal .quem { font-size:.75rem; font-weight:700; color:var(--laranja-txt); } .bal .h { font-size:.7rem; color:#777; text-align:right; }
   .bal .t { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .eq-midia img { display:block; max-width:min(260px,100%); max-height:320px; border-radius:10px; cursor:zoom-in; margin:4px 0; }
+  .eq-midia audio { display:block; width:min(260px,100%); margin:4px 0; }
+  .escrever > .tk-btn-sec { flex:0 0 48px; min-width:48px; padding:0; }
   .escrever { position:sticky; bottom:70px; display:flex; gap:8px; background:var(--cinza); padding:8px 0; }
   .escrever textarea, .card textarea, .card input { font:inherit; }
   .escrever textarea { flex:1; min-height:44px; max-height:140px; resize:vertical; }
@@ -110,6 +113,31 @@
       return j;
     } catch (e) { return { ok: false, semRede: true, erro: 'Sem conexão. Verifique a internet e tente de novo.' }; }
   }
+  /* Fases 5 e 6 (28/11): foto e áudio. O arquivo vai para a parte privada do servidor (/equipe/anexo) e volta só por /equipe/midia,
+   * com a mesma regra de acesso da conversa, do comunicado ou da tarefa. */
+  function escolherArquivo(accept) {
+    return new Promise((ok) => { const i = el('input'); i.type = 'file'; i.accept = accept; i.hidden = true; document.body.appendChild(i); let feito = false;
+      i.addEventListener('change', () => { feito = true; const f = i.files && i.files[0]; i.remove(); ok(f || null); });
+      window.addEventListener('focus', () => setTimeout(() => { if (!feito) { i.remove(); ok(null); } }, 1500), { once: true }); i.click(); });
+  }
+  async function subirArquivo(tipo, arquivo) {
+    const s = typeof getSessao === 'function' ? getSessao() : null; if (!s) return { ok: false, erro: 'Entre na sua conta para enviar.' };
+    const fim = window.TKOcupado ? TKOcupado.inicio('enviando o arquivo') : null;
+    try {
+      const r = await fetch(INSTAGRAM_URL + '/equipe/anexo?tipo=' + encodeURIComponent(tipo), { method: 'POST', headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao, 'Content-Type': 'application/octet-stream' }, body: arquivo });
+      return (await r.json().catch(() => null)) || { ok: false, erro: 'Não consegui enviar o arquivo agora. Tente de novo.' };
+    } catch (e) { return { ok: false, erro: 'Sem conexão. Verifique a internet e tente de novo.' }; } finally { if (fim) fim(); }
+  }
+  function midiaEl(consulta, tipo, rotulo) {
+    const caixa = el('div', 'eq-midia'); const s = typeof getSessao === 'function' ? getSessao() : null; if (!s) return caixa;
+    fetch(INSTAGRAM_URL + '/equipe/midia?' + consulta, { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } }).then((r) => r.ok ? r.blob() : null).then((bl) => {
+      if (!bl) { caixa.appendChild(el('span', 'meta', 'Arquivo indisponível.')); return; }
+      const u = URL.createObjectURL(bl);
+      if (tipo === 'imagem') { const im = el('img'); im.alt = rotulo || 'Foto'; im.loading = 'lazy'; im.decoding = 'async'; im.src = u; im.addEventListener('click', () => { if (window.TKFotoGrande) TKFotoGrande.abrir({ itens: [{ url: u }] }); }); caixa.appendChild(im); }
+      else { const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.src = u; a.setAttribute('aria-label', rotulo || 'Áudio'); caixa.appendChild(a); }
+    }).catch(() => caixa.appendChild(el('span', 'meta', 'Sem conexão para abrir o arquivo.')));
+    return caixa;
+  }
   const chave = () => { const s = typeof getSessao === 'function' ? getSessao() : null; return s ? 'tk_equipe_v1:' + s.whatsapp : ''; };
   const guardado = () => { try { return JSON.parse(localStorage.getItem(chave()) || 'null'); } catch (e) { return null; } };
   const guardar = (j) => { try { localStorage.setItem(chave(), JSON.stringify(j)); } catch (e) { /* sem espaço: segue */ } };
@@ -160,6 +188,7 @@
       k.appendChild(el('h3', '', (c.importante ? '📌 ' : '') + c.titulo));
       k.appendChild(el('div', 'meta', c.autor + ' · ' + hora(c.em)));
       if (c.texto) k.appendChild(el('div', 'txt', c.texto));
+      if (c.anexo) k.appendChild(midiaEl('comunicado=' + c.id, c.anexo, 'Anexo do comunicado ' + c.titulo));
       if (!c.confirmado && !c.duvidaPendente) k.appendChild(botao('Entendi e não tenho dúvidas', c.importante ? 'tk-btn-prim' : 'tk-btn-sec', async (ev) => {
         ev.target.disabled = true; const r = await api('/equipe/lido', 'POST', { comunicado: c.id, entendimento: true });
         if (!r.ok) { ev.target.disabled = false; TKAviso.erro(r.erro || 'Não consegui confirmar agora.'); return; }
@@ -202,17 +231,25 @@
     const x = el('textarea', 'tk-campo'); x.name = 'texto'; x.maxLength = 2000; x.rows = 4; x.placeholder = 'Mensagem'; x.setAttribute('aria-label', 'Mensagem do comunicado');
     const imp = el('label', 'lista-pessoas'); const ci = el('input'); ci.type = 'checkbox'; ci.name = 'importante'; imp.appendChild(ci); imp.appendChild(document.createTextNode(' Importante (avisa mesmo fora do horário e fica no topo)'));
     const enviar = el('button', 'tk-btn-prim', 'Publicar para a equipe'); enviar.type = 'submit';
+    let anexoC = null; const anexoInfo = el('span', 'meta');
+    const anexar = el('div', 'linha');
+    [['📷 Foto', 'imagem', 'image/*'], ['🎤 Áudio', 'áudio', 'audio/*']].forEach(([rot, tipo, acc]) => anexar.appendChild(botao(rot, 'tk-btn-sec', async () => {
+      const arq = await escolherArquivo(acc); if (!arq) return; anexoInfo.textContent = 'Enviando…';
+      const r = await subirArquivo(tipo, arq); if (!r.ok) { anexoInfo.textContent = ''; TKAviso.erro(r.erro || 'Não consegui enviar o arquivo.'); return; }
+      anexoC = r.anexo; anexoInfo.textContent = (tipo === 'imagem' ? 'Foto' : 'Áudio') + ' pronto para publicar.';
+    })));
+    anexar.appendChild(anexoInfo);
     if (origemComunicado) {
       d.open = true;
       f.appendChild(el('p', 'meta', origemComunicado.sigilo ? 'A dúvida é sigilosa. Escreva uma orientação geral, sem nomes nem detalhes que identifiquem a pessoa.' : 'Revise a orientação antes de publicar para toda a equipe.'));
       if (!origemComunicado.sigilo) x.value = origemComunicado.resposta || '';
     }
-    [t, x, imp, enviar].forEach((n) => { f.appendChild(n); if (n !== enviar) n.style.marginBottom = '8px'; });
+    [t, x, anexar, imp, enviar].forEach((n) => { f.appendChild(n); if (n !== enviar) n.style.marginBottom = '8px'; });
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); if (!t.value.trim()) { TKAviso.aviso('Escreva o título do comunicado.'); t.focus(); return; }
       if (enviar.disabled) return;
       if (origemComunicado && origemComunicado.sigilo && !confirm('Publicar esta orientação para toda a equipe? Confira se o texto não identifica quem fez a pergunta nem revela detalhes sigilosos.')) return;
-      enviar.disabled = true; const corpo = { titulo: t.value, texto: x.value, importante: ci.checked }; if (origemComunicado) corpo.origemDuvida = origemComunicado.id;
+      enviar.disabled = true; const corpo = { titulo: t.value, texto: x.value, importante: ci.checked }; if (origemComunicado) corpo.origemDuvida = origemComunicado.id; if (anexoC) corpo.anexo = anexoC;
       const r = await api('/equipe/comunicado', 'POST', corpo); enviar.disabled = false;
       if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui publicar agora.'); return; }
       concluirFormulario(f); origemComunicado = null; abertos.delete('comunicado');
@@ -337,7 +374,12 @@
       const lb = el('label', 'lista-pessoas'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!t.feita; cb.disabled = !t.minha && !estado.eu.gestao;
       cb.setAttribute('aria-label', (t.feita ? 'Desmarcar: ' : 'Marcar como feita: ') + t.titulo);
       cb.addEventListener('change', async () => {
-        cb.disabled = true; const r = await api('/equipe/tarefa/feita', 'POST', { tarefa: t.id, desfazer: !cb.checked }); cb.disabled = false;
+        let anexo;
+        if (cb.checked && t.prova) {   // fase 6: tarefa que pede foto de prova só conclui com a foto
+          const arq = await escolherArquivo('image/*'); if (!arq) { cb.checked = false; TKAviso.aviso('Tire a foto de prova para concluir esta tarefa.'); return; }
+          cb.disabled = true; const up = await subirArquivo('imagem', arq); if (!up.ok) { cb.disabled = false; cb.checked = false; TKAviso.erro(up.erro || 'Não consegui enviar a foto.'); return; } anexo = up.anexo;
+        }
+        cb.disabled = true; const r = await api('/equipe/tarefa/feita', 'POST', Object.assign({ tarefa: t.id, desfazer: !cb.checked }, anexo ? { anexo } : {})); cb.disabled = false;
         if (!r.ok) { cb.checked = !cb.checked; TKAviso.erro(r.erro || 'Não consegui marcar agora.'); return; }
         await carregarTarefas();
       });
@@ -345,7 +387,9 @@
       const info = [t.para === 'Todas' ? 'Para todas' : 'Para ' + t.para, t.repete === 'diaria' ? 'todo dia' : t.repete === 'semanal' ? 'toda semana' : '', t.prazo ? 'prazo ' + t.prazo.split('-').reverse().join('/') : ''].filter(Boolean).join(' · ');
       k.appendChild(el('div', 'meta', info));
       if (t.detalhe) k.appendChild(el('div', 'txt', t.detalhe));
+      if (t.prova && !t.feita) k.appendChild(el('div', 'meta', '📷 pede foto de prova'));
       if (t.feita) k.appendChild(el('div', 'lido', '✔ feita por ' + t.feita.por + ' · ' + hora(t.feita.em)));
+      if (t.feita && t.feita.prova) { const ver = botao('Ver foto de prova', 'tk-btn-texto', () => { ver.replaceWith(midiaEl('tarefa=' + t.id + '&dia=' + encodeURIComponent(t.feita.dia), 'imagem', 'Foto de prova: ' + t.titulo)); }); k.appendChild(ver); }
       else if (t.atrasada) k.appendChild(el('div', 'meta', '⚠ atrasada'));
       if (estado.eu.gestao) k.appendChild(botao('Excluir', 'tk-btn-texto', async () => {
         if (!confirm('Excluir a tarefa "' + t.titulo + '"? Ela sai da lista de todas.')) return;
@@ -366,11 +410,12 @@
     [['', 'Uma vez'], ['diaria', 'Todo dia'], ['semanal', 'Toda semana']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; rep.appendChild(o); });
     const prazo = el('input', 'tk-campo'); prazo.type = 'date'; prazo.name = 'prazo'; prazo.setAttribute('aria-label', 'Prazo (opcional)');
     const linha = el('div', 'linha'); [para, rep, prazo].forEach((n) => linha.appendChild(n));
+    const pv = el('label', 'lista-pessoas'); const cp = el('input'); cp.type = 'checkbox'; cp.name = 'prova'; pv.appendChild(cp); pv.appendChild(document.createTextNode(' Pedir foto de prova ao concluir'));
     const enviar = el('button', 'tk-btn-prim', 'Criar tarefa'); enviar.type = 'submit';
-    [t, x, linha, enviar].forEach((n) => { f.appendChild(n); if (n !== enviar) n.style.marginBottom = '8px'; });
+    [t, x, linha, pv, enviar].forEach((n) => { f.appendChild(n); if (n !== enviar) n.style.marginBottom = '8px'; });
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); if (!t.value.trim()) { TKAviso.aviso('Escreva a tarefa.'); t.focus(); return; }
-      enviar.disabled = true; const r = await api('/equipe/tarefa', 'POST', { titulo: t.value, detalhe: x.value, para: para.value, repete: rep.value, prazo: prazo.value }); enviar.disabled = false;
+      enviar.disabled = true; const r = await api('/equipe/tarefa', 'POST', { titulo: t.value, detalhe: x.value, para: para.value, repete: rep.value, prazo: prazo.value, prova: cp.checked }); enviar.disabled = false;
       if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui criar agora.'); return; }
       TKAviso.ok('Tarefa criada. Quem vai fazer recebe o aviso no celular da loja.'); t.value = ''; x.value = ''; await carregarTarefas();
     });
@@ -406,7 +451,18 @@
     }
     const chat = el('div', 'chat'); chat.id = 'eq-chat'; app.appendChild(chat);
     const f = el('form', 'escrever'); const t = el('textarea', 'tk-campo'); t.maxLength = 2000; t.rows = 1; t.placeholder = 'Mensagem'; t.setAttribute('aria-label', 'Mensagem para ' + s.nome);
-    const e = el('button', 'tk-btn-prim', 'Enviar'); e.type = 'submit'; f.appendChild(t); f.appendChild(e); app.appendChild(f);
+    const e = el('button', 'tk-btn-prim', 'Enviar'); e.type = 'submit';
+    const enviarArquivo = async (tipo, acc) => {
+      const arq = await escolherArquivo(acc); if (!arq) return;
+      e.disabled = true; const up = await subirArquivo(tipo, arq);
+      if (!up.ok) { e.disabled = false; TKAviso.erro(up.erro || 'Não consegui enviar o arquivo.'); return; }
+      const r = await api('/equipe/mensagem', 'POST', Object.assign({ texto: t.value.trim(), anexo: up.anexo }, s.com ? { com: s.com } : { sala: s.id })); e.disabled = false;
+      if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui enviar agora.'); return; }
+      t.value = ''; if (r.sala) { s.id = r.sala; delete s.com; } await atualizarSala();
+    };
+    const bf = botao('📷', 'tk-btn-sec', () => enviarArquivo('imagem', 'image/*')); bf.setAttribute('aria-label', 'Enviar foto');
+    const ba = botao('🎤', 'tk-btn-sec', () => enviarArquivo('áudio', 'audio/*')); ba.setAttribute('aria-label', 'Enviar áudio');
+    [bf, ba, t, e].forEach((n) => f.appendChild(n)); app.appendChild(f);
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); const texto = t.value.trim(); if (!texto) return; e.disabled = true;
       const r = await api('/equipe/mensagem', 'POST', Object.assign({ texto }, s.com ? { com: s.com } : { sala: s.id })); e.disabled = false;
@@ -428,7 +484,8 @@
       if (r.mensagens.length && !salaMsgs.length) chat.replaceChildren();
       r.mensagens.forEach((m) => {
         const b = el('div', 'bal' + (m.minha ? ' minha' : '')); if (!m.minha && !String(s.id).startsWith('p:') && !s.com) b.appendChild(el('div', 'quem', m.autor));
-        b.appendChild(el('div', 't', m.texto)); b.appendChild(el('div', 'h', hora(m.em))); chat.appendChild(b);
+        if (m.anexo) b.appendChild(midiaEl('msg=' + m.id, m.anexo, m.anexo === 'imagem' ? 'Foto de ' + m.autor : 'Áudio de ' + m.autor));
+        if (m.texto) b.appendChild(el('div', 't', m.texto)); b.appendChild(el('div', 'h', hora(m.em))); chat.appendChild(b);
       });
       if (r.mensagens.length) { salaMsgs = salaMsgs.concat(r.mensagens); window.scrollTo(0, document.body.scrollHeight); }
     } else if (r.semSessao || r.semPermissao) { limparPrivado(); pintarErro(r); return; }
