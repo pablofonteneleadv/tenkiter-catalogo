@@ -35,7 +35,7 @@ function d1() {
       chamadas.push({ url: u, corpo: b });
       return new Response(JSON.stringify({ message_id: 'ig.mid.' + (++seq) }), { status: 200 });
     }
-    if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'sessao') { sessaoChamadas++; await new Promise((r) => setTimeout(r, 60)); if (b.sessao === 'tk2.admin') return new Response(JSON.stringify({ ok: true, usuario: { nome: 'Ana', permissoes: ['gerir_acessos'] } })); if (b.sessao === 'tk2.equipe') return new Response(JSON.stringify({ ok: true, usuario: { nome: 'Bia Souza', permissoes: ['catalogo_admin', 'catalogo_cadastrar', 'painel_simples'], perfil: 'Equipe catálogo 1' } })); return new Response(JSON.stringify({ ok: false })); } return new Response(JSON.stringify({ ok: false })); }
+    if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'sessao') { sessaoChamadas++; await new Promise((r) => setTimeout(r, 60)); if (b.sessao === 'tk2.admin') return new Response(JSON.stringify({ ok: true, usuario: { nome: 'Ana', permissoes: ['gerir_acessos'] } })); if (b.sessao === 'tk2.equipe') return new Response(JSON.stringify({ ok: true, usuario: { nome: 'Bia Souza', permissoes: ['catalogo_admin', 'catalogo_cadastrar', 'painel_simples', 'msg_acessar', 'msg_responder', 'msg_produtos'], perfil: 'Equipe catálogo 1'   /* 8.2.0: Mensageiro só com permissão explícita */ } })); return new Response(JSON.stringify({ ok: false })); } return new Response(JSON.stringify({ ok: false })); }
     throw new Error('fetch inesperado: ' + u);
   };
 
