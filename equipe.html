@@ -413,8 +413,8 @@
       if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui enviar agora.'); return; }
       t.value = ''; if (r.sala) { s.id = r.sala; delete s.com; } await atualizarSala(); t.focus();
     });
-    await atualizarSala();
     if (s.duvida && salaAberta === s) t.focus({ preventScroll: true });
+    await atualizarSala();
   }
   async function atualizarSala() {
     clearTimeout(timerSala); const s = salaAberta; if (!s) return;
