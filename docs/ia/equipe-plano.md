@@ -98,3 +98,9 @@ Regras para todas: branch `ia/equipe-<assunto>-<AAAAMMDD>`; testes antes/depois 
 - Revisão da PR 534 (fase 4B, Mensageiro só com permissão explícita, sem rodapés): três testes do Mensageiro estavam com a regra antiga (catálogo abria conversas) e foram ajustados; demais vizinhos iguais à base.
 - Apps Script Catálogo 4.32 e RH 3.40 conferidos no ar (`equipeGestao: true`). Achado: o padrão do Apps Script dava o Mensageiro ao perfil "Equipe catálogo 1"; Catálogo **4.33** e RH **3.41** (Cofre) tiram esse padrão — **aguardando publicação manual do Pablo**.
 - Fases 5 e 6 feitas nesta continuação (8.3.0). Resta só a fase 7 (data do Pablo, P3).
+
+## Checkpoint 29/11/2026 (Claude)
+- 4.33/3.41 publicados pelo Pablo e conferidos. PR 534 (8.2.0) e PR 535 (8.3.0) mescladas e publicadas.
+- **Mensageiro treino** (PR 536, 8.4.0): três acessos separados em RH → Acessos — *Equipe catálogo 1* (sem Mensageiro), *Mensageiro* e *Mensageiro treino* (`msg_treino`). No treino a pessoa vê e simula, mas só envia para o Pablo (Worker confere; tela mostra o aviso com "Ir para o Pablo"). Mensageiro completo desliga o treino e vice-versa.
+- Para valer: Pablo cola **RH 3.42** e **Catálogo 4.34** (Cofre). Depois, em RH → Acessos, os acessos de fábrica "Mensageiro" e "Mensageiro treino" aparecem na lista.
+- Resta da Equipe: fase 7 (data do Pablo, P3).
