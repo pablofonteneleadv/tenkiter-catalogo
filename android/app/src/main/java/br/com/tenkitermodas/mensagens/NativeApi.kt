@@ -80,11 +80,13 @@ open class NativeApi {
                     if(!google||next.protocol!="https"||next.host !in setOf("script.google.com","script.googleusercontent.com"))throw Exception("Redirecionamento recusado.")
                     url=next;payload=null;credentials=emptyMap()
                 }else{
-                    if(code==401||code==403)throw AccessRevoked()
+                    if(code==401)throw AccessRevoked()
                     val stream=if(code in 200..299)c.inputStream else c.errorStream
                     val bytes=stream?.let{AppUpdater.limited(it,4*1024*1024)}?:byteArrayOf()
                     if(bytes.size>4*1024*1024)throw Exception("Resposta grande demais.")
-                    val j=runCatching{JSONObject(String(bytes,Charsets.UTF_8))}.getOrElse{throw Exception("Não foi possível ler a resposta do servidor.")}
+                    val j=runCatching{JSONObject(String(bytes,Charsets.UTF_8))}.getOrElse{if(code==403)throw AccessRevoked();throw Exception("Não foi possível ler a resposta do servidor.")}
+                    // 2.6.6: recusa de UMA ferramenta (ou do modo treino) mostra o aviso; não desloga nem reinicia o Mensageiro em ciclo.
+                    if(code==403&&!(j.has("ferramenta")||j.optBoolean("treino")))throw AccessRevoked()
                     if(j.optBoolean("sessaoInvalida")||j.optBoolean("inativa")||j.optBoolean("exigeLogin")||j.optBoolean("semPermissao"))throw AccessRevoked()
                     if(!j.optBoolean("ok")&&!(acceptCatalog&&code in 200..299&&j.optJSONArray("produtos")!=null))throw ApiFailure(j,code)
                     return j

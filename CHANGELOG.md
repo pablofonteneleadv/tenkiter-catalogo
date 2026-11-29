@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.4.2 — Mensageiro só com permissão; app não desloga em ciclo (app 2.6.6)
+
+- **Relato do Pablo (29/11):** conta sem Mensageiro (Equipe catálogo 1) via o ícone, entrava nas Mensagens e o app reiniciava várias vezes com "fale com a gestão"; o ícone sumia e voltava.
+- Causa 1 (servidor): uma regra antiga do Worker (anterior aos Acessos do RH) ainda abria o Mensageiro para o perfil "Equipe catálogo 1". Agora, com os Acessos do RH, **entrar** no Mensageiro exige a permissão explícita (Mensageiro ou Mensageiro treino); regras antigas só podem tirar.
+- Causa 2 (servidor): ao abrir conversa do Instagram, o app pede o reparo do contexto, que exigia "Configurar conexões". Quem não tinha recebia recusa. Agora basta acessar o Mensageiro.
+- Causa 3 (app): qualquer recusa era tratada como "perdeu o acesso" (sai e reinicia). No **app 2.6.6**, a recusa de uma ferramenta ou do modo treino só mostra o aviso; perda real de acesso continua saindo.
+- Testes: `tests/worker_mensageiro_treino.js` 27 ok (os 4 casos novos falham no servidor anterior).
+
 ## 8.4.1 — Equipe: dúvidas sem repetição na tela
 
 - **Pedido do Pablo (29/11):** a tela de Comunicados mostrava dois formulários de dúvida abertos. Agora há uma só entrada geral, recolhida ("+ Nova dúvida", no mesmo cartão do "+ Novo comunicado"), e em cada comunicado o botão **Tenho uma dúvida** fica ao lado de **Entendi e não tenho dúvidas**; o formulário só abre ao tocar.
