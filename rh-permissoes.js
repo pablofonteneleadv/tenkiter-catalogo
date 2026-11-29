@@ -62,7 +62,10 @@
     click('rp-voltar',voltar);click('rp-cancelar',voltar);click('rp-excluir',function(){gravar(true);});
     var busca=document.getElementById('rp-busca');if(busca)busca.oninput=function(){s.busca=this.value;document.getElementById('rp-lista').innerHTML=lista();ligarLista();};
     ['nome','desc'].forEach(function(k){var e=document.getElementById('rp-'+k);if(e)e.oninput=function(){s.draft[k]=this.value;s.dirty=true;};});
-    document.querySelectorAll('[data-rp-chave]').forEach(function(e){e.onchange=function(){s.draft.permissoes[this.dataset.rpChave]=this.checked;s.dirty=true;var dt=this.closest('details'),total=dt.querySelectorAll('[data-rp-chave]').length,n=dt.querySelectorAll('[data-rp-chave]:checked').length;dt.querySelector('summary span').textContent=n+' de '+total;};});
+    document.querySelectorAll('[data-rp-chave]').forEach(function(e){e.onchange=function(){var k=this.dataset.rpChave;s.draft.permissoes[k]=this.checked;s.dirty=true;
+      // Mensageiro e Mensageiro treino nunca juntos (pedido do Pablo, 28/11/2026): marcar um desmarca o outro.
+      if(this.checked&&k.indexOf('msg_')===0){var outros=k==='msg_treino'?Object.keys(s.draft.permissoes).filter(function(x){return x.indexOf('msg_')===0&&x!=='msg_treino';}):['msg_treino'];outros.forEach(function(x){if(s.draft.permissoes[x]){s.draft.permissoes[x]=false;var cx=document.querySelector('[data-rp-chave="'+x+'"]');if(cx)cx.checked=false;}});}
+      document.querySelectorAll('.rp-grupo').forEach(function(dt){var total=dt.querySelectorAll('[data-rp-chave]').length,n=dt.querySelectorAll('[data-rp-chave]:checked').length;dt.querySelector('summary span').textContent=n+' de '+total;});};});
     var f=document.getElementById('rp-form');if(f)f.onsubmit=function(e){e.preventDefault();gravar(false);};
   }
   window.addEventListener('beforeunload',function(e){if(s.dirty||s.busy){e.preventDefault();e.returnValue='';}});

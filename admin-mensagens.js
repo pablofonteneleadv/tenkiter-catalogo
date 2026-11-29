@@ -3352,6 +3352,20 @@
       return r;
     } finally { if (fim) fim(); }
   }
+  /* Modo treino (pedido do Pablo, 28/11/2026): a pessoa vê e simula, mas só envia para o contato do Pablo. */
+  function treinoPodeEnviar_(c) {
+    const t = window.TKMensagensAcessos && TKMensagensAcessos.treino ? TKMensagensAcessos.treino() : null;
+    if (!t) return true;
+    if (!c || c.grupo || c.canal === 'instagram') return false;
+    const fim = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.slice(-8); };
+    return (t.contatos || []).some((x) => fim(x) && fim(x) === fim(c.contato));
+  }
+  function avisoTreino_() {
+    const t = window.TKMensagensAcessos && TKMensagensAcessos.treino ? TKMensagensAcessos.treino() : null;
+    const texto = 'Modo treino: você vê e simula, mas só envia para o Pablo.';
+    if (t && t.conversa) TKAviso.mostrar(texto, { tipo: 'erro', desfazer: { rotulo: 'Ir para o Pablo', fn: () => { abrirConversa(t.conversa); } } });
+    else TKAviso.erro(texto + ' A conversa com o Pablo aparece aqui quando ele trocar uma mensagem com a loja.');
+  }
   function rotuloItemFila_(it, lista) {
     if (it.estado === 'erro') return 'falhou';
     if (it.estado === 'enviando') return 'pendente';
@@ -3411,6 +3425,7 @@
     if (!aberta) return;
     const c = aberta, ta = $('ms-texto'); if (!ta) return;
     if (modoNota) { await salvarNota_(c, ta); return; }
+    if (!treinoPodeEnviar_(c)) { avisoTreino_(); return; }   // modo treino: só envia para o Pablo (o servidor também confere)
     if(assinaturaLigada_()&&!nomeAtendente_()){aviso_('Atualizando seu nome do cadastro. Tente enviar de novo em instantes.');carregarCfgLeitura_();return;}
     let texto = ta.value.replace(/\r\n/g, '\n').trim(); const an = anexoPend;
     if (!texto && !an) return;

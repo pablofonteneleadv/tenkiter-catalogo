@@ -426,8 +426,14 @@ function msgDireitos_(perms, whats, regras) {
     direitos[k] = admin || v;
   }
   if (!direitos.acessar) for (const k of Object.keys(direitos)) direitos[k] = false;
+  // Mensageiro treino (28/11/2026): acesso próprio, separado do Mensageiro. Quem tem o Mensageiro completo (msg_acessar) ou Admin total não fica em treino.
+  if (msgEmTreino_(perms)) for (const k of Object.keys(direitos)) direitos[k] = MSG_TREINO_DIREITOS_.includes(k);
   return direitos;
 }
+const MSG_TREINO_DIREITOS_ = ['acessar', 'responder', 'produtos', 'respostas'];
+const msgEmTreino_ = (perms) => perms.includes('msg_treino') && !perms.includes('msg_acessar') && !perms.includes('gerir_acessos');
+// No treino só estes POST passam (o envio ainda confere o contato do Pablo); /msg/lida responde ok sem marcar, para não esconder mensagens da equipe.
+const MSG_TREINO_POST_ = ['/msg/enviar', '/msg/anexo', '/msg/video-preparar', '/msg/iniciar', '/msg/presenca', '/msg/mobile/subscription', '/msg/tempo-real/ticket'];
 function msgRecurso_(p, req, url) {
   if(p==='/msg/solicitacoes/excluir'||p==='/msg/solicitacoes/restaurar')return 'excluir_solicitacao';
   if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return req.method==='GET'?'acessar':'responder';
@@ -7192,6 +7198,26 @@ async function equipeAtendimento_(env, url) {
    não deixa, por isso lá a conversa apenas é aberta/registrada, sem envio iniciado.
    As credenciais ficam guardadas no servidor (tabela cfg: wafly_1 / wafly_2, gravadas
    pela gaveta Conexões) e nunca descem para o navegador nem viajam nesta requisição. */
+/* Modo treino do Mensageiro (pedido do Pablo, 28/11/2026): permissão "msg_treino" (RH → Acessos, acesso "Mensageiro treino").
+ * A pessoa vê as conversas e pode simular (digitar, montar a resposta), mas só ENVIA para o contato do Pablo.
+ * Contato de treino = cfg 'msg_treino_contatos' (lista de WhatsApp) ou, sem ela, as contas Admin total que já usaram o app.
+ * Admin total nunca fica em treino. Conferido no servidor em todo envio (enviar, agendar, iniciar conversa). */
+export async function msgTreino_(env, perms) {
+  if (!msgEmTreino_(perms)) return null;
+  let lista = [];
+  try { lista = JSON.parse((await cfgGet(env, 'msg_treino_contatos')) || '[]'); } catch (e) { lista = []; }
+  if (!Array.isArray(lista) || !lista.length) { try { lista = ((await env.DB.prepare('SELECT whats FROM app_admin_alerta ORDER BY em').all()).results || []).map((x) => x.whats); } catch (e) { lista = []; } }
+  const fones = lista.map((w) => foneNormal_(w)).filter((f) => f.ok);
+  const formas = [...new Set(fones.flatMap((f) => [f.d, f.chave]))], chaves = [...new Set(fones.map((f) => f.chave))];
+  let conversa = 0;
+  if (formas.length) {
+    const c = await env.DB.prepare("SELECT id FROM msg_conversa WHERE grupo=0 AND canal IN ('whatsapp1','whatsapp2') AND contato IN (" + formas.map(() => '?').join(',') + ') ORDER BY ultima_em DESC LIMIT 1').bind(...formas).first();
+    conversa = c ? c.id : 0;
+  }
+  return { chaves, conversa };
+}
+export function msgTreinoPode_(treino, contato) { const f = foneNormal_(contato); return !!treino && f.ok && treino.chaves.includes(f.chave); }
+export const msgTreinoErro_ = (treino) => ({ ok: false, treino: true, conversaTreino: treino ? treino.conversa : 0, erro: 'Modo treino: você vê e simula, mas só envia para o Pablo. Use a conversa com o Pablo para treinar o envio.' });
 async function iniciarConversa_(env, req, d) {
   const canal = String((d && d.canal) || '');
   if (!MSG_CANAIS.includes(canal)) return { ok: false, cod: 400, erro: 'Escolha WhatsApp 1, WhatsApp 2 ou Instagram.' };
@@ -7421,7 +7447,7 @@ export default {
     ctx.waitUntil((async () => { await ciclo(env, 'cron'); try { await analisarPendentes(env, 5); } catch (e) { /* a IA é conforto: o ciclo não pode cair por causa dela */ } })());
   },
   async fetch(req, env, ctx) {
-    const url = new URL(req.url), h = cors(env, req); let direitos = null;
+    const url = new URL(req.url), h = cors(env, req); let direitos = null, treino = null;
     const temposEsteira = req.method === 'GET' && EST_ROTAS_MEDIDAS_.has(url.pathname) && h.has('Access-Control-Allow-Origin') ? new Map() : null;
     const inicioEsteira = temposEsteira ? performance.now() : 0;
     const medirEsteira = async (etapa, executar) => {
@@ -7507,7 +7533,12 @@ export default {
       if (ehMsg) {
         const regras = await msgRegras_(env);
         const calculados = msgDireitos_(perms,req.headers.get('X-TK-Whats'),regras);
-        if (p === '/msg/acesso' && req.method === 'GET') return J({ok:true,permitido:calculados.acessar,direitos:calculados,ferramentas:MSG_FERRAMENTAS_});
+        treino = msgEmTreino_(perms) ? await msgTreino_(env, perms) : null;
+        if (treino && req.method !== 'GET') {
+          if (p === '/msg/lida') return J({ ok: true, treino: true });
+          if (!MSG_TREINO_POST_.includes(p)) return J(msgTreinoErro_(treino), 403);
+        }
+        if (p === '/msg/acesso' && req.method === 'GET') return J({ok:true,permitido:calculados.acessar,direitos:calculados,ferramentas:MSG_FERRAMENTAS_,treino:treino?{contatos:treino.chaves,conversa:treino.conversa}:null});
         if (p === '/msg/acessos' && ['GET','POST'].includes(req.method)) {
           if (!perms.includes('gerir_acessos')) return J({ok:false,erro:'Somente a gestão altera os acessos.'},403);
           if (req.method === 'POST') {
@@ -7677,6 +7708,7 @@ export default {
       }
       if (p === '/msg/iniciar' && req.method === 'POST') {
         const d=await req.json().catch(()=>({}));
+        if (treino && (String(d.canal||'')==='instagram' || !msgTreinoPode_(treino, d.destino))) return J(msgTreinoErro_(treino), 403);
         auditarAtividade_=Promise.resolve(d);
         const r=await iniciarConversa_(env,req,d),cod=r.cod||200;delete r.cod;return J(r,cod);
       }
@@ -7950,6 +7982,7 @@ export default {
       if (p === '/msg/contagem' && req.method === 'GET') return J({ ok: true, contagens: await msgContagens_(env) });
       if (p === '/msg/enviar' && req.method === 'POST') {
         const d = await req.json().catch(() => ({}));delete d._acompanhamento;delete d._janelaAutomatica;
+        if (treino) { const ct = await env.DB.prepare('SELECT contato, grupo FROM msg_conversa WHERE id=?').bind(Number(d.conversa) || 0).first(); if (!ct || ct.grupo || !msgTreinoPode_(treino, ct.contato)) return J(msgTreinoErro_(treino), 403); }
         if(!perms.includes('gerir_acessos') && String(d.texto||'').trim()){const c=await env.DB.prepare('SELECT canal FROM msg_conversa WHERE id=?').bind(Number(d.conversa)||0).first();if(c)d.texto=await textoAssinadoEquipe_(env,req,c.canal,d.texto);}
         const [cod, corpo] = await responderMensagem_(env, req.headers.get('X-TK-Whats') || '', d);
         if (cod === 200 && corpo && corpo.ok && Number(d.conversa)) {   // v7.40.6: quem responde primeiro vira o responsável
@@ -7972,8 +8005,9 @@ export default {
       if (p === '/msg/agendar' && req.method === 'POST') {
         if(!direitos.responder)return J({ok:false,erro:'Seu acesso não permite enviar mensagens.'},403);
         const d=await req.json().catch(()=>({})),id=Number(d.conversa)||0;
-        const conv=id?await env.DB.prepare('SELECT id,canal,ult_entrada_em FROM msg_conversa WHERE id=?').bind(id).first():null;
+        const conv=id?await env.DB.prepare('SELECT id,canal,ult_entrada_em,contato,grupo FROM msg_conversa WHERE id=?').bind(id).first():null;
         if(!conv)return J({ok:false,erro:'Conversa não encontrada.'},404);
+        if(treino&&(conv.grupo||!msgTreinoPode_(treino,conv.contato)))return J(msgTreinoErro_(treino),403);
         if(!perms.includes('gerir_acessos')&&String(d.texto||'').trim())d.texto=await textoAssinadoEquipe_(env,req,conv.canal,d.texto);
         const [erro,v]=validarAgenda_(d);if(erro)return J({ok:false,erro},400);
         if(conv.canal==='instagram'&&conv.ult_entrada_em&&Date.parse(v.quando)>=Date.parse(conv.ult_entrada_em)+IG_JANELA_HUMANO_MS_)return J({ok:false,erro:'Escolha um horário dentro dos 7 dias que o Instagram permite após a última mensagem do cliente.'},400);

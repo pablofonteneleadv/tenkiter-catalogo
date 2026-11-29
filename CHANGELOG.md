@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.4.0 — Mensageiro treino: acesso próprio, só envia para o Pablo
+
+- **Pedido do Pablo (28/11):** três acessos separados em RH → Acessos: **Equipe catálogo 1** (catálogo, sem Mensageiro), **Mensageiro** (atendimento) e **Mensageiro treino** (permissão `msg_treino`).
+- Mensageiro treino: vê as conversas, abre, monta a resposta e usa respostas rápidas e produtos, mas só **envia** para o contato do Pablo. Ao tentar enviar para outra pessoa, grupo ou Instagram, nada sai e aparece "Modo treino…" com o botão **Ir para o Pablo** (abre a conversa dele). O texto digitado fica no campo.
+- Conferido no servidor (Worker) em todo envio: enviar, iniciar conversa e agendar. No treino também não se encerra, assume, etiqueta nem agenda atendimento real; "marcar como lida" não esconde mensagens da equipe.
+- Contato de treino: `cfg.msg_treino_contatos` (lista de WhatsApp) ou, sem ela, os WhatsApp de alerta do Admin total.
+- Sem sobreposição: quem tem o Mensageiro completo (ou Admin total) nunca fica em treino. Nas telas de RH, marcar o Mensageiro desmarca o treino e vice-versa (o Apps Script RH 3.42 faz o mesmo no servidor).
+- Exige colar **RH 3.42** e **catálogo 4.34** no Apps Script para a permissão aparecer em RH → Acessos. Até lá, nada muda para ninguém.
+- Testes: `tests/worker_mensageiro_treino.js` (19) e `tests/mensagens_treino_ui.py` (7).
+
 ## 8.3.0 — Equipe: foto, vídeo e áudio; responder, responder em privado e encaminhar; conversa mais rápida; foto de prova nas tarefas
 
 - Conversas da Equipe (Gestão, Geral e privadas): botões 📷 e 🎤 enviam foto ou áudio (com ou sem texto). Comunicado pode levar foto ou áudio. Tarefa pode "Pedir foto de prova ao concluir": quem faz só conclui tirando a foto; a gestão e quem fez veem em "Ver foto de prova".
