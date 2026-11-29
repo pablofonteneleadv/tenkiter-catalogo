@@ -1,11 +1,13 @@
 # Changelog
 
-## 8.3.0 — Equipe: foto e áudio nas conversas e comunicados, foto de prova nas tarefas (fases 5 e 6)
+## 8.3.0 — Equipe: foto, vídeo e áudio; responder, responder em privado e encaminhar; conversa mais rápida; foto de prova nas tarefas
 
 - Conversas da Equipe (Gestão, Geral e privadas): botões 📷 e 🎤 enviam foto ou áudio (com ou sem texto). Comunicado pode levar foto ou áudio. Tarefa pode "Pedir foto de prova ao concluir": quem faz só conclui tirando a foto; a gestão e quem fez veem em "Ver foto de prova".
 - Privacidade: os arquivos ficam na parte privada do servidor de mídia (`eq/`, que o endereço público não serve) e só voltam por `/equipe/midia` com a mesma regra de acesso (conversa privada só para os dois; comunicado para a equipe; prova para a gestão e quem fez), sem cache público. Ninguém usa o arquivo enviado por outra pessoa.
 - Mesmos limites e formatos das Mensagens (foto JPG/PNG/WebP até 8 MiB; áudio MP3/OGG/M4A até 16 MiB). Colunas novas aditivas.
-- Testes: `tests/worker_equipe.js` (111) e `tests/equipe_ui.py` (141).
+- **Pedido do Pablo (28/11):** vídeo também (🎥, MP4 até 15 MB) nas conversas e comunicados. Tocar numa mensagem mostra **Responder** (a mensagem original aparece citada), **Responder em privado** (no grupo: abre o privado com a pessoa e a resposta mostra a mensagem do grupo) e **Encaminhar** (para outro grupo ou pessoa, marcada "Encaminhada"). Só se responde ou encaminha o que a própria pessoa pode ver.
+- **Conversa mais rápida:** a mensagem aparece na hora ("enviando…") e é confirmada em seguida; o envio usa a sessão já conferida (como o envio das Mensagens), em vez de consultar o Apps Script a cada mensagem; as tabelas da Equipe são preparadas uma vez por instância do servidor (antes, a cada pedido); mensagens novas chegam a cada 2,5 s com a conversa aberta.
+- Testes: `tests/worker_equipe.js` (118) e `tests/equipe_ui.py` (159).
 
 ## 8.2.0 — Equipe: dúvidas prioritárias e entendimento confirmado
 

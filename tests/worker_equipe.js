@@ -248,7 +248,7 @@ const cenarios = String.raw`
   let up = await subir(CLARICE, 'imagem', JPG);
   chk('foto da Equipe vai para a pasta privada eq/ (não pública)', up.j.ok && /^eq\//.test(up.j.anexo), up.j);
   chk('arquivo que não é foto é recusado', (await subir(CLARICE, 'imagem', new Uint8Array([1, 2, 3, 4]))).status === 415);
-  chk('tipo fora de foto/áudio é recusado', (await subir(CLARICE, 'vídeo', JPG)).status === 400);
+  chk('tipo fora de foto/vídeo/áudio é recusado', (await subir(CLARICE, 'documento', JPG)).status === 400 && (await subir(CLARICE, 'vídeo', JPG)).status === 415);
   x = await Q(IARA, 'POST', '/equipe/mensagem', { sala: 'geral', texto: '', anexo: up.j.anexo });
   chk('ninguém usa o arquivo enviado por outra pessoa', x.status === 400, x);
   x = await Q(CLARICE, 'POST', '/equipe/mensagem', { com: IARA, texto: '', anexo: up.j.anexo });
@@ -273,6 +273,24 @@ const cenarios = String.raw`
   const tg = (await Q(IARA, 'GET', '/equipe/tarefas')).j.tarefas.find((t) => t.id === tProva);
   chk('a gestão vê que tem prova e abre a foto', tg.prova && tg.feita && tg.feita.prova && (await baixar(IARA, 'tarefa=' + tProva + '&dia=' + encodeURIComponent(tg.feita.dia))).status === 200, tg);
   chk('outra pessoa da equipe (sem ser gestão nem quem fez) não abre a prova', (await baixar(PABLO, 'tarefa=' + tProva + '&dia=unica')).status === 200 && (await baixar('88999990004', 'tarefa=' + tProva + '&dia=unica')).status === 403);
+  // ---- vídeo, responder, responder em privado e encaminhar (pedido do Pablo, 28/11) ----
+  const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0, 0x6d, 0x70, 0x34, 0x31, 0x69, 0x73, 0x6f, 0x6d]);
+  up = await subir(CLARICE, 'vídeo', MP4);
+  chk('vídeo MP4 é aceito na Equipe', up.j.ok && /^eq\//.test(up.j.anexo), up.j);
+  x = await Q(CLARICE, 'POST', '/equipe/mensagem', { sala: 'geral', texto: 'olha a vitrine', anexo: up.j.anexo });
+  const mVid = x.j.id;
+  chk('mensagem com vídeo no Geral', x.j.ok && (await Q(IARA, 'GET', '/equipe/sala?id=geral')).j.mensagens.some((m) => m.id === mVid && m.anexo === 'vídeo' && m.de === CLARICE));
+  x = await Q(IARA, 'POST', '/equipe/mensagem', { sala: 'geral', texto: 'ficou ótima', cita: mVid });
+  let ms = (await Q(CLARICE, 'GET', '/equipe/sala?id=geral')).j.mensagens, rsp = ms.find((m) => m.id === x.j.id);
+  chk('responder leva a mensagem original junto', rsp && rsp.cita && rsp.cita.id === mVid && rsp.cita.autor === 'Clarice' && rsp.cita.texto === 'olha a vitrine' && rsp.cita.de === '', rsp);
+  x = await Q(IARA, 'POST', '/equipe/mensagem', { com: CLARICE, texto: 'me manda em tamanho maior?', cita: mVid });
+  ms = (await Q(CLARICE, 'GET', '/equipe/sala?com=' + IARA)).j.mensagens; rsp = ms.find((m) => m.id === x.j.id);
+  chk('responder em privado: a resposta fica no privado mostrando a mensagem do Geral', rsp && rsp.cita.de === 'Geral' && rsp.cita.texto === 'olha a vitrine', rsp);
+  chk('não dá para responder a uma mensagem que a pessoa não vê', (await Q(CLARICE, 'POST', '/equipe/mensagem', { sala: 'geral', texto: 'x', cita: msgFoto })).status === 200 && (await Q(PABLO, 'POST', '/equipe/mensagem', { sala: 'geral', texto: 'x', cita: msgFoto })).status === 404);
+  x = await Q(IARA, 'POST', '/equipe/mensagem', { sala: 'gestao', encaminhar: mVid });
+  ms = (await Q(PABLO, 'GET', '/equipe/sala?id=gestao')).j.mensagens; rsp = ms.find((m) => m.id === x.j.id);
+  chk('encaminhar copia texto e vídeo, marcado "Encaminhada"', rsp && rsp.encaminhada && rsp.texto === 'olha a vitrine' && rsp.anexo === 'vídeo' && (await baixar(PABLO, 'msg=' + rsp.id)).status === 200, rsp);
+  chk('não dá para encaminhar mensagem privada de outras pessoas', (await Q(PABLO, 'POST', '/equipe/mensagem', { sala: 'geral', encaminhar: msgFoto })).status === 404);
   console.log(ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });
 `;

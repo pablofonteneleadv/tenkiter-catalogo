@@ -273,7 +273,7 @@ async function cfgSet(env, k, v) { if (v === null || v === undefined) await env.
  * (/msg/config, /msg/ligar, /msg/pausar, tudo fora do Mensageiro) continuam conferindo a sessão na hora. */
 const PERMS_MEMO_ = new WeakMap();
 const RH_TOKEN_ = 'tenkiter2026';   // token compartilhado já público no site (curriculos.html); só identifica o site no Apps Script do RH
-const MSG_ROTINA_POST_ = new Set(['/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
+const MSG_ROTINA_POST_ = new Set(['/equipe/mensagem', '/equipe/lido', '/equipe/anexo', '/equipe/tarefa/feita', '/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
 function permissoes(env, req, medir, ctx) {
   let m = PERMS_MEMO_.get(req);
   if (!m) { m = permissoesConferir_(env, req, medir, ctx); PERMS_MEMO_.set(req, m); }
@@ -4393,11 +4393,12 @@ async function eqTabelas_(env) {
   // Fases 5 e 6 (28/11/2026): foto/áudio nas conversas e comunicados; foto de prova nas tarefas. Colunas aditivas.
   for (const sql of ["ALTER TABLE eq_msg ADD COLUMN anexo TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_msg ADD COLUMN anexo_tipo TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE eq_comunicado ADD COLUMN anexo TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_comunicado ADD COLUMN anexo_tipo TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE eq_tarefa ADD COLUMN prova INTEGER NOT NULL DEFAULT 0", "ALTER TABLE eq_tarefa_feita ADD COLUMN anexo TEXT NOT NULL DEFAULT ''"]) {
+    "ALTER TABLE eq_tarefa ADD COLUMN prova INTEGER NOT NULL DEFAULT 0", "ALTER TABLE eq_tarefa_feita ADD COLUMN anexo TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE eq_msg ADD COLUMN cita TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_msg ADD COLUMN encaminhada INTEGER NOT NULL DEFAULT 0"]) {
     try { await env.DB.prepare(sql).run(); } catch (e) { /* coluna já existe */ }
   }
 }
-const EQ_ANEXO_TIPOS_ = ['imagem', 'áudio'];
+const EQ_ANEXO_TIPOS_ = ['imagem', 'áudio', 'vídeo'];
 async function eqLista_(env, chave) { try { const v = JSON.parse((await cfgGet(env, chave)) || '[]'); return Array.isArray(v) ? v.map(eqFone_).filter((x) => x.length >= 10) : []; } catch (e) { return []; } }
 /** Quem sou eu na Equipe: nome, se é Admin total, se publica e se está no grupo Gestão. */
 /** Gestão da Equipe = permissão "equipe_gestao" (RH → Acessos) ou, até ela existir no Apps Script, os perfis
@@ -4446,23 +4447,28 @@ export async function eqAvisar_(env, para, titulo, texto, dados, importante) {
     return r.ok ? subs.length : 0;
   } catch (e) { return 0; }
 }
+let eqPronto_ = null;
 export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   if (!EQ_CHAVES_.some((k) => perms.includes(k))) return J({ ok: false, erro: 'A área Equipe é só para a equipe da loja.' }, 403);
-  await eqTabelas_(env);
-  try { await env.DB.prepare('ALTER TABLE eq_pessoa ADD COLUMN gestao INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
+  if (eqPronto_ !== env.DB) {   // uma vez por instância do Worker (e por banco, nos testes)
+    await eqTabelas_(env);
+    try { await env.DB.prepare('ALTER TABLE eq_pessoa ADD COLUMN gestao INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
+    eqPronto_ = env.DB;
+  }
   const eu = await eqEu_(env, req, perms), p = url.pathname, agoraIso = agora();
   if (!/^\d{10,11}$/.test(eu.whats)) return J({ ok: false, erro: 'Sessão inválida.' }, 401);
   await env.DB.prepare('INSERT INTO eq_pessoa (whats, nome, visto, gestao) VALUES (?, ?, ?, ?) ON CONFLICT(whats) DO UPDATE SET nome=CASE WHEN excluded.nome<>\'\' THEN excluded.nome ELSE eq_pessoa.nome END, visto=excluded.visto, gestao=excluded.gestao').bind(eu.whats, eu.nome, agoraIso, eu.gestao ? 1 : 0).run();
   if (p === '/equipe/anexo' && req.method === 'POST') {
     // Foto ou áudio da Equipe: fica no prefixo privado eq/ (o servidor de mídia não serve eq/ em público); só volta por /equipe/midia com a mesma regra de acesso.
     const tipo = String(url.searchParams.get('tipo') || '');
-    if (!EQ_ANEXO_TIPOS_.includes(tipo)) return J({ ok: false, erro: 'Escolha uma foto ou um áudio.' }, 400);
-    if (Number(req.headers.get('Content-Length') || 0) > MSG_ANEXO_MAX_[tipo]) return J({ ok: false, erro: tipo === 'imagem' ? 'Foto grande demais (até 8 MiB).' : 'Áudio grande demais (até 16 MiB).' }, 413);
+    if (!EQ_ANEXO_TIPOS_.includes(tipo)) return J({ ok: false, erro: 'Escolha uma foto, um vídeo ou um áudio.' }, 400);
+    const grande = tipo === 'imagem' ? 'Foto grande demais (até 8 MiB).' : tipo === 'vídeo' ? 'Vídeo grande demais (até 15 MB). Grave um vídeo mais curto.' : 'Áudio grande demais (até 16 MiB).';
+    if (Number(req.headers.get('Content-Length') || 0) > MSG_ANEXO_MAX_[tipo]) return J({ ok: false, erro: grande }, 413);
     const buf = await req.arrayBuffer();
     if (!buf.byteLength) return J({ ok: false, erro: 'O arquivo veio vazio. Escolha de novo.' }, 400);
-    if (buf.byteLength > MSG_ANEXO_MAX_[tipo]) return J({ ok: false, erro: tipo === 'imagem' ? 'Foto grande demais (até 8 MiB).' : 'Áudio grande demais (até 16 MiB).' }, 413);
+    if (buf.byteLength > MSG_ANEXO_MAX_[tipo]) return J({ ok: false, erro: grande }, 413);
     const mime = detectarAnexo_(buf, tipo);
-    if (!mime) return J({ ok: false, erro: tipo === 'imagem' ? 'Use uma foto JPG, PNG ou WebP.' : 'Este áudio não é de um formato aceito (use MP3, OGG, M4A ou a gravação do celular).' }, 415);
+    if (!mime) return J({ ok: false, erro: tipo === 'imagem' ? 'Use uma foto JPG, PNG ou WebP.' : tipo === 'vídeo' ? 'Use um vídeo MP4 (o formato da câmera do celular).' : 'Este áudio não é de um formato aceito (use MP3, OGG, M4A ou a gravação do celular).' }, 415);
     const chave = await guardarMidiaMsg_(env, buf, mime, 'eq');
     await env.DB.prepare('INSERT INTO eq_upload (chave, whats, tipo, mime, em) VALUES (?, ?, ?, ?, ?)').bind(chave, eu.whats, tipo, mime, agoraIso).run();
     return J({ ok: true, anexo: chave, tipo });
@@ -4672,8 +4678,9 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (com) sala = eqPrivada_(eu.whats, com);
     if (!eqSalaOk_(eu, sala)) return J({ ok: false, erro: 'Você não participa desta conversa.' }, 403);
     const desde = Number(url.searchParams.get('depois')) || 0;
-    const msgs = ((await env.DB.prepare(desde ? 'SELECT id, autor, autor_nome, texto, em, anexo_tipo FROM eq_msg WHERE sala=? AND id>? ORDER BY id LIMIT 200' : 'SELECT * FROM (SELECT id, autor, autor_nome, texto, em, anexo_tipo FROM eq_msg WHERE sala=? AND id>? ORDER BY id DESC LIMIT 150) ORDER BY id').bind(sala, desde).all()).results || [])
-      .map((m) => ({ id: m.id, minha: m.autor === eu.whats, autor: m.autor_nome || 'Final ' + m.autor.slice(-4), texto: m.texto, em: m.em, anexo: m.anexo_tipo || '' }));
+    const msgs = ((await env.DB.prepare(desde ? 'SELECT id, autor, autor_nome, texto, em, anexo_tipo, cita, encaminhada FROM eq_msg WHERE sala=? AND id>? ORDER BY id LIMIT 200' : 'SELECT * FROM (SELECT id, autor, autor_nome, texto, em, anexo_tipo, cita, encaminhada FROM eq_msg WHERE sala=? AND id>? ORDER BY id DESC LIMIT 150) ORDER BY id').bind(sala, desde).all()).results || [])
+      .map((m) => { let cita = null; try { cita = m.cita ? JSON.parse(m.cita) : null; } catch (e) { cita = null; }
+        return { id: m.id, minha: m.autor === eu.whats, de: m.autor, autor: m.autor_nome || 'Final ' + m.autor.slice(-4), texto: m.texto, em: m.em, anexo: m.anexo_tipo || '', cita, encaminhada: !!m.encaminhada }; });
     const ult = msgs.length ? msgs[msgs.length - 1].id : 0;
     if (ult) await env.DB.prepare('INSERT INTO eq_lido (sala, whats, ultimo) VALUES (?, ?, ?) ON CONFLICT(sala, whats) DO UPDATE SET ultimo=MAX(eq_lido.ultimo, excluded.ultimo)').bind(sala, eu.whats, ult).run();
     return J({ ok: true, sala, mensagens: msgs });
@@ -4683,14 +4690,26 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (com && (com === eu.whats || !(await env.DB.prepare('SELECT 1 FROM eq_pessoa WHERE whats=?').bind(com).first()))) return J({ ok: false, erro: 'Essa pessoa não está na equipe.' }, 403);
     if (com) sala = eqPrivada_(eu.whats, com);
     if (!eqSalaOk_(eu, sala)) return J({ ok: false, erro: 'Você não participa desta conversa.' }, 403);
-    const texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_), anexoM = await anexoMeu_(b.anexo);
+    let texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_), anexoM = await anexoMeu_(b.anexo), cita = '', encaminhada = 0;
     if (anexoM === false) return J({ ok: false, erro: 'Envie a foto ou o áudio de novo.' }, 400);
+    // Responder (também "responder em privado"): guarda uma cópia curta da mensagem original, que quem responde já podia ver.
+    if (b.cita) {
+      const o = await env.DB.prepare('SELECT id, sala, autor_nome, texto, anexo_tipo FROM eq_msg WHERE id=?').bind(Number(b.cita) || 0).first();
+      if (!o || !eqSalaOk_(eu, o.sala)) return J({ ok: false, erro: 'A mensagem respondida não está disponível.' }, 404);
+      cita = JSON.stringify({ id: o.id, autor: o.autor_nome || 'Equipe', texto: String(o.texto || '').slice(0, 200), anexo: o.anexo_tipo || '', de: o.sala === sala ? '' : o.sala === 'gestao' ? 'Gestão' : o.sala === 'geral' ? 'Geral' : 'conversa privada' });
+    }
+    // Encaminhar: copia o texto e o anexo de uma mensagem que esta pessoa pode ver.
+    if (b.encaminhar) {
+      const o = await env.DB.prepare('SELECT sala, texto, anexo, anexo_tipo FROM eq_msg WHERE id=?').bind(Number(b.encaminhar) || 0).first();
+      if (!o || !eqSalaOk_(eu, o.sala)) return J({ ok: false, erro: 'A mensagem encaminhada não está disponível.' }, 404);
+      texto = o.texto || ''; anexoM = o.anexo ? { chave: o.anexo, tipo: o.anexo_tipo } : null; encaminhada = 1;
+    }
     if (!texto && !anexoM) return J({ ok: false, erro: 'Escreva a mensagem.' }, 400);
-    const r = await env.DB.prepare('INSERT INTO eq_msg (sala, autor, autor_nome, texto, em, anexo, anexo_tipo) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(sala, eu.whats, eu.nome, texto, agoraIso, anexoM ? anexoM.chave : '', anexoM ? anexoM.tipo : '').run();
+    const r = await env.DB.prepare('INSERT INTO eq_msg (sala, autor, autor_nome, texto, em, anexo, anexo_tipo, cita, encaminhada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(sala, eu.whats, eu.nome, texto, agoraIso, anexoM ? anexoM.chave : '', anexoM ? anexoM.tipo : '', cita, encaminhada).run();
     const id = r.meta?.last_row_id;
     await env.DB.prepare('INSERT INTO eq_lido (sala, whats, ultimo) VALUES (?, ?, ?) ON CONFLICT(sala, whats) DO UPDATE SET ultimo=MAX(eq_lido.ultimo, excluded.ultimo)').bind(sala, eu.whats, id).run();
     const titulo = sala === 'gestao' ? 'Gestão' : sala === 'geral' ? 'Geral' : (eu.nome || 'Equipe');
-    depois(async () => eqAvisar_(env, (await eqMembros_(env, sala)).filter((w) => w !== eu.whats), titulo, (sala.startsWith('p:') ? '' : (eu.nome || 'Alguém') + ': ') + (texto.slice(0, 180) || (anexoM && anexoM.tipo === 'imagem' ? '📷 Foto' : '🎤 Áudio')), { sala }, false));
+    depois(async () => eqAvisar_(env, (await eqMembros_(env, sala)).filter((w) => w !== eu.whats), titulo, (sala.startsWith('p:') ? '' : (eu.nome || 'Alguém') + ': ') + (texto.slice(0, 180) || (anexoM && anexoM.tipo === 'imagem' ? '📷 Foto' : anexoM && anexoM.tipo === 'vídeo' ? '🎥 Vídeo' : '🎤 Áudio')), { sala }, false));
     return J({ ok: true, id, sala, em: agoraIso });
   }
   if (p === '/equipe/config') return J({ ok: false, erro: 'Quem faz a gestão da Equipe agora vem das permissões (RH → Acessos).' }, 410);

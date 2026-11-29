@@ -14,7 +14,7 @@ SESSION = "localStorage.setItem('tm_session', JSON.stringify({whatsapp:'88999990
 
 def estado_novo(publica):
     return {'publica': publica, 'lidos': set(), 'assinados': set(), 'duvidas': [], 'duvida_ops': {}, 'tarefas': [{'id': 1, 'titulo': 'Conferir o caixa da manhã', 'detalhe': '', 'para': 'Todas', 'minha': True, 'prazo': '', 'repete': 'diaria', 'criador': 'Karla', 'feita': None, 'atrasada': False},
-        {'id': 2, 'titulo': 'Fotografar a chegada da Rose', 'detalhe': '12 peças', 'para': 'Pablo', 'minha': True, 'prazo': '2026-11-26', 'repete': '', 'criador': 'Karla', 'feita': None, 'atrasada': True}], 'msgs': {'geral': [{'id': 1, 'minha': False, 'autor': 'Iara', 'texto': 'Bom dia, equipe!', 'em': '2026-11-27T12:00:00Z'}], 'gestao': []}, 'chamadas': [], 'coms': [
+        {'id': 2, 'titulo': 'Fotografar a chegada da Rose', 'detalhe': '12 peças', 'para': 'Pablo', 'minha': True, 'prazo': '2026-11-26', 'repete': '', 'criador': 'Karla', 'feita': None, 'atrasada': True}], 'msgs': {'geral': [{'id': 1, 'minha': False, 'de': '88999990002', 'autor': 'Iara', 'texto': 'Bom dia, equipe!', 'em': '2026-11-27T12:00:00Z'}], 'gestao': []}, 'chamadas': [], 'coms': [
         {'id': 7, 'autor': 'Karla', 'titulo': 'Novo horário de sábado', 'texto': 'A loja abre às 8h.', 'importante': True, 'em': '2026-11-27T12:10:00Z', 'lidos': 1, 'total': 4},
         {'id': 6, 'autor': 'Pablo', 'titulo': 'Fotos dos vestidos novos', 'texto': 'Fotografar no manequim.', 'importante': False, 'em': '2026-11-26T15:00:00Z', 'lidos': 3, 'total': 4}]}
 
@@ -81,8 +81,12 @@ def instalar(ctx, st):
             return J({'ok': True, 'sala': sala, 'mensagens': [m for m in st['msgs'].setdefault(sala, []) if m['id'] > depois]})
         if p == '/equipe/mensagem':
             sala = corpo.get('sala') or ('p:88999990001:' + corpo['com']); l = st['msgs'].setdefault(sala, [])
-            l.append({'id': 100 + len(l), 'minha': True, 'autor': 'Pablo', 'texto': corpo['texto'], 'em': '2026-11-27T13:05:00Z', 'anexo': 'imagem' if corpo.get('anexo') else ''}); return J({'ok': True, 'sala': sala, 'id': 100 + len(l)})
-        if p == '/equipe/anexo': st['uploads'] = st.get('uploads', 0) + 1; return J({'ok': True, 'anexo': 'eq/202611/' + 'a' * 24 + '.jpg', 'tipo': q.get('tipo', [''])[0]})
+            orig = next((m for ms in st['msgs'].values() for m in ms if m['id'] in (corpo.get('cita'), corpo.get('encaminhar'))), None)
+            novo = {'id': 100 + len(l), 'minha': True, 'autor': 'Pablo', 'texto': corpo.get('texto', ''), 'em': '2026-11-27T13:05:00Z', 'anexo': ('vídeo' if str(corpo.get('anexo', '')).endswith('.mp4') else 'imagem') if corpo.get('anexo') else ''}
+            if corpo.get('cita') and orig: novo['cita'] = {'id': orig['id'], 'autor': orig['autor'], 'texto': orig['texto'], 'anexo': '', 'de': '' if corpo.get('sala') else 'Geral'}
+            if corpo.get('encaminhar') and orig: novo.update({'texto': orig['texto'], 'encaminhada': True})
+            l.append(novo); return J({'ok': True, 'sala': sala, 'id': novo['id']})
+        if p == '/equipe/anexo': st['uploads'] = st.get('uploads', 0) + 1; tp = q.get('tipo', [''])[0]; return J({'ok': True, 'anexo': 'eq/202611/' + 'a' * 24 + ('.mp4' if tp == 'vídeo' else '.jpg'), 'tipo': tp})
         if p == '/equipe/midia': st['midias'] = st.get('midias', []) + [u.query]; return route.fulfill(status=200, content_type='image/jpeg', body=JPG_BYTES)
         return J({'ok': False, 'erro': 'rota'}, 404)
     ctx.route('**/equipe/**', rota)
@@ -130,6 +134,23 @@ with sync_playwright() as pw:
         chk(f'{w}: abrir o Geral mostra as mensagens com o nome de quem escreveu', 'Iara' in pg.inner_text('.bal') and 'Bom dia, equipe!' in pg.inner_text('.bal'))
         pg.fill('.escrever textarea', 'Bom dia! Hoje chega mercadoria.'); pg.click('.escrever button[type=submit]'); pg.wait_for_selector('.bal.minha')
         chk(f'{w}: enviar mensagem no grupo', any(c[1] == '/equipe/mensagem' and c[2].get('sala') == 'geral' for c in st['chamadas']) and 'Hoje chega mercadoria' in pg.inner_text('.bal.minha'))
+        # responder, encaminhar e responder em privado (pedido do Pablo, 28/11)
+        pg.click('.bal[data-msg="1"]'); pg.locator('.eq-acoes button', has_text='Responder').first.click()
+        chk(f'{w}: Responder mostra a mensagem original acima da caixa', 'Bom dia, equipe!' in pg.inner_text('.eq-resp'))
+        pg.fill('.escrever textarea', 'Bom dia, Iara!'); pg.click('.escrever button[type=submit]'); pg.wait_for_function("[...document.querySelectorAll('.bal.minha:not(.pendente)')].some(b=>b.querySelector('.eq-cita'))")
+        chk(f'{w}: a resposta sai com a mensagem original citada', any(c[1] == '/equipe/mensagem' and c[2].get('cita') == 1 and c[2].get('sala') == 'geral' for c in st['chamadas']) and 'Bom dia, equipe!' in pg.inner_text('.bal.minha .eq-cita'))
+        pg.click('.bal[data-msg="1"]'); pg.locator('.eq-acoes button', has_text='Encaminhar').click(); pg.locator('.eq-encaminhar button', has_text='Gestão').click(); pg.wait_for_selector('.eq-encaminhar', state='detached')
+        chk(f'{w}: Encaminhar envia a mensagem para outro grupo', any(c[1] == '/equipe/mensagem' and c[2].get('encaminhar') == 1 and c[2].get('sala') == 'gestao' for c in st['chamadas']))
+        pg.click('.bal[data-msg="1"]'); pg.locator('.eq-acoes button', has_text='Responder em privado').click(); pg.wait_for_selector('.topo-sala h2:has-text("Iara")')
+        chk(f'{w}: Responder em privado abre a conversa com a Iara já com a mensagem do grupo', 'Bom dia, equipe!' in pg.inner_text('.eq-resp'))
+        pg.fill('.escrever textarea', 'Te explico aqui.'); pg.click('.escrever button[type=submit]'); pg.wait_for_function("[...document.querySelectorAll('.bal.minha:not(.pendente)')].some(b=>b.querySelector('.eq-cita'))")
+        chk(f'{w}: a resposta fica no privado mostrando a mensagem original', any(c[1] == '/equipe/mensagem' and c[2].get('cita') == 1 and c[2].get('com') == '88999990002' for c in st['chamadas']) and 'Geral' in pg.inner_text('.bal.minha .eq-cita'))
+        with pg.expect_file_chooser() as fc: pg.click('.escrever button[aria-label="Enviar vídeo"]')
+        fc.value.set_files({'name': 'vitrine.mp4', 'mimeType': 'video/mp4', 'buffer': bytes.fromhex('00000018667479706d703432')})
+        pg.wait_for_selector('.bal.minha .eq-midia video', state='attached')
+        chk(f'{w}: vídeo enviado aparece com player', any(c[1] == '/equipe/mensagem' and '.mp4' in c[2].get('anexo', '') for c in st['chamadas']))
+        if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_responder_390.png'))
+        pg.go_back(); pg.wait_for_selector('.sala[data-sala=geral]'); pg.click('.sala[data-sala=geral]'); pg.wait_for_selector('.bal')
         if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_grupo_390.png'))
         pg.go_back(); pg.wait_for_selector('.sala[data-sala=geral]')
         chk(f'{w}: Voltar do celular sai da conversa e volta para a lista', pg.locator('.escrever').count() == 0)
