@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.5.2 — Equipe: dúvida com várias conversas (Geral e um privado por pessoa da gestão)
+
+- **Pedido do Pablo (29/11):** sem sigilo, a gestão sempre tem "Resolver no Geral" (com a citação do original) e "Resolver no privado"; depois de levada, o botão vira "Abrir no Geral" e volta à citação.
+- Com sigilo, a tela não diz mais "A gestão está conversando com a pessoa": mostra quem está conversando ("Conversando no privado (você e Karla)"). Cada pessoa da gestão abre o **seu próprio** privado com quem perguntou, com a dúvida citada; ninguém lê o privado do outro.
+- Quem perguntou vê "Conversa com Pablo", "Conversa com Karla" e abre cada uma no ponto da citação.
+- Servidor: tabela `eq_duvida_conversa` (dúvida × conversa, com quem abriu e a mensagem citada). Abrir de novo volta para a mesma conversa sem repetir a citação. Registrar orientação vale para quem abriu uma conversa sobre a dúvida (ou pelo Geral). Reabrir a dúvida limpa as conversas ligadas (as mensagens continuam nas conversas).
+- Testes: `worker_equipe.js` 137 ok; `equipe_ui.py` 195 ok.
+
 ## 8.5.1 — Postagens rápidas (agendar e cancelar) e cancelar seleção de mídias
 
 - **Relato do Pablo (29/11, urgente):** "Preparando…" demorava ao agendar 1 postagem; cancelar demorava.

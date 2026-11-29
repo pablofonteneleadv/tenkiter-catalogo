@@ -173,6 +173,16 @@ const cenarios = String.raw`
   chk('Admin total segue sem ler conversa privada alheia', (await Q(PABLO, 'GET', '/equipe/sala?id=' + salaSigilo)).status === 403);
   chk('outra gestão não responde pela gestora responsável', (await Q(PABLO, 'POST', '/equipe/duvida/responder', { duvida: sigilo, resposta: 'Resposta.' })).status === 403);
   chk('sigilo não copia texto para mensagens do grupo', !(await env.DB.prepare("SELECT 1 FROM eq_msg WHERE sala='geral' AND texto LIKE '%Assunto reservado%'").first()));
+  // 29/11 (tarde, pedido do Pablo): cada pessoa da gestão pode abrir o SEU privado com quem perguntou; a tela mostra quem está conversando.
+  x = await Q(PABLO, 'POST', '/equipe/duvida/encaminhar', { duvida: sigilo, canal: 'privado' }); const salaPablo = x.j.sala, msgPablo = x.j.msg;
+  chk('outra pessoa da gestão abre o próprio privado sobre a mesma dúvida, com a dúvida citada', x.j.ok && salaPablo !== salaSigilo && salaPablo.includes(PABLO) && salaPablo.includes(CLARICE) && msgPablo > 0, x.j);
+  chk('o privado da Iara continua com ela (não foi tomado)', (await Q(IARA, 'GET', '/equipe/sala?id=' + salaSigilo)).j.mensagens.some((m) => m.cita && /Dúvida/.test(m.cita.de)));
+  x = await Q(PABLO, 'POST', '/equipe/duvida/encaminhar', { duvida: sigilo, canal: 'privado' });
+  chk('abrir de novo volta para a mesma conversa, sem repetir a citação', x.j.ok && x.j.sala === salaPablo && x.j.msg === msgPablo, x.j);
+  x = await Q(CLARICE, 'GET', '/equipe/duvidas'); let cv = x.j.duvidas.find((d) => d.id === sigilo).conversas;
+  chk('quem perguntou vê com quem está conversando (Iara e Pablo), e abre as duas', cv.length === 2 && cv.every((c) => c.minha && c.sala && c.msg > 0) && cv.map((c) => c.nome).sort().join() === ['Iara', 'Pablo'].sort().join(), cv);
+  x = await Q(PABLO, 'GET', '/equipe/duvidas'); cv = x.j.duvidas.find((d) => d.id === sigilo).conversas;
+  chk('o Pablo vê o nome da Iara, mas só abre o próprio privado', cv.length === 2 && cv.find((c) => c.gestorEu).minha === true && cv.find((c) => !c.gestorEu).minha === false && cv.find((c) => !c.gestorEu).sala === '' && cv.find((c) => !c.gestorEu).nome === 'Iara', cv);
   x = await Q(IARA, 'POST', '/equipe/duvida/responder', { duvida: sigilo, resposta: 'Orientação reservada.' });
   chk('orientação aguarda confirmação da autora', x.j.ok && x.j.estado === 'respondida');
   chk('gestão não confirma pela autora', (await Q(PABLO, 'POST', '/equipe/duvida/entendi', { duvida: sigilo })).status === 403);

@@ -4431,6 +4431,8 @@ async function eqTabelas_(env) {
     // 29/11/2026: comunicado editável (com histórico) e dúvida levada para a conversa como mensagem citada.
     "ALTER TABLE eq_comunicado ADD COLUMN editado_em TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_comunicado ADD COLUMN editado_por TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE eq_duvida ADD COLUMN msg INTEGER NOT NULL DEFAULT 0",
+    // 29/11 (tarde): uma dúvida pode ter várias conversas -- o Geral e um privado de cada pessoa da gestão com quem perguntou.
+    "CREATE TABLE IF NOT EXISTS eq_duvida_conversa (duvida INTEGER NOT NULL, sala TEXT NOT NULL, gestor TEXT NOT NULL, gestor_nome TEXT NOT NULL DEFAULT '', msg INTEGER NOT NULL DEFAULT 0, em TEXT NOT NULL, PRIMARY KEY (duvida, sala))",
     "CREATE TABLE IF NOT EXISTS eq_comunicado_versao (id INTEGER PRIMARY KEY AUTOINCREMENT, comunicado INTEGER NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', importante INTEGER NOT NULL DEFAULT 0, anexo_tipo TEXT NOT NULL DEFAULT '', em TEXT NOT NULL, trocado_em TEXT NOT NULL, trocado_por TEXT NOT NULL DEFAULT '')"]) {
     try { await env.DB.prepare(sql).run(); } catch (e) { /* coluna já existe */ }
   }
@@ -4539,15 +4541,28 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
 
   const nomeDe_ = async (w) => (await env.DB.prepare('SELECT nome FROM eq_pessoa WHERE whats=?').bind(w).first())?.nome || 'Final ' + w.slice(-4);
   const duvidaVisivel_ = (d) => !!d && (!d.sigilo || eu.gestao || d.autor === eu.whats);
-  const duvidaSaida_ = (d) => ({ id: d.id, autor: d.autor, autor_nome: d.autor_nome, texto: d.texto, sigilo: !!d.sigilo, comunicado: d.comunicado,
-    estado: d.estado, sala: d.sala && eqSalaOk_(eu, d.sala) ? d.sala : '', podeConversar: !!d.sala && eqSalaOk_(eu, d.sala),
-    gestor_nome: d.gestor_nome, resposta: d.resposta, em: d.em, atualizada: d.atualizada, minha: d.autor === eu.whats, msg: d.sala && eqSalaOk_(eu, d.sala) ? Number(d.msg) || 0 : 0 });
+  /** Conversas de uma dúvida: quem está falando com a pessoa (nome) e, só para quem participa, o endereço e a mensagem citada. */
+  const conversaSaida_ = (c) => { const minha = eqSalaOk_(eu, c.sala); return { tipo: c.sala === 'geral' ? 'geral' : 'privado', nome: c.sala === 'geral' ? 'Geral' : c.gestor_nome || 'Gestão', gestorEu: c.gestor === eu.whats, minha, sala: minha ? c.sala : '', msg: minha ? Number(c.msg) || 0 : 0 }; };
+  const conversasDe_ = async (ids) => {
+    const mapa = new Map(); if (!ids.length) return mapa;
+    for (const c of ((await env.DB.prepare('SELECT * FROM eq_duvida_conversa WHERE duvida IN (SELECT value FROM json_each(?)) ORDER BY em').bind(JSON.stringify(ids)).all()).results || [])) { if (!mapa.has(c.duvida)) mapa.set(c.duvida, []); mapa.get(c.duvida).push(c); }
+    return mapa;
+  };
+  const duvidaSaida_ = (d, convs) => {
+    // Dúvidas encaminhadas antes desta versão: a conversa única guardada na própria dúvida.
+    const lista = convs && convs.length ? convs : (d.estado !== 'nova' && d.sala ? [{ sala: d.sala, gestor: d.gestor, gestor_nome: d.gestor_nome, msg: d.msg }] : []);
+    return { id: d.id, autor: d.autor, autor_nome: d.autor_nome, texto: d.texto, sigilo: !!d.sigilo, comunicado: d.comunicado,
+      estado: d.estado, sala: d.sala && eqSalaOk_(eu, d.sala) ? d.sala : '', podeConversar: !!d.sala && eqSalaOk_(eu, d.sala),
+      gestor_nome: d.gestor_nome, resposta: d.resposta, em: d.em, atualizada: d.atualizada, minha: d.autor === eu.whats, msg: d.sala && eqSalaOk_(eu, d.sala) ? Number(d.msg) || 0 : 0,
+      conversas: d.estado === 'nova' ? [] : lista.map(conversaSaida_) };
+  };
   const avisarDuvida_ = (alvos, id) => depois(() => eqAvisar_(env, alvos.filter((w) => w !== eu.whats), 'Equipe: dúvida para acompanhar', 'Abra a Equipe para acompanhar a dúvida.', { duvida: String(id) }, false));
 
   if (p === '/equipe/duvidas' && req.method === 'GET') {
     // ACL no SQL antes de ordenar/paginar: nem metadados de sigilo chegam a terceiros.
     const lista = (await env.DB.prepare("SELECT * FROM eq_duvida WHERE sigilo=0 OR autor=? OR ?=1 ORDER BY CASE estado WHEN 'nova' THEN 0 WHEN 'em_conversa' THEN 1 WHEN 'respondida' THEN 2 ELSE 3 END, em, id LIMIT 200").bind(eu.whats, eu.gestao ? 1 : 0).all()).results || [];
-    return J({ ok: true, duvidas: lista.map(duvidaSaida_) });
+    const convs = await conversasDe_(lista.map((d) => d.id));
+    return J({ ok: true, duvidas: lista.map((d) => duvidaSaida_(d, convs.get(d.id))) });
   }
   if (p === '/equipe/duvida' && req.method === 'POST') {
     const texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_), op = String(b.opId || ''), comunicado = Number(b.comunicado) || null;
@@ -4588,11 +4603,14 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       if (b.canal === 'privado' && d.autor === eu.whats) return J({ ok: false, erro: 'Outra pessoa da gestão precisa atender sua dúvida no privado.' }, 400);
       if (!['nova', 'em_conversa'].includes(d.estado)) return J({ ok: false, erro: 'Esta dúvida já foi respondida. A pessoa pode reabrir se ainda precisar.' }, 409);
       estado = 'em_conversa'; sala = b.canal === 'geral' ? 'geral' : eqPrivada_(eu.whats, d.autor); gestor = eu.whats; gestorNome = eu.nome;
-      if (d.estado === estado && d.sala === sala && d.gestor === gestor) return J({ ok: true, id: d.id, sala, estado });
+      // Conversa já aberta por esta pessoa (ou o Geral): só volta para ela, no ponto da dúvida.
+      const ja = await env.DB.prepare('SELECT msg FROM eq_duvida_conversa WHERE duvida=? AND sala=?').bind(d.id, sala).first();
+      if (ja && d.estado === 'em_conversa') return J({ ok: true, id: d.id, sala, estado, msg: Number(ja.msg) || 0 });
     } else if (p === '/equipe/duvida/responder') {
       if (!eu.gestao) return J({ ok: false, erro: 'Só a gestão registra a orientação.' }, 403);
       if (d.estado !== 'em_conversa') return J({ ok: false, erro: 'Escolha a conversa e esclareça a dúvida antes de registrar a orientação.' }, 409);
-      if (d.gestor !== eu.whats) return J({ ok: false, erro: 'Assuma a conversa antes de registrar a orientação.' }, 403);
+      if (!(await env.DB.prepare("SELECT 1 FROM eq_duvida_conversa WHERE duvida=? AND (gestor=? OR sala='geral')").bind(d.id, eu.whats).first()) && d.gestor !== eu.whats) return J({ ok: false, erro: 'Abra uma conversa sobre esta dúvida antes de registrar a orientação.' }, 403);
+      gestor = eu.whats; gestorNome = eu.nome;
       resposta = eqLimpo_(b.resposta, EQ_TEXTO_MAX_);
       if (!resposta) return J({ ok: false, erro: 'Escreva a orientação que foi explicada.' }, 400);
       estado = 'respondida';
@@ -4622,15 +4640,19 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (!gravado[gravado.length - 1].meta?.changes) return J({ ok: false, erro: 'A dúvida mudou. Atualize a tela e tente de novo.' }, 409);
     // 29/11 (pedido do Pablo): "Resolver no Geral/privado" leva a dúvida para a conversa como mensagem citada, para debater ali.
     let msg = estado === 'nova' ? 0 : Number(d.msg) || 0;
-    if (comando === 'encaminhar' && (d.sala !== sala || !msg)) {
+    const jaConversa = comando === 'encaminhar' ? await env.DB.prepare('SELECT msg FROM eq_duvida_conversa WHERE duvida=? AND sala=?').bind(d.id, sala).first() : null;
+    if (jaConversa) msg = Number(jaConversa.msg) || 0;
+    if (comando === 'encaminhar' && !jaConversa) {
       const com = d.comunicado ? await env.DB.prepare('SELECT titulo FROM eq_comunicado WHERE id=?').bind(d.comunicado).first() : null;
       const cita = JSON.stringify({ id: 0, autor: d.autor_nome || 'Equipe', texto: String(d.texto || '').slice(0, 200), anexo: '', de: 'Dúvida' + (com ? ' sobre "' + String(com.titulo).slice(0, 60) + '"' : '') });
       const abertura = sala === 'geral' ? 'Vamos esclarecer esta dúvida aqui no Geral. Quem tiver a mesma dúvida pode acompanhar.' : 'Vamos conversar sobre a sua dúvida aqui no privado.';
       const rm = await env.DB.prepare("INSERT INTO eq_msg (sala, autor, autor_nome, texto, em, anexo, anexo_tipo, cita, encaminhada) VALUES (?, ?, ?, ?, ?, '', '', ?, 0)").bind(sala, eu.whats, eu.nome, abertura, agoraIso, cita).run();
       msg = rm.meta?.last_row_id || 0;
-      await env.DB.prepare('UPDATE eq_duvida SET msg=? WHERE id=?').bind(msg, d.id).run();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE eq_duvida SET msg=? WHERE id=?').bind(msg, d.id),
+        env.DB.prepare('INSERT OR IGNORE INTO eq_duvida_conversa (duvida, sala, gestor, gestor_nome, msg, em) VALUES (?, ?, ?, ?, ?, ?)').bind(d.id, sala, eu.whats, eu.nome, msg, agoraIso)]);
       depois(async () => eqAvisar_(env, (await eqMembros_(env, sala)).filter((w) => w !== eu.whats), sala === 'geral' ? 'Geral' : (eu.nome || 'Gestão'), (sala === 'geral' ? (eu.nome || 'Gestão') + ': ' : '') + 'dúvida para conversar', { sala }, false));
-    } else if (estado === 'nova') await env.DB.prepare('UPDATE eq_duvida SET msg=0 WHERE id=?').bind(d.id).run();
+    } else if (estado === 'nova') await env.DB.batch([env.DB.prepare('UPDATE eq_duvida SET msg=0 WHERE id=?').bind(d.id), env.DB.prepare('DELETE FROM eq_duvida_conversa WHERE duvida=?').bind(d.id)]);
     avisarDuvida_(estado === 'nova' || estado === 'resolvida' ? await eqMembros_(env, 'gestao') : [d.autor], d.id);
     return J({ ok: true, id: d.id, sala: sala && eqSalaOk_(eu, sala) ? sala : '', estado, msg: sala && eqSalaOk_(eu, sala) ? msg : 0 });
   }
@@ -4715,7 +4737,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     const assinaturas = (await env.DB.prepare("SELECT whats, nome, declaracao, em FROM eq_assinatura WHERE comunicado=? AND revogada_em='' ORDER BY em").bind(id).all()).results || [];
     const assinaram = new Set(assinaturas.map((x) => x.whats));
     const lista = (await eqPessoas_(env)).filter((x) => x.whats !== c.autor).map((x) => ({ nome: x.nome, whats: x.whats, leu: lidas.has(x.whats), em: lidas.get(x.whats) || null }));
-    const duvidas = ((await env.DB.prepare("SELECT * FROM eq_duvida WHERE comunicado=? AND estado<>'resolvida' ORDER BY em, id").bind(id).all()).results || []).map(duvidaSaida_);
+    const duvidas = ((await env.DB.prepare("SELECT * FROM eq_duvida WHERE comunicado=? AND estado<>'resolvida' ORDER BY em, id").bind(id).all()).results || []).map((d) => duvidaSaida_(d));
     return J({ ok: true, leram: lista.filter((x) => x.leu), confirmaram: assinaturas, faltam: lista.filter((x) => !assinaram.has(x.whats)), duvidas });
   }
   if (p === '/equipe/lembrar' && req.method === 'POST') {

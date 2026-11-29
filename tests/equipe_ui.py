@@ -80,11 +80,16 @@ def instalar(ctx, st):
             if p.endswith('/encaminhar'):
                 if corpo['canal'] == 'geral' and d['sigilo']: return J({'ok': False, 'erro': 'Dúvida sigilosa só no privado.'}, 403)
                 d.update(estado='em_conversa', sala='geral' if corpo['canal'] == 'geral' else 'p:88999990001:88999990002', gestor_nome='Karla', podeConversar=True)
-                l = st['msgs'].setdefault(d['sala'], []); mid = 500 + d['id']
-                l.append({'id': mid, 'minha': True, 'autor': 'Pablo', 'texto': 'Vamos esclarecer esta dúvida aqui.', 'em': '2026-11-29T11:00:00Z', 'cita': {'id': 0, 'autor': d['autor_nome'], 'texto': d['texto'], 'anexo': '', 'de': 'Dúvida'}}); d['msg'] = mid
+                convs = d.setdefault('conversas', []); tipo = 'geral' if d['sala'] == 'geral' else 'privado'
+                ja = next((c for c in convs if c['tipo'] == tipo and c.get('gestorEu', tipo == 'geral')), None)
+                if ja: d['msg'] = ja['msg']
+                else:
+                    l = st['msgs'].setdefault(d['sala'], []); mid = 500 + d['id'] + 10 * len(convs)
+                    l.append({'id': mid, 'minha': True, 'autor': 'Pablo', 'texto': 'Vamos esclarecer esta dúvida aqui.', 'em': '2026-11-29T11:00:00Z', 'cita': {'id': 0, 'autor': d['autor_nome'], 'texto': d['texto'], 'anexo': '', 'de': 'Dúvida'}}); d['msg'] = mid
+                    convs.append({'tipo': tipo, 'nome': 'Geral' if tipo == 'geral' else 'Pablo', 'gestorEu': True, 'minha': True, 'sala': d['sala'], 'msg': mid})
             elif p.endswith('/responder'): d.update(estado='respondida', resposta=corpo['resposta'])
             elif p.endswith('/entendi'): d['estado'] = 'resolvida'
-            elif p.endswith('/reabrir'): d.update(estado='nova', sala='', podeConversar=False)
+            elif p.endswith('/reabrir'): d.update(estado='nova', sala='', podeConversar=False, conversas=[])
             return J({'ok': True, 'id': d['id'], 'estado': d['estado'], 'sala': d['sala'], 'msg': d.get('msg', 0)})
         if p == '/equipe/lembrar': return J({'ok': True, 'faltam': 2, 'avisados': 2})
         if p == '/equipe/config': return J({'ok': True})
@@ -247,7 +252,7 @@ with sync_playwright() as pw:
         chk(f'{w}: sigilo visível à autora e entendimento bloqueado enquanto há dúvida', 'Sigilo' in pg.inner_text('[data-duvida="1"]') and pg.locator('[data-comunicado="7"] button', has_text='Entendi e não tenho dúvidas').count() == 0)
         chk(f'{w}: texto e rascunho sigiloso não vão ao armazenamento persistente', 'Não entendi como conferir' not in pg.evaluate('JSON.stringify(localStorage)'))
         st['duvidas'][0].update(estado='em_conversa', sala='p:88999990001:88999990002', gestor_nome='Karla', podeConversar=True)
-        pg.evaluate('TKEquipe.recarregar()'); pg.locator('[data-duvida="1"] button', has_text='Ir para conversa').click(); pg.wait_for_selector('.escrever')
+        pg.evaluate('TKEquipe.recarregar()'); pg.locator('[data-duvida="1"] button', has_text='Conversa com Karla').click(); pg.wait_for_selector('.escrever')
         chk(f'{w}: encaminhamento abre conversa com contexto e foco para responder', 'Não entendi como conferir' in pg.inner_text('main') and pg.locator('.escrever textarea').evaluate('(e)=>e===document.activeElement'))
         pg.go_back(); pg.wait_for_selector('[data-duvida="1"]')
         chk(f'{w}: Voltar da conversa retorna à dúvida', pg.locator('.eq-duvidas').count() == 1)
@@ -272,6 +277,10 @@ with sync_playwright() as pw:
         pg.locator('[data-duvida="1"] button', has_text='Resolver no privado').click(); pg.wait_for_selector('.bal.destaque')
         chk(f'{w}: "Resolver no privado" abre a conversa com a dúvida citada e destacada', 'Como conferir o tamanho' in pg.inner_text('.bal.destaque .eq-cita') and pg.locator('.escrever textarea').count() == 1)
         pg.go_back(); pg.wait_for_selector('[data-duvida="1"] summary')
+        # outra pessoa da gestão (Karla) também abriu o próprio privado: a tela diz quem está conversando, sem "a gestão está…"
+        st['duvidas'][0]['conversas'].append({'tipo': 'privado', 'nome': 'Karla', 'gestorEu': False, 'minha': False, 'sala': '', 'msg': 0}); pg.evaluate('TKEquipe.recarregar()'); pg.wait_for_timeout(400)
+        t1 = pg.inner_text('[data-duvida="1"]')
+        chk(f'{w}: sigilo mostra quem está conversando no privado (você e Karla), cada um no seu', 'Conversando no privado (você e Karla)' in t1 and 'A gestão está conversando' not in t1 and pg.locator('[data-duvida="1"] button', has_text='Abrir meu privado').count() == 1 and pg.locator('[data-duvida="1"] button', has_text='Resolver no privado').count() == 0, t1)
         pg.locator('[data-duvida="1"] summary', has_text='Registrar orientação').click()
         pg.locator('[data-duvida="1"] textarea').fill('Orientação privada sem publicar para colegas.')
         pg.locator('[data-duvida="1"] button', has_text='Enviar orientação').click()
@@ -281,7 +290,7 @@ with sync_playwright() as pw:
         if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_duvida_geral_390.png'))
         chk(f'{w}: "Resolver no Geral" leva a dúvida para o Geral, pronta para debater', 'Geral' in pg.inner_text('.topo-sala') and 'Como conferir o tamanho' in pg.inner_text('.bal.destaque') and pg.locator('main details summary', has_text='Dúvida de').count() == 1)
         pg.go_back(); pg.wait_for_selector('[data-duvida="2"] summary')
-        chk(f'{w}: depois de levada ao Geral, sai o botão "Resolver no Geral" e fica "Ir para conversa"', pg.locator('[data-duvida="2"] button', has_text='Resolver no Geral').count() == 0 and pg.locator('[data-duvida="2"] button', has_text='Ir para conversa').count() == 1)
+        chk(f'{w}: depois de levada ao Geral: "Abrir no Geral" (volta à citação) e ainda dá para resolver no privado', pg.locator('[data-duvida="2"] button', has_text='Resolver no Geral').count() == 0 and pg.locator('[data-duvida="2"] button', has_text='Abrir no Geral').count() == 1 and pg.locator('[data-duvida="2"] button', has_text='Resolver no privado').count() == 1 and 'Conversando no Geral' in pg.inner_text('[data-duvida="2"]'))
         pg.locator('[data-duvida="2"] summary').click()
         chk(f'{w}: resumo público alerta para não copiar conversa privada', 'Toda a equipe verá esta orientação' in pg.inner_text('[data-duvida="2"]'))
         st['duvidas'][0]['estado'] = 'resolvida'; pg.evaluate('TKEquipe.recarregar()')

@@ -422,8 +422,8 @@
     });
     d.appendChild(f); return d;
   }
-  function abrirSalaDuvida(d, sala, msg) {
-    abrirSala({ id: sala, nome: sala === 'geral' ? 'Geral (toda a equipe)' : 'Conversa com ' + (d.minha ? d.gestor_nome || 'a gestão' : d.autor_nome), duvida: d, destacar: Number(msg) || 0 });
+  function abrirSalaDuvida(d, sala, msg, com) {
+    abrirSala({ id: sala, nome: sala === 'geral' ? 'Geral (toda a equipe)' : 'Conversa com ' + (d.minha ? com || d.gestor_nome || 'a gestão' : d.autor_nome), duvida: d, destacar: Number(msg) || 0 });
   }
   function podeAbrirDuvida(d) {
     if (!d.sala || d.podeConversar === false) return false;
@@ -447,13 +447,25 @@
       k.appendChild(el('div', 'txt', d.texto));
       if (d.resposta) { k.appendChild(el('b', '', 'Orientação da gestão')); k.appendChild(el('div', 'txt', d.resposta)); }
       const acoes = el('div', 'linha');
-      if (podeAbrirDuvida(d)) acoes.appendChild(botao('Ir para conversa', 'tk-btn-prim', () => abrirSalaDuvida(d, d.sala, d.msg)));
-      else if (d.estado === 'em_conversa') k.appendChild(el('p', 'meta', 'A gestão está conversando com a pessoa.'));
+      /* 29/11 (pedido do Pablo): uma dúvida pode ter o Geral e um privado de cada pessoa da gestão (Pablo, Karla…), cada um com a
+       * dúvida citada. Mostra quem está conversando e abre só as conversas de que a pessoa participa. */
+      const convs = d.estado === 'nova' ? [] : (d.conversas && d.conversas.length) ? d.conversas : (podeAbrirDuvida(d) ? [{ tipo: d.sala === 'geral' ? 'geral' : 'privado', nome: d.sala === 'geral' ? 'Geral' : d.gestor_nome || 'Gestão', minha: true, gestorEu: !d.minha, sala: d.sala, msg: d.msg }] : []);
+      if (convs.length && d.estado !== 'resolvida') {
+        const privados = convs.filter((c) => c.tipo === 'privado').map((c) => c.gestorEu ? 'você' : c.nome);
+        const partes = []; if (convs.some((c) => c.tipo === 'geral')) partes.push('no Geral');
+        const nomes = privados.length > 1 ? privados.slice(0, -1).join(', ') + ' e ' + privados[privados.length - 1] : privados[0];
+        if (privados.length) partes.push(d.minha ? 'no privado com ' + nomes : 'no privado (' + nomes + ')');
+        k.appendChild(el('p', 'meta eq-quem-fala', 'Conversando ' + partes.join(' e ') + '.'));
+      }
+      convs.filter((c) => c.minha && c.sala).forEach((c, i) => {
+        const rot = c.tipo === 'geral' ? (estado.eu.gestao ? 'Abrir no Geral' : 'Ir para o Geral') : d.minha ? 'Conversa com ' + c.nome : 'Abrir meu privado';
+        acoes.appendChild(botao(rot, i === 0 ? 'tk-btn-prim' : 'tk-btn-sec', () => abrirSalaDuvida(d, c.sala, c.msg, c.tipo === 'privado' && d.minha ? c.nome : '')));
+      });
       if (estado.eu.gestao && ['nova', 'em_conversa'].includes(d.estado)) {
-        // 29/11: levar a dúvida para a conversa abre a conversa já com a dúvida citada, pronta para debater.
-        const levar = async (canal, bt) => { const r = await acaoDuvida('encaminhar', d, { canal }, bt); if (r && r.sala) abrirSalaDuvida(Object.assign({}, d, { sala: r.sala, estado: r.estado }), r.sala, r.msg); };
-        if (!d.minha && !String(d.sala || '').startsWith('p:')) acoes.appendChild(botao('Resolver no privado', 'tk-btn-sec', (ev) => levar('privado', ev.currentTarget)));
-        if (!d.sigilo && d.sala !== 'geral') acoes.appendChild(botao('Resolver no Geral', 'tk-btn-sec', (ev) => levar('geral', ev.currentTarget)));
+        // Levar a dúvida para a conversa abre a conversa já com a dúvida citada, pronta para debater.
+        const levar = async (canal, bt) => { const r = await acaoDuvida('encaminhar', d, { canal }, bt); if (r && r.sala) abrirSalaDuvida(Object.assign({}, d, { estado: r.estado }), r.sala, r.msg); };
+        if (!d.minha && !convs.some((c) => c.tipo === 'privado' && c.gestorEu)) acoes.appendChild(botao('Resolver no privado', 'tk-btn-sec', (ev) => levar('privado', ev.currentTarget)));
+        if (!d.sigilo && !convs.some((c) => c.tipo === 'geral')) acoes.appendChild(botao('Resolver no Geral', 'tk-btn-sec', (ev) => levar('geral', ev.currentTarget)));
       }
       if (d.minha && d.estado === 'respondida') {
         acoes.appendChild(botao('Agora entendi', 'tk-btn-prim', (ev) => acaoDuvida('entendi', d, {}, ev.currentTarget)));
