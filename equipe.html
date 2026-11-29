@@ -82,7 +82,8 @@
   .eq-quem p { margin:4px 0; }
   .eq-edit label.lista-pessoas { margin:4px 0; }
   .eq-edit .linha { flex-wrap:wrap; }
-  .bal.destaque { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
+  .bal.destaque, .card.destaque-card { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
+  .eq-duvida .eq-com-topo h3 { margin:0; }
   html.embed header, html.embed .nav-inferior { display:none; }
 </style>
 <link rel="stylesheet" href="janelas.css?v=7.65.0">
@@ -108,6 +109,7 @@
   const hora = (iso) => { try { const d = new Date(iso), hoje = new Date(); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' }); return d.toDateString() === hoje.toDateString() ? h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Fortaleza' }) + ' ' + h; } catch (e) { return ''; } };
   const iniciais = (n) => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
   let estado = null, aba = 'comunicados', salaAberta = null, salaMsgs = [], timerSala = 0, timerLista = 0, tarefas = null;
+  let editandoDuvida = 0;
   let duvidas = null, erroDuvidas = '', origemComunicado = null, editando = 0, menuAberto = 0, quemAberto = new Map(), versoesAbertas = new Map();
   const rascunhos = new Map(), abertos = new Map(); // Só em memória: nunca guardar dúvidas, sigilo ou rascunhos no aparelho.
   const novaOperacao = () => crypto.randomUUID();
@@ -425,6 +427,58 @@
   function abrirSalaDuvida(d, sala, msg, com) {
     abrirSala({ id: sala, nome: sala === 'geral' ? 'Geral (toda a equipe)' : 'Conversa com ' + (d.minha ? com || d.gestor_nome || 'a gestão' : d.autor_nome), duvida: d, destacar: Number(msg) || 0 });
   }
+  function prepararComunicado(d) {
+    memorizarFormularios(); origemComunicado = d; rascunhos.delete('comunicado'); abertos.set('comunicado', true);
+    const antigo = app.querySelector('form[data-eq-form="comunicado"]'); if (antigo) { antigo.removeAttribute('data-eq-form'); antigo.closest('details').open = true; }
+    pintar(); const campo = app.querySelector('form[data-eq-form="comunicado"] input'); if (campo) { campo.scrollIntoView({ block: 'center' }); campo.focus(); }
+  }
+  /** Botão ⋮ com menu (mesmo visual e teclado do menu do comunicado). `montar` devolve [rótulo, ação, classe?]. */
+  function botaoPontos(rotulo, montar) {
+    const b = el('button', 'eq-mais', '⋮'); b.type = 'button'; b.setAttribute('aria-label', rotulo); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation(); const aberto = b.nextElementSibling && b.nextElementSibling.classList.contains('eq-menu'); fecharMenus(); if (aberto) return;
+      const m = el('div', 'eq-menu'); m.setAttribute('role', 'menu'); m.setAttribute('aria-label', rotulo);
+      montar().forEach(([txt, fn, cls]) => { const i = botao(txt, cls || '', async () => { fecharMenus(); await fn(); }); i.setAttribute('role', 'menuitem'); m.appendChild(i); });
+      b.after(m); b.setAttribute('aria-expanded', 'true'); menuAberto = -1;
+      const primeiro = m.querySelector('button'); if (primeiro) primeiro.focus();
+      m.addEventListener('keydown', (e) => { const itens = [...m.querySelectorAll('button')], i = itens.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') { e.preventDefault(); itens[(i + 1) % itens.length].focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); itens[(i - 1 + itens.length) % itens.length].focus(); } });
+    });
+    return b;
+  }
+  /* Menu ⋮ da dúvida (pedido do Pablo, 29/11): tudo o que dá para fazer com ela num lugar só, conforme quem é a pessoa. */
+  function itensDuvida(d, convs, levar) {
+    const itens = [], g = estado.eu.gestao, aberta = ['nova', 'em_conversa'].includes(d.estado);
+    if (d.minha && d.estado === 'nova') itens.push(['✏️ Editar dúvida', () => { editandoDuvida = d.id; pintar(); const t = app.querySelector('form[data-eq-form="editar-duvida-' + d.id + '"] textarea'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }]);
+    convs.filter((c) => c.minha && c.sala).forEach((c) => itens.push([c.tipo === 'geral' ? '👥 Abrir no Geral' : d.minha ? '💬 Conversa com ' + c.nome : '💬 Abrir meu privado', () => abrirSalaDuvida(d, c.sala, c.msg, c.tipo === 'privado' && d.minha ? c.nome : '')]));
+    if (g && aberta && !d.minha && !convs.some((c) => c.tipo === 'privado' && c.gestorEu)) itens.push(['💬 Resolver no privado', () => levar('privado')]);
+    if (g && aberta && !d.sigilo && !convs.some((c) => c.tipo === 'geral')) itens.push(['👥 Resolver no Geral', () => levar('geral')]);
+    if (g && d.estado === 'em_conversa') itens.push(['📝 Registrar orientação', () => { abertos.set('resposta-' + d.id, true); pintar(); const t = app.querySelector('form[data-eq-form="resposta-' + d.id + '"] textarea'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }]);
+    if (g && d.estado === 'resolvida') itens.push(['📣 Preparar comunicado', () => prepararComunicado(d)]);
+    if (d.comunicado && estado.comunicados.some((x) => x.id === d.comunicado)) itens.push(['📄 Ver o comunicado', () => { const c = app.querySelector('[data-comunicado="' + d.comunicado + '"]'); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('destaque-card'); setTimeout(() => c.classList.remove('destaque-card'), 2500); } }]);
+    itens.push(['📋 Copiar texto', async () => { try { await navigator.clipboard.writeText(d.texto + (d.resposta ? '\n\nOrientação: ' + d.resposta : '')); TKAviso.ok('Texto copiado.'); } catch (e) { TKAviso.erro('Não consegui copiar neste aparelho.'); } }]);
+    if (d.minha || g) itens.push(['🗑️ Excluir dúvida', async () => {
+      if (!confirm('Excluir esta dúvida' + (d.minha ? '' : ' de ' + d.autor_nome) + '? Ela sai da lista' + (d.comunicado && d.minha ? ' e você poderá confirmar o comunicado' : '') + '. As mensagens já trocadas continuam nas conversas. Não dá para desfazer.')) return;
+      const r = await api('/equipe/duvida/excluir', 'POST', { duvida: d.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
+      TKAviso.ok('Dúvida excluída.'); await atualizarEquipe(); pintar();
+    }, 'perigo']);
+    return itens;
+  }
+  function formEditarDuvida(d) {
+    const f = el('form', 'eq-edit'); f.dataset.eqForm = 'editar-duvida-' + d.id;
+    const t = el('textarea', 'tk-campo'); t.name = 'pergunta'; t.rows = 3; t.maxLength = 2000; t.value = d.texto; t.setAttribute('aria-label', 'Editar sua dúvida');
+    const sig = el('label', 'eq-check'), cb = el('input'); cb.type = 'checkbox'; cb.name = 'sigilo'; cb.checked = !!d.sigilo; sig.appendChild(cb); sig.appendChild(document.createTextNode('Sigilo: só você e a gestão'));
+    const linha = el('div', 'linha'), salvar = el('button', 'tk-btn-prim', 'Salvar'); salvar.type = 'submit';
+    linha.appendChild(salvar); linha.appendChild(botao('Cancelar', 'tk-btn-sec', () => { editandoDuvida = 0; rascunhos.delete(f.dataset.eqForm); pintar(); }));
+    [t, sig, linha].forEach((n) => f.appendChild(n));
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault(); if (salvar.disabled) return; if (!t.value.trim()) { TKAviso.aviso('Escreva sua dúvida.'); t.focus(); return; }
+      salvar.disabled = true; const r = await api('/equipe/duvida/editar', 'POST', { duvida: d.id, texto: t.value, sigilo: cb.checked }); salvar.disabled = false;
+      if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar agora. Seu texto continua aqui.'); return; }
+      concluirFormulario(f); editandoDuvida = 0; TKAviso.ok('Dúvida atualizada.'); await atualizarEquipe(); pintar();
+    });
+    return f;
+  }
   function podeAbrirDuvida(d) {
     if (!d.sala || d.podeConversar === false) return false;
     if (d.sala === 'geral') return !d.sigilo;
@@ -433,23 +487,27 @@
   function pintarDuvidas() {
     const secao = el('section', 'eq-duvidas'); secao.setAttribute('aria-label', 'Dúvidas da equipe');
     const pendentes = (duvidas || []).filter((d) => d.estado !== 'resolvida').length;
-    secao.appendChild(el('h2', 'eq-secao', 'Dúvidas' + (pendentes ? ' · ' + pendentes + ' pendentes' : '')));
+    secao.appendChild(el('h2', 'eq-secao', 'Dúvidas' + (pendentes ? ' · ' + pendentes + (pendentes === 1 ? ' pendente' : ' pendentes') : '')));
     secao.appendChild(formDuvida());
     if (erroDuvidas) { secao.appendChild(el('p', 'meta', erroDuvidas)); secao.appendChild(botao('Tentar de novo', 'tk-btn-sec', carregarDuvidas)); }
     if (duvidas !== null && !duvidas.length) secao.appendChild(el('p', 'meta', 'Nenhuma dúvida por enquanto. Pode perguntar aqui.'));
     const ordem = { nova: 0, em_conversa: 1, respondida: 2, resolvida: 3 };
     (duvidas || []).slice().sort((a, b) => (ordem[a.estado] - ordem[b.estado]) || (a.id - b.id)).forEach((d) => {
       const k = el('article', 'eq-duvida'); k.dataset.duvida = d.id;
+      const convs = d.estado === 'nova' ? [] : (d.conversas && d.conversas.length) ? d.conversas : (podeAbrirDuvida(d) ? [{ tipo: d.sala === 'geral' ? 'geral' : 'privado', nome: d.sala === 'geral' ? 'Geral' : d.gestor_nome || 'Gestão', minha: true, gestorEu: !d.minha, sala: d.sala, msg: d.msg }] : []);
+      // Levar a dúvida para a conversa abre a conversa já com a dúvida citada, pronta para debater.
+      const levar = async (canal, bt) => { const r = await acaoDuvida('encaminhar', d, { canal }, bt); if (r && r.sala) abrirSalaDuvida(Object.assign({}, d, { estado: r.estado }), r.sala, r.msg); };
       const situacao = { nova: 'Aguardando a gestão', em_conversa: 'Em conversa', respondida: 'Aguardando confirmar entendimento', resolvida: 'Entendimento confirmado' }[d.estado] || 'Aguardando a gestão';
-      k.appendChild(el('h3', '', d.autor_nome + (d.sigilo ? ' · Sigilo' : '')));
+      const topoD = el('div', 'eq-com-topo'); topoD.appendChild(el('h3', '', d.autor_nome + (d.sigilo ? ' · Sigilo' : '')));
+      topoD.appendChild(botaoPontos('Opções da dúvida de ' + d.autor_nome, () => itensDuvida(d, convs, levar))); k.appendChild(topoD);
       k.appendChild(el('div', 'meta', situacao + ' · ' + hora(d.em)));
+      if (editandoDuvida === d.id && d.minha && d.estado === 'nova') { k.appendChild(formEditarDuvida(d)); secao.appendChild(k); return; }
       if (d.comunicado) { const c = estado.comunicados.find((x) => x.id === d.comunicado); k.appendChild(el('div', 'meta', c ? 'Sobre: ' + c.titulo : 'Dúvida sobre um comunicado')); }
       k.appendChild(el('div', 'txt', d.texto));
       if (d.resposta) { k.appendChild(el('b', '', 'Orientação da gestão')); k.appendChild(el('div', 'txt', d.resposta)); }
       const acoes = el('div', 'linha');
       /* 29/11 (pedido do Pablo): uma dúvida pode ter o Geral e um privado de cada pessoa da gestão (Pablo, Karla…), cada um com a
        * dúvida citada. Mostra quem está conversando e abre só as conversas de que a pessoa participa. */
-      const convs = d.estado === 'nova' ? [] : (d.conversas && d.conversas.length) ? d.conversas : (podeAbrirDuvida(d) ? [{ tipo: d.sala === 'geral' ? 'geral' : 'privado', nome: d.sala === 'geral' ? 'Geral' : d.gestor_nome || 'Gestão', minha: true, gestorEu: !d.minha, sala: d.sala, msg: d.msg }] : []);
       if (convs.length && d.estado !== 'resolvida') {
         const privados = convs.filter((c) => c.tipo === 'privado').map((c) => c.gestorEu ? 'você' : c.nome);
         const partes = []; if (convs.some((c) => c.tipo === 'geral')) partes.push('no Geral');
@@ -462,8 +520,6 @@
         acoes.appendChild(botao(rot, i === 0 ? 'tk-btn-prim' : 'tk-btn-sec', () => abrirSalaDuvida(d, c.sala, c.msg, c.tipo === 'privado' && d.minha ? c.nome : '')));
       });
       if (estado.eu.gestao && ['nova', 'em_conversa'].includes(d.estado)) {
-        // Levar a dúvida para a conversa abre a conversa já com a dúvida citada, pronta para debater.
-        const levar = async (canal, bt) => { const r = await acaoDuvida('encaminhar', d, { canal }, bt); if (r && r.sala) abrirSalaDuvida(Object.assign({}, d, { estado: r.estado }), r.sala, r.msg); };
         if (!d.minha && !convs.some((c) => c.tipo === 'privado' && c.gestorEu)) acoes.appendChild(botao('Resolver no privado', 'tk-btn-sec', (ev) => levar('privado', ev.currentTarget)));
         if (!d.sigilo && !convs.some((c) => c.tipo === 'geral')) acoes.appendChild(botao('Resolver no Geral', 'tk-btn-sec', (ev) => levar('geral', ev.currentTarget)));
       }
@@ -471,11 +527,7 @@
         acoes.appendChild(botao('Agora entendi', 'tk-btn-prim', (ev) => acaoDuvida('entendi', d, {}, ev.currentTarget)));
         acoes.appendChild(botao('Ainda tenho dúvida', 'tk-btn-sec', (ev) => acaoDuvida('reabrir', d, {}, ev.currentTarget)));
       } else if (d.minha && d.estado === 'resolvida') acoes.appendChild(botao('Ainda tenho dúvida', 'tk-btn-sec', (ev) => acaoDuvida('reabrir', d, {}, ev.currentTarget)));
-      if (estado.eu.gestao && d.estado === 'resolvida') acoes.appendChild(botao('Preparar comunicado', 'tk-btn-sec', () => {
-        memorizarFormularios(); origemComunicado = d; rascunhos.delete('comunicado'); abertos.set('comunicado', true);
-        const antigo = app.querySelector('form[data-eq-form="comunicado"]'); if (antigo) { antigo.removeAttribute('data-eq-form'); antigo.closest('details').open = true; }
-        pintar(); const campo = app.querySelector('form[data-eq-form="comunicado"] input'); if (campo) { campo.scrollIntoView({ block: 'center' }); campo.focus(); }
-      }));
+      if (estado.eu.gestao && d.estado === 'resolvida') acoes.appendChild(botao('Preparar comunicado', 'tk-btn-sec', () => prepararComunicado(d)));
       k.appendChild(acoes);
       if (estado.eu.gestao && d.estado === 'em_conversa') {
         const det = el('details'); det.dataset.eqDetails = 'resposta-' + d.id; det.appendChild(el('summary', '', 'Registrar orientação'));

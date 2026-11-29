@@ -201,6 +201,21 @@ const cenarios = String.raw`
   chk('contador de colega não inclui dúvidas alheias', (await Q(LARA, 'GET', '/equipe/contagem')).j.duvidas === 0);
   chk('contador da gestão inclui dúvida pendente', (await Q(PABLO, 'GET', '/equipe/contagem')).j.duvidas >= 1);
 
+  // 29/11 (pedido do Pablo): menu ⋮ da dúvida -- editar (enquanto ninguém atendeu) e excluir.
+  x = await Q(LARA, 'POST', '/equipe/duvida', { texto: 'Pergunta com erro de digitaçao', opId: 'menu-duv-01' }); const dm = x.j.id;
+  chk('colega não edita a dúvida de outra pessoa', (await Q(CLARICE, 'POST', '/equipe/duvida/editar', { duvida: dm, texto: 'x' })).status === 403);
+  x = await Q(LARA, 'POST', '/equipe/duvida/editar', { duvida: dm, texto: 'Pergunta corrigida', sigilo: true });
+  chk('quem perguntou edita o texto e o sigilo enquanto ninguém atendeu', x.j.ok && (await env.DB.prepare('SELECT texto, sigilo FROM eq_duvida WHERE id=?').bind(dm).first()).texto === 'Pergunta corrigida' && (await env.DB.prepare('SELECT sigilo FROM eq_duvida WHERE id=?').bind(dm).first()).sigilo === 1);
+  chk('a edição fica no histórico', !!(await env.DB.prepare("SELECT 1 FROM eq_duvida_evento WHERE duvida=? AND acao='editar' AND conteudo='Pergunta com erro de digitaçao'").bind(dm).first()));
+  await Q(PABLO, 'POST', '/equipe/duvida/encaminhar', { duvida: dm, canal: 'privado' });
+  chk('depois que a gestão atende, editar é recusado (escreve na conversa)', (await Q(LARA, 'POST', '/equipe/duvida/editar', { duvida: dm, texto: 'mudou' })).status === 409);
+  chk('colega não exclui dúvida de outra pessoa', (await Q(CLARICE, 'POST', '/equipe/duvida/excluir', { duvida: dm })).status === 404);
+  x = await Q(LARA, 'POST', '/equipe/duvida/excluir', { duvida: dm });
+  chk('quem perguntou exclui a dúvida: some da lista dela e da gestão', x.j.ok && !(await Q(LARA, 'GET', '/equipe/duvidas')).j.duvidas.some((d) => d.id === dm) && !(await Q(PABLO, 'GET', '/equipe/duvidas')).j.duvidas.some((d) => d.id === dm));
+  chk('dúvida excluída não conta como pendente e não aceita mais ações', (await Q(PABLO, 'POST', '/equipe/duvida/responder', { duvida: dm, resposta: 'x' })).status === 404 && !(await env.DB.prepare('SELECT 1 FROM eq_duvida_conversa WHERE duvida=?').bind(dm).first()));
+  x = await Q(LARA, 'POST', '/equipe/duvida', { texto: 'Outra dúvida', opId: 'menu-duv-02' }); const dg = x.j.id;
+  chk('a gestão também exclui uma dúvida', (await Q(IARA, 'POST', '/equipe/duvida/excluir', { duvida: dg })).j.ok && !(await Q(LARA, 'GET', '/equipe/duvidas')).j.duvidas.some((d) => d.id === dg));
+
   x = await Q(IARA, 'POST', '/equipe/comunicado', { titulo: 'Como separar roupas', texto: 'Separe por categoria.' }); const comunicado = x.j.id;
   x = await Q(CLARICE, 'POST', '/equipe/lido', { comunicado });
   chk('leitura legada não se torna assinatura', x.j.ok && x.j.confirmado === false && !(await env.DB.prepare('SELECT 1 FROM eq_assinatura WHERE comunicado=?').bind(comunicado).first()));
@@ -214,6 +229,9 @@ const cenarios = String.raw`
   x = await Q(CLARICE, 'GET', '/equipe/inicio'); const card = x.j.comunicados.find((c) => c.id === comunicado);
   chk('comunicado indica dúvida pendente e não confirmado', card.duvidaPendente && !card.confirmado && card.assinaturas === 0);
   chk('não assina enquanto a dúvida está aberta', (await Q(CLARICE, 'POST', '/equipe/lido', { comunicado, entendimento: true })).status === 409);
+  x = await Q(CLARICE, 'POST', '/equipe/duvida', { texto: 'Dúvida enviada sem querer', comunicado, opId: 'comunicado-sem-querer' }); const semQuerer = x.j.id;
+  await Q(CLARICE, 'POST', '/equipe/duvida/excluir', { duvida: semQuerer });
+  chk('excluir uma dúvida não destrava se ainda há outra aberta sobre o comunicado', (await Q(CLARICE, 'POST', '/equipe/lido', { comunicado, entendimento: true })).status === 409);
   x = await Q(PABLO, 'GET', '/equipe/leituras?id=' + comunicado);
   chk('gestão distingue confirmações, faltantes e dúvidas', x.j.confirmaram.length === 0 && x.j.faltam.some((p) => p.nome === 'Clarice') && x.j.duvidas.some((d) => d.id === vinculada));
   await Q(PABLO, 'POST', '/equipe/duvida/encaminhar', { duvida: vinculada, canal: 'privado' });
