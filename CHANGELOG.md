@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.5.3 — Equipe: menu ⋮ também nas dúvidas
+
+- **Pedido do Pablo (29/11).** Cada dúvida tem o ⋮ com o que dá para fazer conforme quem é a pessoa:
+  - quem perguntou: **Editar dúvida** (texto e sigilo, enquanto ninguém atendeu), abrir as conversas, **Ver o comunicado**, **Copiar texto**, **Excluir dúvida**;
+  - gestão: abrir as conversas, **Resolver no privado / no Geral**, **Registrar orientação**, **Preparar comunicado** (depois de entendida), **Ver o comunicado**, **Copiar texto**, **Excluir dúvida**.
+- Excluir esconde a dúvida de todos (o histórico de eventos guarda), tira das contagens e não trava mais a confirmação do comunicado; as mensagens já trocadas continuam nas conversas. Editar fica no histórico.
+- "Dúvidas · 1 pendente" no singular.
+- Testes: `worker_equipe.js` 146 ok; `equipe_ui.py` 207 ok.
+
 ## 8.5.2 — Equipe: dúvida com várias conversas (Geral e um privado por pessoa da gestão)
 
 - **Pedido do Pablo (29/11):** sem sigilo, a gestão sempre tem "Resolver no Geral" (com a citação do original) e "Resolver no privado"; depois de levada, o botão vira "Abrir no Geral" e volta à citação.

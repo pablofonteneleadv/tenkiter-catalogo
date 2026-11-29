@@ -4430,7 +4430,7 @@ async function eqTabelas_(env) {
     "ALTER TABLE eq_msg ADD COLUMN cita TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_msg ADD COLUMN encaminhada INTEGER NOT NULL DEFAULT 0",
     // 29/11/2026: comunicado editável (com histórico) e dúvida levada para a conversa como mensagem citada.
     "ALTER TABLE eq_comunicado ADD COLUMN editado_em TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_comunicado ADD COLUMN editado_por TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE eq_duvida ADD COLUMN msg INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE eq_duvida ADD COLUMN msg INTEGER NOT NULL DEFAULT 0", "ALTER TABLE eq_duvida ADD COLUMN apagada INTEGER NOT NULL DEFAULT 0",
     // 29/11 (tarde): uma dúvida pode ter várias conversas -- o Geral e um privado de cada pessoa da gestão com quem perguntou.
     "CREATE TABLE IF NOT EXISTS eq_duvida_conversa (duvida INTEGER NOT NULL, sala TEXT NOT NULL, gestor TEXT NOT NULL, gestor_nome TEXT NOT NULL DEFAULT '', msg INTEGER NOT NULL DEFAULT 0, em TEXT NOT NULL, PRIMARY KEY (duvida, sala))",
     "CREATE TABLE IF NOT EXISTS eq_comunicado_versao (id INTEGER PRIMARY KEY AUTOINCREMENT, comunicado INTEGER NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', importante INTEGER NOT NULL DEFAULT 0, anexo_tipo TEXT NOT NULL DEFAULT '', em TEXT NOT NULL, trocado_em TEXT NOT NULL, trocado_por TEXT NOT NULL DEFAULT '')"]) {
@@ -4560,7 +4560,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
 
   if (p === '/equipe/duvidas' && req.method === 'GET') {
     // ACL no SQL antes de ordenar/paginar: nem metadados de sigilo chegam a terceiros.
-    const lista = (await env.DB.prepare("SELECT * FROM eq_duvida WHERE sigilo=0 OR autor=? OR ?=1 ORDER BY CASE estado WHEN 'nova' THEN 0 WHEN 'em_conversa' THEN 1 WHEN 'respondida' THEN 2 ELSE 3 END, em, id LIMIT 200").bind(eu.whats, eu.gestao ? 1 : 0).all()).results || [];
+    const lista = (await env.DB.prepare("SELECT * FROM eq_duvida WHERE apagada=0 AND (sigilo=0 OR autor=? OR ?=1) ORDER BY CASE estado WHEN 'nova' THEN 0 WHEN 'em_conversa' THEN 1 WHEN 'respondida' THEN 2 ELSE 3 END, em, id LIMIT 200").bind(eu.whats, eu.gestao ? 1 : 0).all()).results || [];
     const convs = await conversasDe_(lista.map((d) => d.id));
     return J({ ok: true, duvidas: lista.map((d) => duvidaSaida_(d, convs.get(d.id))) });
   }
@@ -4592,8 +4592,31 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (gravado[gravado.length - 1].meta?.changes) avisarDuvida_(await eqMembros_(env, 'gestao'), d.id);
     return J({ ok: true, id: d.id, estado: d.estado });
   }
+  /* 29/11/2026 (pedido do Pablo): menu ⋮ da dúvida. Quem perguntou edita enquanto ninguém atendeu; quem perguntou ou a gestão exclui.
+   * Excluir esconde a dúvida (fica no histórico de eventos) e libera a confirmação do comunicado; as mensagens já trocadas continuam nas conversas. */
+  if ((p === '/equipe/duvida/editar' || p === '/equipe/duvida/excluir') && req.method === 'POST') {
+    const d = await env.DB.prepare('SELECT * FROM eq_duvida WHERE id=? AND apagada=0').bind(Number(b.duvida) || 0).first();
+    if (!duvidaVisivel_(d)) return J({ ok: false, erro: 'Dúvida não encontrada.' }, 404);
+    if (p === '/equipe/duvida/editar') {
+      if (d.autor !== eu.whats) return J({ ok: false, erro: 'Só quem perguntou edita a dúvida.' }, 403);
+      if (d.estado !== 'nova') return J({ ok: false, erro: 'A gestão já está tratando desta dúvida. Para acrescentar algo, escreva na conversa.' }, 409);
+      const texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_); if (!texto) return J({ ok: false, erro: 'Escreva sua dúvida.' }, 400);
+      const sigiloNovo = b.sigilo === undefined ? d.sigilo : (b.sigilo === true ? 1 : 0);
+      const g = await env.DB.batch([
+        env.DB.prepare("INSERT INTO eq_duvida_evento (duvida, ator, acao, conteudo, em) SELECT id, ?, 'editar', texto, ? FROM eq_duvida WHERE id=? AND estado='nova' AND revisao=?").bind(eu.whats, agoraIso, d.id, d.revisao),
+        env.DB.prepare("UPDATE eq_duvida SET texto=?, sigilo=?, atualizada=?, revisao=revisao+1 WHERE id=? AND estado='nova' AND revisao=?").bind(texto, sigiloNovo, agoraIso, d.id, d.revisao)]);
+      if (!g[1].meta?.changes) return J({ ok: false, erro: 'A dúvida mudou. Atualize a tela e tente de novo.' }, 409);
+      return J({ ok: true, id: d.id });
+    }
+    if (d.autor !== eu.whats && !eu.gestao) return J({ ok: false, erro: 'Só quem perguntou ou a gestão exclui a dúvida.' }, 403);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO eq_duvida_evento (duvida, ator, acao, conteudo, em) VALUES (?, ?, 'excluir', '', ?)").bind(d.id, eu.whats, agoraIso),
+      env.DB.prepare('UPDATE eq_duvida SET apagada=1, atualizada=?, revisao=revisao+1 WHERE id=? AND apagada=0').bind(agoraIso, d.id),
+      env.DB.prepare('DELETE FROM eq_duvida_conversa WHERE duvida=?').bind(d.id)]);
+    return J({ ok: true, id: d.id });
+  }
   if (p.startsWith('/equipe/duvida/') && req.method === 'POST') {
-    const d = await env.DB.prepare('SELECT * FROM eq_duvida WHERE id=?').bind(Number(b.duvida) || 0).first();
+    const d = await env.DB.prepare('SELECT * FROM eq_duvida WHERE id=? AND apagada=0').bind(Number(b.duvida) || 0).first();
     if (!duvidaVisivel_(d)) return J({ ok: false, erro: 'Dúvida não encontrada.' }, 404);
     let estado, sala = d.sala, resposta = d.resposta, gestor = d.gestor, gestorNome = d.gestor_nome;
     if (p === '/equipe/duvida/encaminhar') {
@@ -4659,7 +4682,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
 
   if (p === '/equipe/inicio' && req.method === 'GET') {
     const pessoas = await eqPessoas_(env), total = pessoas.length;
-    const com = ((await env.DB.prepare("SELECT c.*, (SELECT em FROM eq_leitura l WHERE l.comunicado=c.id AND l.whats=?) AS lido_em, (SELECT COUNT(*) FROM eq_leitura l WHERE l.comunicado=c.id) AS lidos, EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') AS confirmado, (SELECT COUNT(*) FROM eq_assinatura a WHERE a.comunicado=c.id AND a.revogada_em='') AS assinaturas, EXISTS (SELECT 1 FROM eq_duvida d WHERE d.comunicado=c.id AND d.autor=? AND d.estado<>'resolvida') AS duvida_pendente FROM eq_comunicado c WHERE apagado=0 ORDER BY id DESC LIMIT 50").bind(eu.whats, eu.whats, eu.whats).all()).results || [])
+    const com = ((await env.DB.prepare("SELECT c.*, (SELECT em FROM eq_leitura l WHERE l.comunicado=c.id AND l.whats=?) AS lido_em, (SELECT COUNT(*) FROM eq_leitura l WHERE l.comunicado=c.id) AS lidos, EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') AS confirmado, (SELECT COUNT(*) FROM eq_assinatura a WHERE a.comunicado=c.id AND a.revogada_em='') AS assinaturas, EXISTS (SELECT 1 FROM eq_duvida d WHERE d.comunicado=c.id AND d.autor=? AND d.estado<>'resolvida' AND d.apagada=0) AS duvida_pendente FROM eq_comunicado c WHERE apagado=0 ORDER BY id DESC LIMIT 50").bind(eu.whats, eu.whats, eu.whats).all()).results || [])
       .map((c) => ({ id: c.id, autor: c.autor_nome || 'Gestão', meu: c.autor === eu.whats, podeEditar: eu.publica && (c.autor === eu.whats || eu.gestao), editado: c.editado_em || '', editadoPor: c.editado_por || '', titulo: c.titulo, texto: c.texto, importante: !!c.importante, em: c.em, lido: !!c.lido_em || c.autor === eu.whats, lidos: Number(c.lidos) || 0, total, confirmado: !!c.confirmado, duvidaPendente: !!c.duvida_pendente, assinaturas: Number(c.assinaturas) || 0, anexo: c.anexo ? c.anexo_tipo : '' }));
     const minhas = ((await env.DB.prepare("SELECT DISTINCT sala FROM eq_msg WHERE sala LIKE 'p:%' AND (sala LIKE ? OR sala LIKE ?)").bind('p:' + eu.whats + ':%', 'p:%:' + eu.whats).all()).results || []).map((x) => x.sala);
     const salas = [];
@@ -4685,7 +4708,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       if (t.prazo && t.prazo > hojeF) continue;
       if (!(await env.DB.prepare('SELECT 1 FROM eq_tarefa_feita WHERE tarefa=? AND dia=?').bind(t.id, diaDe_(t)).first())) tarefas++;
     }
-    const duvidas = Number((await env.DB.prepare("SELECT COUNT(*) n FROM eq_duvida WHERE (?=1 AND estado IN ('nova','em_conversa')) OR (autor=? AND estado IN ('em_conversa','respondida'))").bind(eu.gestao ? 1 : 0, eu.whats).first())?.n) || 0;
+    const duvidas = Number((await env.DB.prepare("SELECT COUNT(*) n FROM eq_duvida WHERE apagada=0 AND ((?=1 AND estado IN ('nova','em_conversa')) OR (autor=? AND estado IN ('em_conversa','respondida')))").bind(eu.gestao ? 1 : 0, eu.whats).first())?.n) || 0;
     return J({ ok: true, comunicados: naoLidos, mensagens: msgs, tarefas, duvidas, total: naoLidos + msgs + tarefas + duvidas });
   }
   if (p === '/equipe/comunicado' && req.method === 'POST') {
@@ -4722,7 +4745,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       return J({ ok: true, confirmado: false });
     }
     await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO eq_assinatura (comunicado, whats, nome, declaracao, em) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM eq_comunicado WHERE id=? AND apagado=0) AND NOT EXISTS (SELECT 1 FROM eq_duvida WHERE comunicado=? AND autor=? AND estado<>'resolvida')").bind(id, eu.whats, eu.nome, EQ_DECLARACAO_, agoraIso, id, id, eu.whats),
+      env.DB.prepare("INSERT OR IGNORE INTO eq_assinatura (comunicado, whats, nome, declaracao, em) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM eq_comunicado WHERE id=? AND apagado=0) AND NOT EXISTS (SELECT 1 FROM eq_duvida WHERE comunicado=? AND autor=? AND estado<>'resolvida' AND apagada=0)").bind(id, eu.whats, eu.nome, EQ_DECLARACAO_, agoraIso, id, id, eu.whats),
       env.DB.prepare("INSERT OR IGNORE INTO eq_leitura (comunicado, whats, em) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM eq_assinatura WHERE comunicado=? AND whats=? AND revogada_em='')").bind(id, eu.whats, agoraIso, id, eu.whats),
     ]);
     const assinatura = await env.DB.prepare("SELECT nome, declaracao, em FROM eq_assinatura WHERE comunicado=? AND whats=? AND revogada_em=''").bind(id, eu.whats).first();
@@ -4737,7 +4760,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     const assinaturas = (await env.DB.prepare("SELECT whats, nome, declaracao, em FROM eq_assinatura WHERE comunicado=? AND revogada_em='' ORDER BY em").bind(id).all()).results || [];
     const assinaram = new Set(assinaturas.map((x) => x.whats));
     const lista = (await eqPessoas_(env)).filter((x) => x.whats !== c.autor).map((x) => ({ nome: x.nome, whats: x.whats, leu: lidas.has(x.whats), em: lidas.get(x.whats) || null }));
-    const duvidas = ((await env.DB.prepare("SELECT * FROM eq_duvida WHERE comunicado=? AND estado<>'resolvida' ORDER BY em, id").bind(id).all()).results || []).map((d) => duvidaSaida_(d));
+    const duvidas = ((await env.DB.prepare("SELECT * FROM eq_duvida WHERE comunicado=? AND estado<>'resolvida' AND apagada=0 ORDER BY em, id").bind(id).all()).results || []).map((d) => duvidaSaida_(d));
     return J({ ok: true, leram: lista.filter((x) => x.leu), confirmaram: assinaturas, faltam: lista.filter((x) => !assinaram.has(x.whats)), duvidas });
   }
   if (p === '/equipe/lembrar' && req.method === 'POST') {
