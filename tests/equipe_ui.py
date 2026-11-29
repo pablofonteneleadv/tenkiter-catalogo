@@ -30,7 +30,7 @@ def instalar(ctx, st):
         st['chamadas'].append((req.method, p, corpo))
         J = lambda d, s=200: route.fulfill(status=s, content_type='application/json', body=json.dumps(d))
         if p == '/equipe/inicio':
-            coms = [dict(c, lido=(c['id'] in st['lidos']), confirmado=(c['id'] in st['assinados']), assinaturas=1 + int(c['id'] in st['assinados']), duvidaPendente=any(d['minha'] and d['comunicado'] == c['id'] and d['estado'] != 'resolvida' for d in st['duvidas'])) for c in st['coms']]
+            coms = [dict(c, meu=(c['autor'] == 'Pablo'), podeEditar=st['publica'], editado=c.get('editado', ''), lido=(c['id'] in st['lidos']), confirmado=(c['id'] in st['assinados']), assinaturas=1 + int(c['id'] in st['assinados']), duvidaPendente=any(d['minha'] and d['comunicado'] == c['id'] and d['estado'] != 'resolvida' for d in st['duvidas'])) for c in st['coms']]
             salas = ([{'id': 'gestao', 'tipo': 'grupo', 'nome': 'Gestão', 'ultima': None, 'naoLidas': 0}] if st['publica'] else []) + [{'id': 'geral', 'tipo': 'grupo', 'nome': 'Geral (toda a equipe)', 'ultima': {'autor': 'Iara', 'texto': 'Bom dia, equipe!', 'em': '2026-11-27T12:00:00Z'}, 'naoLidas': 1}]
             return J({'ok': True, 'eu': {'whats': '88999990001', 'nome': 'Pablo', 'admin': st['publica'], 'publica': st['publica'], 'gestao': st['publica']}, 'comunicados': coms, 'salas': salas,
                       'pessoas': [{'whats': '88999990002', 'nome': 'Iara'}, {'whats': '88999990003', 'nome': 'Karla'}]})
@@ -44,6 +44,16 @@ def instalar(ctx, st):
                     t['feita'] = None if corpo.get('desfazer') else {'por': 'Pablo', 'em': '2026-11-27T13:20:00Z', 'prova': bool(corpo.get('anexo')), 'dia': 'unica'}
             return J({'ok': True})
         if p == '/equipe/tarefa/apagar': st['tarefas'] = [t for t in st['tarefas'] if t['id'] != corpo['tarefa']]; return J({'ok': True})
+        if p == '/equipe/comunicado/editar':
+            if not st['publica']: return J({'ok': False, 'erro': 'Só quem publicou ou a gestão edita.'}, 403)
+            c = next(c for c in st['coms'] if c['id'] == corpo['comunicado'])
+            mudou = any(k in corpo and corpo[k] != c.get(k) for k in ('titulo', 'texto'))
+            if mudou: st.setdefault('versoes', []).insert(0, {'titulo': c['titulo'], 'texto': c['texto'], 'trocado_em': '2026-11-29T11:00:00Z', 'trocado_por': 'Pablo'}); c['editado'] = '2026-11-29T11:00:00Z'
+            for k in ('titulo', 'texto', 'importante'):
+                if k in corpo: c[k] = corpo[k]
+            if corpo.get('reconfirmar'): st['assinados'].discard(c['id'])
+            return J({'ok': True, 'id': c['id'], 'reconfirmar': bool(corpo.get('reconfirmar'))})
+        if p == '/equipe/comunicado/versoes': return J({'ok': True, 'versoes': st.get('versoes', [])})
         if p == '/equipe/comunicado/apagar': st['coms'] = [c for c in st['coms'] if c['id'] != corpo['comunicado']]; return J({'ok': True})
         if p == '/equipe/lido':
             if not corpo.get('entendimento') or any(d['minha'] and d['comunicado'] == corpo['comunicado'] and d['estado'] != 'resolvida' for d in st['duvidas']): return J({'ok': False, 'erro': 'Esclareça a dúvida antes de confirmar.'}, 409)
@@ -70,10 +80,12 @@ def instalar(ctx, st):
             if p.endswith('/encaminhar'):
                 if corpo['canal'] == 'geral' and d['sigilo']: return J({'ok': False, 'erro': 'Dúvida sigilosa só no privado.'}, 403)
                 d.update(estado='em_conversa', sala='geral' if corpo['canal'] == 'geral' else 'p:88999990001:88999990002', gestor_nome='Karla', podeConversar=True)
+                l = st['msgs'].setdefault(d['sala'], []); mid = 500 + d['id']
+                l.append({'id': mid, 'minha': True, 'autor': 'Pablo', 'texto': 'Vamos esclarecer esta dúvida aqui.', 'em': '2026-11-29T11:00:00Z', 'cita': {'id': 0, 'autor': d['autor_nome'], 'texto': d['texto'], 'anexo': '', 'de': 'Dúvida'}}); d['msg'] = mid
             elif p.endswith('/responder'): d.update(estado='respondida', resposta=corpo['resposta'])
             elif p.endswith('/entendi'): d['estado'] = 'resolvida'
             elif p.endswith('/reabrir'): d.update(estado='nova', sala='', podeConversar=False)
-            return J({'ok': True, 'id': d['id'], 'estado': d['estado'], 'sala': d['sala']})
+            return J({'ok': True, 'id': d['id'], 'estado': d['estado'], 'sala': d['sala'], 'msg': d.get('msg', 0)})
         if p == '/equipe/lembrar': return J({'ok': True, 'faltam': 2, 'avisados': 2})
         if p == '/equipe/config': return J({'ok': True})
         if p == '/equipe/sala':
@@ -102,21 +114,40 @@ with sync_playwright() as pw:
         pg = ctx.new_page(); erros = []; pg.on('pageerror', lambda e: erros.append(str(e)))
         pg.goto(BASE + 'equipe.html'); pg.wait_for_selector('[data-comunicado="7"]')
         pg.wait_for_function("document.querySelector('#eq-aba-tarefas') && document.querySelector('#eq-aba-tarefas').textContent.includes('·')")
-        chk(f'{w}: abas Comunicados, Conversas e Tarefas (padrão tk-abas), com contagem', pg.locator('.tk-abas [role=tab]').count() == 3 and 'Comunicados · 2' in pg.inner_text('#eq-aba-comunicados') and 'Conversas · 1' in pg.inner_text('#eq-aba-conversas') and 'Tarefas · 2' in pg.inner_text('#eq-aba-tarefas'), pg.inner_text('.tk-abas'))
+        chk(f'{w}: abas Comunicados, Conversas e Tarefas (padrão tk-abas), com contagem', pg.locator('.tk-abas [role=tab]').count() == 3 and 'Comunicados · 1' in pg.inner_text('#eq-aba-comunicados') and 'Conversas · 1' in pg.inner_text('#eq-aba-conversas') and 'Tarefas · 2' in pg.inner_text('#eq-aba-tarefas'), pg.inner_text('.tk-abas'))
         primeiro = pg.locator('article.card').first
         chk(f'{w}: comunicado importante vem primeiro, com confirmação explícita', '📌 Novo horário de sábado' in primeiro.inner_text() and primeiro.locator('button.tk-btn-prim', has_text='Entendi e não tenho dúvidas').count() == 1)
         primeiro.locator('button', has_text='Entendi e não tenho dúvidas').click(); pg.wait_for_selector('[data-comunicado="7"] .lido')
         chk(f'{w}: entendimento explícito enviado e exibido', ('POST', '/equipe/lido', {'comunicado': 7, 'entendimento': True}) in st['chamadas'] and 'Você confirmou que entendeu' in pg.inner_text('[data-comunicado="7"]'))
         chk(f'{w}: gestão vê contagem de entendimento, sem confundir leitura', 'Entendimento confirmado por 2 de 3' in pg.inner_text('[data-comunicado="7"]'), pg.inner_text('[data-comunicado="7"]'))
-        pg.locator('[data-comunicado="7"] button', has_text='Quem confirmou').click(); pg.wait_for_function("document.querySelector('[data-comunicado=\"7\"]').textContent.includes('Faltam')")
-        chk(f'{w}: assinatura mostra pessoa, declaração, data e quem falta', 'Faltam: Karla, Lara' in pg.inner_text('[data-comunicado="7"]') and 'Iara ·' in pg.inner_text('[data-comunicado="7"]') and 'Entendi e não tenho dúvidas' in pg.inner_text('[data-comunicado="7"]'))
+        seis = pg.locator('[data-comunicado="6"]')
+        chk(f'{w}: quem publicou não vê "Entendi" nem "Tenho uma dúvida" no próprio comunicado', seis.locator('button', has_text='Entendi e não tenho dúvidas').count() == 0 and seis.locator('summary', has_text='Tenho uma dúvida').count() == 0 and 'Você ·' in seis.inner_text())
+        pg.click('[data-comunicado="7"] .eq-mais'); pg.wait_for_selector('.eq-menu')
+        itens = pg.locator('.eq-menu [role=menuitem]').all_inner_texts()
+        if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_menu_390.png'))
+        chk(f'{w}: menu ⋮ com Editar, Fixar, Quem confirmou, Lembrar, Copiar e Excluir', all(any(x in i for i in itens) for x in ('Editar', 'topo', 'Quem confirmou', 'Lembrar quem falta', 'Copiar texto', 'Excluir')), itens)
+        pg.keyboard.press('Escape'); chk(f'{w}: Escape fecha o menu', pg.locator('.eq-menu').count() == 0)
+        pg.click('[data-comunicado="7"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Quem confirmou').click(); pg.wait_for_function("document.querySelector('[data-comunicado=\"7\"]').textContent.includes('Faltam')")
+        chk(f'{w}: quem confirmou mostra pessoa, data e quem falta', 'Faltam (2): Karla, Lara' in pg.inner_text('[data-comunicado="7"]') and 'Iara' in pg.inner_text('[data-comunicado="7"] .eq-quem'))
+        # editar com histórico e nova confirmação
+        pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Editar').click(); pg.wait_for_selector('form[data-eq-form="editar-6"]')
+        fe = pg.locator('form[data-eq-form="editar-6"]')
+        if w == 390: fe.scroll_into_view_if_needed(); pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_editar_390.png'))
+        chk(f'{w}: editar abre no cartão com o texto atual', fe.locator('input[name=titulo]').input_value() == 'Fotos dos vestidos novos' and fe.locator('textarea[name=texto]').input_value() == 'Fotografar no manequim.')
+        fe.locator('textarea[name=texto]').fill('Fotografar no manequim, com luz natural.'); fe.locator('input[name=reconfirmar]').check()
+        fe.locator('button', has_text='Salvar alterações').click(); pg.wait_for_selector('[data-comunicado="6"] .eq-editado')
+        chk(f'{w}: salvar edição manda o texto e o pedido de nova confirmação', any(c[1] == '/equipe/comunicado/editar' and c[2].get('reconfirmar') is True and 'luz natural' in c[2].get('texto', '') for c in st['chamadas']) and 'luz natural' in pg.inner_text('[data-comunicado="6"]'))
+        pg.click('[data-comunicado="6"] .eq-editado'); pg.wait_for_function("document.querySelector('[data-comunicado=\"6\"]').textContent.includes('Versões anteriores')")
+        chk(f'{w}: "editado" mostra a versão anterior', 'Fotografar no manequim.' in pg.inner_text('[data-comunicado="6"] .eq-quem'))
+        pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Fixar no topo').click(); pg.wait_for_function("document.querySelector('[data-comunicado=\"6\"] h3').textContent.includes('📌')")
+        chk(f'{w}: fixar no topo pelo menu', any(c[1] == '/equipe/comunicado/editar' and c[2].get('importante') is True and 'texto' not in c[2] for c in st['chamadas']))
         pg.locator('summary', has_text='Novo comunicado').click()
         pg.fill('input[name=titulo]', 'Reunião amanhã'); pg.fill('textarea[name=texto]', 'Às 8h, antes de abrir.'); pg.check('input[name=importante]')
         pg.locator('button', has_text='Publicar para a equipe').click(); pg.wait_for_selector('[data-comunicado="8"]')
         chk(f'{w}: publicar comunicado importante', any(c[1] == '/equipe/comunicado' and c[2]['importante'] is True and c[2]['titulo'] == 'Reunião amanhã' for c in st['chamadas']))
         chk(f'{w}: a tela não tem mais a lista "Quem publica" (vem das permissões)', pg.locator('summary', has_text='Quem publica').count() == 0)
         pg.on('dialog', lambda d: d.accept())
-        pg.locator('[data-comunicado="6"] button', has_text='Excluir').click(); pg.wait_for_selector('[data-comunicado="6"]', state='detached')
+        pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Excluir').click(); pg.wait_for_selector('[data-comunicado="6"]', state='detached')
         chk(f'{w}: gestão apaga comunicado (com confirmação)', any(c[1] == '/equipe/comunicado/apagar' for c in st['chamadas']))
         pg.click('#eq-aba-tarefas'); pg.wait_for_selector('[data-tarefa="2"]')
         chk(f'{w}: Tarefas: a atrasada vem primeiro, com prazo e "atrasada"', pg.locator('article.tarefa').first.get_attribute('data-tarefa') == '2' and 'atrasada' in pg.inner_text('[data-tarefa="2"]') and 'prazo 26/11/2026' in pg.inner_text('[data-tarefa="2"]'))
@@ -182,7 +213,7 @@ with sync_playwright() as pw:
     print('== Funcionária (não publica) ==')
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); ctx.add_init_script(SESSION); st = estado_novo(False); instalar(ctx, st)
     pg = ctx.new_page(); pg.goto(BASE + 'equipe.html'); pg.wait_for_selector('[data-comunicado="7"]')
-    chk('funcionária não vê "Novo comunicado", "Quem confirmou" nem "Excluir"', pg.locator('summary', has_text='Novo comunicado').count() == 0 and pg.locator('button', has_text='Quem confirmou').count() == 0 and pg.locator('button', has_text='Excluir').count() == 0)
+    chk('funcionária não vê "Novo comunicado", menu ⋮, "Quem confirmou" nem "Excluir"', pg.locator('summary', has_text='Novo comunicado').count() == 0 and pg.locator('.eq-mais').count() == 0 and pg.locator('button', has_text='Quem confirmou').count() == 0 and pg.locator('button', has_text='Excluir').count() == 0)
     pg.click('#eq-aba-tarefas'); pg.wait_for_selector('[data-tarefa="1"]')
     chk('funcionária não vê "Nova tarefa" nem "Excluir" nas tarefas', pg.locator('summary', has_text='Nova tarefa').count() == 0 and pg.locator('button', has_text='Excluir').count() == 0)
     pg.click('#eq-aba-conversas'); pg.wait_for_selector('.sala[data-sala=geral]')
@@ -234,14 +265,20 @@ with sync_playwright() as pw:
         st['duvidas'] = [duvida_fixture(1, True), duvida_fixture(2, False)]; instalar(ctx, st)
         pg = ctx.new_page(); pg.goto(BASE + 'equipe.html'); pg.wait_for_selector('[data-duvida="1"]')
         chk(f'{w}: dúvida sigilosa oferece apenas privado à gestão', pg.locator('[data-duvida="1"] button', has_text='Resolver no privado').count() == 1 and pg.locator('[data-duvida="1"] button', has_text='Resolver no Geral').count() == 0)
-        pg.locator('[data-duvida="1"] button', has_text='Resolver no privado').click(); pg.wait_for_selector('[data-duvida="1"] summary')
+        pg.locator('[data-duvida="1"] button', has_text='Resolver no privado').click(); pg.wait_for_selector('.bal.destaque')
+        chk(f'{w}: "Resolver no privado" abre a conversa com a dúvida citada e destacada', 'Como conferir o tamanho' in pg.inner_text('.bal.destaque .eq-cita') and pg.locator('.escrever textarea').count() == 1)
+        pg.go_back(); pg.wait_for_selector('[data-duvida="1"] summary')
         pg.locator('[data-duvida="1"] summary', has_text='Registrar orientação').click()
         pg.locator('[data-duvida="1"] textarea').fill('Orientação privada sem publicar para colegas.')
         pg.locator('[data-duvida="1"] button', has_text='Enviar orientação').click()
         pg.wait_for_function("document.querySelector('[data-duvida=\"1\"]').textContent.includes('Aguardando confirmar entendimento')")
         chk(f'{w}: gestão orienta mas não confirma pela funcionária', pg.locator('[data-duvida="1"] button', has_text='Agora entendi').count() == 0 and st['duvidas'][0]['estado'] == 'respondida')
-        pg.locator('[data-duvida="2"] button', has_text='Resolver no Geral').click()
-        pg.wait_for_selector('[data-duvida="2"] summary'); pg.locator('[data-duvida="2"] summary').click()
+        pg.locator('[data-duvida="2"] button', has_text='Resolver no Geral').click(); pg.wait_for_selector('.bal.destaque')
+        if w == 390: pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_duvida_geral_390.png'))
+        chk(f'{w}: "Resolver no Geral" leva a dúvida para o Geral, pronta para debater', 'Geral' in pg.inner_text('.topo-sala') and 'Como conferir o tamanho' in pg.inner_text('.bal.destaque') and pg.locator('main details summary', has_text='Dúvida de').count() == 1)
+        pg.go_back(); pg.wait_for_selector('[data-duvida="2"] summary')
+        chk(f'{w}: depois de levada ao Geral, sai o botão "Resolver no Geral" e fica "Ir para conversa"', pg.locator('[data-duvida="2"] button', has_text='Resolver no Geral').count() == 0 and pg.locator('[data-duvida="2"] button', has_text='Ir para conversa').count() == 1)
+        pg.locator('[data-duvida="2"] summary').click()
         chk(f'{w}: resumo público alerta para não copiar conversa privada', 'Toda a equipe verá esta orientação' in pg.inner_text('[data-duvida="2"]'))
         st['duvidas'][0]['estado'] = 'resolvida'; pg.evaluate('TKEquipe.recarregar()')
         pg.locator('[data-duvida="1"] button', has_text='Preparar comunicado').click()
