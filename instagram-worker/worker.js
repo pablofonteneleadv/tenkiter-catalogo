@@ -291,6 +291,9 @@ function permissoes(env, req, medir, ctx) {
  *    Com o Apps Script fora do ar a conferência em segundo plano não decide nada e o guardado vale até o limite de 10 min;
  *  - toda conferência ao vivo da Esteira (inclusive a de sincronizar, a cada 30 s no app) renova ou apaga a linha;
  *  - a chave é um hash de WhatsApp+sessão: outra sessão, outro WhatsApp ou sessão inválida nunca acertam a linha, e o token não é guardado. */
+/* 29/11/2026 (pedido do Pablo): abrir a Equipe era lento porque cada abertura conferia a sessão no Apps Script (~3 s).
+ * As leituras da Equipe usam a mesma conferência guardada da Esteira (até 10 min, revalidada em segundo plano a cada 30 s). */
+const EQ_LEITURAS_RAPIDAS_ = new Set(['/equipe/inicio', '/equipe/tarefas', '/equipe/duvidas', '/equipe/contagem', '/equipe/sala']);
 const EST_LEITURAS_RAPIDAS_ = new Set(['/esteira/aquecer', '/esteira/hoje', '/esteira/hoje/primeiros', '/esteira/hoje/tarefas', '/esteira/fotos', '/esteira/caixa', '/esteira/preparacao']);
 const SESSAO_FRESCA_MS_ = 600000, SESSAO_REVALIDA_MS_ = 30000, SESSAO_REVALIDA_RESERVA_MS_ = 20000;
 const SESSAO_ESQUEMAS_ = new WeakSet();
@@ -362,8 +365,9 @@ async function permissoesConferir_(env, req, medir = (_, executar) => executar()
   let caminho = ''; try { caminho = new URL(req.url).pathname; } catch (e) { /* sem caminho: confere na hora */ }
   const esteira = caminho.startsWith('/esteira/');
   // SESSAO_CACHE='off' (variável do Worker) desliga o aproveitamento e volta a conferir ao vivo em toda requisição.
-  const chaveD1 = esteira && env.DB && env.SESSAO_CACHE !== 'off' ? await sha('est-sessao-v1|' + whats + '|' + sessao) : null;
-  if (chaveD1 && ((req.method === 'GET' && EST_LEITURAS_RAPIDAS_.has(caminho)) || (req.method === 'POST' && caminho === '/esteira/medida'))) {
+  const equipeLeitura = req.method === 'GET' && EQ_LEITURAS_RAPIDAS_.has(caminho);
+  const chaveD1 = (esteira || equipeLeitura) && env.DB && env.SESSAO_CACHE !== 'off' ? await sha('est-sessao-v1|' + whats + '|' + sessao) : null;
+  if (chaveD1 && ((req.method === 'GET' && (EST_LEITURAS_RAPIDAS_.has(caminho) || equipeLeitura)) || (req.method === 'POST' && caminho === '/esteira/medida'))) {
     try {
       await sessaoCacheEsquema_(env);
       const linha = await medir('sessao_cache_leitura', () => env.DB.prepare('SELECT dados, em FROM sessao_cache WHERE chave=?').bind(chaveD1).first());
@@ -4558,12 +4562,13 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   };
   const avisarDuvida_ = (alvos, id) => depois(() => eqAvisar_(env, alvos.filter((w) => w !== eu.whats), 'Equipe: dúvida para acompanhar', 'Abra a Equipe para acompanhar a dúvida.', { duvida: String(id) }, false));
 
-  if (p === '/equipe/duvidas' && req.method === 'GET') {
-    // ACL no SQL antes de ordenar/paginar: nem metadados de sigilo chegam a terceiros.
+  const listarDuvidas_ = async () => {
     const lista = (await env.DB.prepare("SELECT * FROM eq_duvida WHERE apagada=0 AND (sigilo=0 OR autor=? OR ?=1) ORDER BY CASE estado WHEN 'nova' THEN 0 WHEN 'em_conversa' THEN 1 WHEN 'respondida' THEN 2 ELSE 3 END, em, id LIMIT 200").bind(eu.whats, eu.gestao ? 1 : 0).all()).results || [];
     const convs = await conversasDe_(lista.map((d) => d.id));
-    return J({ ok: true, duvidas: lista.map((d) => duvidaSaida_(d, convs.get(d.id))) });
-  }
+    return lista.map((d) => duvidaSaida_(d, convs.get(d.id)));
+  };
+  // ACL no SQL antes de ordenar/paginar: nem metadados de sigilo chegam a terceiros.
+  if (p === '/equipe/duvidas' && req.method === 'GET') return J({ ok: true, duvidas: await listarDuvidas_() });
   if (p === '/equipe/duvida' && req.method === 'POST') {
     const texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_), op = String(b.opId || ''), comunicado = Number(b.comunicado) || null;
     if (!texto) return J({ ok: false, erro: 'Escreva sua dúvida.' }, 400);
@@ -4696,6 +4701,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       salas.push({ id, tipo: id.startsWith('p:') ? 'privada' : 'grupo', nome, ultima: ult ? { autor: ult.autor_nome, texto: ult.texto.slice(0, 120), em: ult.em } : null, naoLidas: nao });
     }
     return J({ ok: true, eu: { whats: eu.whats, nome: eu.nome, admin: eu.admin, publica: eu.publica, gestao: eu.gestao }, comunicados: com, salas, pessoas: pessoas.filter((x) => x.whats !== eu.whats),
+      duvidas: await listarDuvidas_(),
     });
   }
   if (p === '/equipe/contagem' && req.method === 'GET') {
