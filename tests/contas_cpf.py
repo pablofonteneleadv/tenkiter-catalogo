@@ -145,6 +145,8 @@ with sync_playwright() as p:
     pg.on("dialog",lambda d:(falas.append(d.message),d.dismiss()))
     pg.goto(BASE+"admin.html"); pg.wait_for_timeout(1200)
     pg.evaluate("window.TKSairBloqueio=()=>'Ainda faltam 2 produtos. Se sair, se perde.'")
+    # 8.2.0: a barra entre setores saiu (pedido do Pablo); a guarda de saída vale para qualquer link de navegação a[data-nav].
+    pg.evaluate("if(!document.querySelector('a[data-nav]:not([data-nav=gestao])')){const a=document.createElement('a');a.href='index.html';a.dataset.nav='catalogo';a.textContent='Catálogo';document.body.appendChild(a)}")
     url0=pg.url; pg.evaluate("document.querySelector('a[data-nav]:not([data-nav=gestao])').click()"); pg.wait_for_timeout(500)
     chk("sair pela barra com envio pendente mostra o aviso e Cancelar fica na página",falas and "faltam 2" in falas[0] and pg.url==url0,(falas,pg.url))
     pg.evaluate("window.TKSairBloqueio=()=>''"); n=len(falas)

@@ -30,8 +30,11 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { assert(x.le
   for(let i=0;i<15;i++){enc(a,'sem_resposta',at(86400000+i*1000));enc(b,'sem_resposta',at(86400000+i*1000));}
   enc(a,'vendeu',at(120*86400000));enc(outro,'vendeu',at(10000));
   const pessoa=(await chamar('/msg/pessoa?conversa='+a)).j;assert.equal(pessoa.conversa.relacionamento.pontos,35);assert(pessoa.canais.every(c=>c.relacionamento.pontos===35),'Editar vínculo não perde resumo no cache nativo');
-  // Conta comum, sem métricas ou gestão, pode consultar o contexto do cliente.
+  // 8.2.0 (pedido do Pablo): trabalhar no catálogo (inclusive "catálogo 1") não dá acesso às conversas de clientes.
   cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples']}});
+  assert.equal((await chamar('/msg/relacionamento?conversa='+a)).status,403,'Só catálogo não abre o contexto do cliente');
+  // Conta comum com acesso ao Mensageiro, sem métricas ou gestão, pode consultar o contexto do cliente.
+  cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples','msg_acessar']}});
   const r=await chamar('/msg/relacionamento?conversa='+a);assert.equal(r.status,200);const h=r.j.relacionamento;
   assert.equal(h.pontos,35);assert.equal(h.historico.find(x=>x.motivo==='sem_resposta').total,15,'Quinze ocorrências não são escondidas pelo limite de cinco pontos');
   assert.equal(h.totalEventos,16,'Venda antiga continua no histórico, mesmo fora da pontuação');assert.equal(h.motivos[0].ocorrencias,15);assert.equal(h.motivos[0].eventos,5);assert.equal(h.motivos[0].pontos,-15);

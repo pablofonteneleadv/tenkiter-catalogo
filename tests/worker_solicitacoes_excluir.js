@@ -17,7 +17,7 @@ const ADMIN = '5588999999999', ATENDENTE = '5588977770001', EQUIPE1 = '558897777
     if (String(u) === 'https://backend.test') {
       const w = JSON.parse(opt.body || '{}').whatsapp;
       const usuario = w === ATENDENTE ? { nome: 'Bia Atendente', permissoes: ['msg_acessar', 'msg_responder'], acessosConfiguraveis: true, perfis: ['Atendimento'] }
-        : w === EQUIPE1 ? { nome: 'Caio Catalogo', permissoes: ['catalogo_admin', 'painel_simples'], perfis: ['Equipe Catalogo 1'] }
+        : w === EQUIPE1 ? { nome: 'Caio Catalogo', permissoes: ['catalogo_admin', 'painel_simples', 'msg_acessar', 'msg_responder'], perfis: ['Equipe Catalogo 1'] }   /* 8.2.0: Mensageiro só com permissão explícita */
         : { nome: 'Ana Teste', permissoes: ['gerir_acessos'] };
       return Response.json({ ok: true, sessao: 'tk3.' + w + '.' + Math.floor(Date.now() / 1000 + 30 * 86400) + '.simulada', usuario });
     }
