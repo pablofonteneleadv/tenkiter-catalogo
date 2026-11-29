@@ -518,7 +518,7 @@ details.manual-card[open]>summary::after{content:'▴';}
 <link rel="stylesheet" href="acabamento-equipe.css?v=7.61.0">
 <link rel="stylesheet" href="rh-permissoes.css?v=7.61.1">
 <script src="avisos.js?v=7.66.0"></script>
-<script src="rh-permissoes.js?v=7.61.0"></script>
+<script src="rh-permissoes.js?v=8.4.0"></script>
 <link rel="stylesheet" href="janelas.css?v=7.65.0">
 <link rel="stylesheet" href="tk-padrao.css?v=7.87.0">
 </head>
@@ -3490,6 +3490,7 @@ function wireTabAcessos(){
       var r3 = await acessosReq({ action: 'acessos_permissao', whatsappAlvo: p.whatsapp, chave: chave, valor: marcado });
       if (!r3 || !r3.ok){ avisar(TKAviso.textoErro(r3, 'Não foi possível alterar.')); e.target.checked = !marcado; return; }
       var o = permObj(p.permissoes); o[chave] = marcado; p.permissoes = o;
+      if (marcado && chave.indexOf('msg_') === 0){ await carregarAcessos(); if (p.whatsapp === state.user.whatsapp) refrescarMinhas(); return; }   // Mensageiro e Mensageiro treino: o servidor desliga o outro; recarrega para mostrar
       pintarAcessos();
       if (p.whatsapp === state.user.whatsapp) refrescarMinhas();
     }

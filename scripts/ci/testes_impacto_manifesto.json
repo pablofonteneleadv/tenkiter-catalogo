@@ -613,6 +613,13 @@
     "tests/worker_mensagens_rapido.js": [
       "mensagens"
     ],
+    "tests/worker_mensageiro_treino.js": [
+      "mensagens"
+    ],
+    "tests/mensagens_treino_ui.py": [
+      "mensagens",
+      "treinamentos"
+    ],
     "tests/janelas_padrao.py": [
       "catalogo",
       "mensagens",
