@@ -460,6 +460,14 @@ function d1() {
     x = await G('POST', '/post/cancelar', { id: idFeed }); chk('não cancela o que já foi publicado', x.r.status === 409);
     x = await G('POST', '/posts'.replace('/posts', '/post/cancelar'), { id: 99999 }); chk('postagem que não existe = 404', x.r.status === 404);
     ({ j } = await G('GET', '/posts')); chk('a fila não mostra as canceladas', !j.posts.some((q) => q.id === idC));
+    // 29/11/2026 (pedido do Pablo): cancelar a mídia inteira ou a seleção num pedido só; o que já saiu fica de fora, com o motivo.
+    x = await G('POST', '/post', { posts: [5, 6].map((n) => ({ tipo: 'story', midias: [IMG(n)], quando: 'sequencia' })) }); const idsLote = x.j.ids;
+    x = await G('POST', '/post/cancelar-lote', { ids: idsLote.concat([idFeed]) });
+    const lote = await DB.prepare('SELECT status FROM postagem WHERE id IN (' + idsLote.join(',') + ')').all();
+    chk('cancelar-lote cancela todos os destinos agendados num pedido só', x.j.ok === true && x.j.cancelados.length === 2 && lote.results.every((q) => q.status === 'cancelado'), x.j);
+    chk('cancelar-lote não cancela o que já foi publicado e diz por quê', x.j.falhas.length === 1 && x.j.falhas[0].id === idFeed && /publicada/.test(x.j.falhas[0].erro) && (await linha(idFeed)).status === 'publicado', x.j);
+    x = await G('POST', '/post/cancelar-lote', { ids: idsLote }); chk('cancelar de novo é idempotente', x.j.ok === true && x.j.cancelados.length === 2);
+    x = await G('POST', '/post/cancelar-lote', { ids: [] }); chk('cancelar-lote sem nada escolhido = 400', x.r.status === 400);
     chk('a fila nunca expõe containers/token', !JSON.stringify(j).includes(TOKEN) && !JSON.stringify(j).includes('containers'));
     // ---- erros do Instagram viram frase e tentam de novo
     x = await G('POST', '/post', { tipo: 'feed', midias: [IMG(5)], quando: 'agora' }); const idE = x.j.ids[0];

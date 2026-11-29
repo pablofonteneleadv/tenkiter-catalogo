@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.5.1 — Postagens rápidas (agendar e cancelar) e cancelar seleção de mídias
+
+- **Relato do Pablo (29/11, urgente):** "Preparando…" demorava ao agendar 1 postagem; cancelar demorava.
+- Causa: cada toque nas Postagens (prever a cota do Instagram, agendar, cancelar, mover) conferia a sessão ao vivo no Apps Script (~3 s cada, medido). Cancelar a mídia fazia isso uma vez por destino (3 destinos ≈ 10 s).
+- Agora as ações do dia a dia aproveitam a sessão conferida nos últimos 2 min, como as leituras e as Mensagens; mudar as regras e retomar o Instagram continuam conferindo na hora.
+- **Cancelar é instantâneo:** a mídia some da fila no toque e um único pedido (`/post/cancelar-lote`) cancela todos os destinos; se algum já saiu, a fila volta a mostrá-lo e o aviso diz por quê.
+- **Seleção por mídia ganhou "Cancelar seleção"**: tira as mídias marcadas de todos os destinos de uma vez.
+- Depois de agendar, a confirmação aparece na hora e a fila se atualiza por trás.
+- Equipe: resposta enviada aparecia duas vezes na conversa (só uma estava gravada; a tela desenhava duas vezes quando o envio e a atualização automática chegavam juntos). Agora cada mensagem aparece uma vez.
+- Testes: `worker_ig.js` 416 ok (cancelar-lote), `worker_mensagens_rapido.js` (1 conferência para fila + cota + cancelar; regras ao vivo), `postagens_zap_proativo_ui.py` 82 ok, `equipe_ui.py` 192 ok (duplicado falha na versão anterior).
+
 ## 8.5.0 — Equipe: comunicados com menu ⋮ (editar, fixar, versões) e dúvida levada para a conversa
 
 - **Pedido do Pablo (29/11).** Pesquisa de boas práticas (apps de comunicação para equipe de loja e chats de trabalho): confirmação só quando importa, "editado" visível e com versões anteriores, lembrete para quem falta, e pedir nova confirmação quando o conteúdo muda.

@@ -619,6 +619,9 @@
       const chat = document.getElementById('eq-chat'); if (!chat) return;
       if (!salaMsgs.length && !r.mensagens.length) chat.replaceChildren(el('p', 'vazio', 'Nenhuma mensagem ainda. Escreva a primeira.'));
       if (r.mensagens.length && !salaMsgs.length) chat.replaceChildren();
+      // 29/11: o envio e a atualização automática podem buscar as novidades ao mesmo tempo; cada mensagem aparece uma vez só.
+      const vistos = new Set(salaMsgs.map((x) => x.id));
+      r.mensagens = r.mensagens.filter((m) => !vistos.has(m.id) && !chat.querySelector('.bal[data-msg="' + m.id + '"]'));
       r.mensagens.forEach((m) => {
         const b = el('div', 'bal' + (m.minha ? ' minha' : '')); if (!m.minha && !String(s.id).startsWith('p:') && !s.com) b.appendChild(el('div', 'quem', m.autor));
         b.dataset.msg = m.id;
