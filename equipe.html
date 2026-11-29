@@ -59,7 +59,15 @@
   .eq-duvida textarea { width:100%; }
   .eq-check { display:flex; align-items:center; gap:8px; min-height:44px; }
   .eq-check input { flex:none; }
-  form[data-eq-form] > .tk-campo { width:100%; margin-bottom:8px; }
+  form[data-eq-form] > .tk-campo { width:100%; margin-bottom:8px; font:inherit; }
+  /* Dúvidas (29/11): uma dúvida geral recolhida e, no comunicado, "Tenho uma dúvida" ao lado de "Entendi" (formulário só ao tocar) */
+  .eq-com-acoes { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0 8px; }
+  .eq-com-acoes > button, .eq-duv-com > summary { min-height:44px; width:100%; justify-content:center; text-align:center; }
+  .eq-com-acoes > :only-child { grid-column:1 / -1; }
+  .eq-duv-com > summary { list-style:none; display:flex; align-items:center; }
+  .eq-duv-com > summary::-webkit-details-marker { display:none; }
+  .eq-duv-com[open] { grid-column:1 / -1; } .eq-duv-com[open] > form { margin-top:8px; }
+  .eq-duvidas > details.card > form { margin-top:4px; }
   html.embed header, html.embed .nav-inferior { display:none; }
 </style>
 <link rel="stylesheet" href="janelas.css?v=7.65.0">
@@ -196,15 +204,16 @@
       k.appendChild(el('div', 'meta', c.autor + ' · ' + hora(c.em)));
       if (c.texto) k.appendChild(el('div', 'txt', c.texto));
       if (c.anexo) k.appendChild(midiaEl('comunicado=' + c.id, c.anexo, 'Anexo do comunicado ' + c.titulo));
-      if (!c.confirmado && !c.duvidaPendente) k.appendChild(botao('Entendi e não tenho dúvidas', c.importante ? 'tk-btn-prim' : 'tk-btn-sec', async (ev) => {
+      if (c.lido && !c.confirmado && !c.duvidaPendente) k.appendChild(el('div', 'meta', 'Leitura anterior registrada. Falta confirmar o entendimento.'));
+      const acoes = el('div', 'eq-com-acoes');
+      if (!c.confirmado && !c.duvidaPendente) acoes.appendChild(botao('Entendi e não tenho dúvidas', c.importante ? 'tk-btn-prim' : 'tk-btn-sec', async (ev) => {
         ev.target.disabled = true; const r = await api('/equipe/lido', 'POST', { comunicado: c.id, entendimento: true });
         if (!r.ok) { ev.target.disabled = false; TKAviso.erro(r.erro || 'Não consegui confirmar agora.'); return; }
         c.confirmado = true; c.assinaturas = (c.assinaturas || 0) + 1; guardar(estado); pintar(); TKAviso.ok('Seu entendimento foi confirmado.');
       }));
       else if (c.confirmado) k.appendChild(el('div', 'lido', '✔ Você confirmou que entendeu e não tem dúvidas.'));
       else k.appendChild(el('div', 'meta', 'Sua dúvida está pendente. Confirme o entendimento depois de esclarecer.'));
-      if (c.lido && !c.confirmado && !c.duvidaPendente) k.appendChild(el('div', 'meta', 'Leitura anterior registrada. Falta confirmar o entendimento.'));
-      k.appendChild(formDuvida(c));
+      acoes.appendChild(formDuvida(c)); k.appendChild(acoes);
       if (estado.eu.publica) {
         const assinaturas = c.assinaturas || 0;
         k.appendChild(el('div', 'meta', 'Entendimento confirmado por ' + assinaturas + ' de ' + Math.max(c.total - 1, assinaturas)));
@@ -292,8 +301,8 @@
     await atualizarEquipe(); return true;
   }
   function formDuvida(comunicado) {
-    const id = 'duvida-' + (comunicado ? comunicado.id : 'nova'), d = el('details'); d.dataset.eqDetails = id;
-    d.appendChild(el('summary', '', comunicado ? 'Tenho uma dúvida' : '+ Tenho uma dúvida'));
+    const id = 'duvida-' + (comunicado ? comunicado.id : 'nova'), d = el('details', comunicado ? 'eq-duv-com' : 'card'); d.dataset.eqDetails = id;
+    d.appendChild(el('summary', comunicado ? 'tk-btn-sec' : '', comunicado ? 'Tenho uma dúvida' : '+ Nova dúvida'));
     const f = el('form'); f.dataset.eqForm = id; f.dataset.opId = novaOperacao();
     const t = el('textarea', 'tk-campo'); t.name = 'pergunta'; t.rows = 2; t.maxLength = 2000; t.placeholder = 'O que você precisa entender?'; t.setAttribute('aria-label', comunicado ? 'Sua dúvida sobre ' + comunicado.titulo : 'Sua dúvida');
     const sigilo = el('label', 'eq-check'), cb = el('input'); cb.type = 'checkbox'; cb.name = 'sigilo'; sigilo.appendChild(cb); sigilo.appendChild(document.createTextNode('Sigilo: só você e a gestão'));
