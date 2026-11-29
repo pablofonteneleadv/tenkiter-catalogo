@@ -82,6 +82,29 @@
   .eq-quem p { margin:4px 0; }
   .eq-edit label.lista-pessoas { margin:4px 0; }
   .eq-edit .linha { flex-wrap:wrap; }
+  /* 29/11 (pedido do Pablo): tudo recolhido, só o essencial; toque abre. Mais compacto, sem perder o toque de 44 px. */
+  .card { padding:10px 12px; margin-bottom:8px; }
+  .eq-secao { margin:10px 0 6px; font-size:.95rem; }
+  .eq-sec { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:12px 0 6px; }
+  .eq-sec > .eq-secao { flex:1; margin:0; }
+  .eq-sec > details { margin:0; padding:0; box-shadow:none; background:none; }
+  .eq-sec > details > summary { min-height:40px; min-width:44px; padding:0 14px; border:1px solid var(--borda, #ddd); border-radius:20px; background:var(--branco); font-size:.88rem; font-weight:700; list-style:none; }
+  .eq-sec > details > summary::-webkit-details-marker { display:none; }
+  .eq-sec > details[open] { flex-basis:100%; background:var(--branco); border-radius:12px; padding:8px 10px 10px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .eq-sec > details[open] > summary { border:0; padding:0; min-height:36px; }
+  .eq-cab { all:unset; display:flex; align-items:center; gap:6px; width:100%; min-height:28px; cursor:pointer; font-weight:800; overflow-wrap:anywhere; }
+  .eq-cab::after { content:'▸'; margin-left:auto; padding-left:8px; color:#8a8a8a; font-size:.85rem; }
+  .eq-cab[aria-expanded="true"]::after { content:'▾'; }
+  .eq-cab:focus-visible { outline:2px solid var(--laranja, #E67E22); outline-offset:2px; border-radius:6px; }
+  .eq-dobra .eq-fixo { cursor:pointer; }
+  .eq-chip { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:10px; font-size:.72rem; font-weight:800; background:#eee5d3; color:#3d3a33; vertical-align:middle; }
+  .eq-chip.laranja { background:var(--laranja, #E67E22); color:#0d0d0d; } .eq-chip.verde { background:#d9f2e1; color:#14532d; }
+  .eq-resumo { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.88rem; color:#3d3a33; margin-top:2px; }
+  .eq-dobra.aberto .eq-resumo { display:none; }
+  .eq-corpo { margin-top:6px; }
+  .eq-duvida { padding:8px 0; }
+  .eq-duvida .eq-com-topo h3, .card .eq-com-topo h3 { font-size:.95rem; }
+  .eq-mais { width:40px; height:40px; margin:-6px -6px 0 0; }
   .bal.destaque, .card.destaque-card { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
   .eq-duvida .eq-com-topo h3 { margin:0; }
   html.embed header, html.embed .nav-inferior { display:none; }
@@ -110,6 +133,21 @@
   const iniciais = (n) => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
   let estado = null, aba = 'comunicados', salaAberta = null, salaMsgs = [], timerSala = 0, timerLista = 0, tarefas = null;
   let editandoDuvida = 0;
+  const expandidos = new Set(), abrirTudo = /[?&]aberto=1/.test(location.search);   // só em memória
+  /** Recolhe um item: os `fixos` primeiros filhos ficam à vista (título, situação); o resto abre ao tocar. */
+  function dobrar(k, chave, fixos, forcar) {
+    const filhos = [...k.children], corpo = el('div', 'eq-corpo');
+    filhos.slice(fixos).forEach((n) => corpo.appendChild(n)); filhos.slice(0, fixos).forEach((n) => n.classList.add('eq-fixo'));
+    const aberto = forcar || abrirTudo || expandidos.has(chave);
+    corpo.hidden = !aberto; k.appendChild(corpo); k.classList.add('eq-dobra'); k.classList.toggle('aberto', aberto);
+    const h3 = k.querySelector('h3'); if (!h3) return;
+    const b = el('button', 'eq-cab'); b.type = 'button'; b.dataset.eqCab = chave; b.setAttribute('aria-expanded', String(aberto));
+    while (h3.firstChild) b.appendChild(h3.firstChild); h3.appendChild(b);
+    const alternar = () => { const ab = corpo.hidden; corpo.hidden = !ab; b.setAttribute('aria-expanded', String(ab)); k.classList.toggle('aberto', ab); if (ab) expandidos.add(chave); else expandidos.delete(chave); };
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); alternar(); });
+    k.addEventListener('click', (ev) => { if (ev.target.closest('.eq-fixo') && !ev.target.closest('button, a, input, textarea, .eq-menu, summary')) alternar(); });
+  }
+  const chip = (txt, cor) => el('span', 'eq-chip' + (cor ? ' ' + cor : ''), txt);
   let duvidas = null, erroDuvidas = '', origemComunicado = null, editando = 0, menuAberto = 0, quemAberto = new Map(), versoesAbertas = new Map();
   const rascunhos = new Map(), abertos = new Map(); // Só em memória: nunca guardar dúvidas, sigilo ou rascunhos no aparelho.
   const novaOperacao = () => crypto.randomUUID();
@@ -195,9 +233,12 @@
   async function carregar() {
     const j = await api('/equipe/inicio');
     if (!j.ok) { if (j.semSessao || j.semPermissao) { limparPrivado(); pintarErro(j); } else if (!estado) pintarErro(j); else if (!j.semRede) TKAviso.erro(j.erro || 'A Equipe não respondeu agora.'); return; }
-    const mudou = JSON.stringify(j) !== JSON.stringify(estado);
+    const dv = j.duvidas; delete j.duvidas;   // dúvidas vêm junto (um pedido só), mas nunca são guardadas no aparelho
+    let mudou = JSON.stringify(j) !== JSON.stringify(estado);
+    if (Array.isArray(dv)) { if (JSON.stringify(dv) !== JSON.stringify(duvidas)) mudou = true; duvidas = dv; erroDuvidas = ''; }
     if (estado && (estado.eu.whats !== j.eu.whats || estado.eu.gestao !== j.eu.gestao)) { duvidas = null; rascunhos.clear(); abertos.clear(); origemComunicado = null; app.querySelectorAll('form[data-eq-form]').forEach((f) => f.removeAttribute('data-eq-form')); }
-    estado = j; guardar(j);
+    estado = j; guardar(j); if (Array.isArray(dv) && duvidas !== dv) duvidas = dv;
+    if (!Array.isArray(dv)) await carregarDuvidas();   // servidor anterior (sem as dúvidas no início): busca à parte
     if (mudou && !salaAberta && !menuAberto) pintar();   // menu ⋮ aberto não some com a atualização automática
   }
   function pintarErro(j) {
@@ -229,8 +270,7 @@
   /* ---------- Comunicados ---------- */
   function pintarComunicados() {
     pintarDuvidas();
-    app.appendChild(el('h2', 'eq-secao', 'Comunicados'));
-    if (estado.eu.publica) app.appendChild(formComunicado());
+    const cabC = el('div', 'eq-sec'); cabC.appendChild(el('h2', 'eq-secao', 'Comunicados')); if (estado.eu.publica) cabC.appendChild(formComunicado()); app.appendChild(cabC);
     const pendente = (c) => !c.confirmado && !c.meu;
     const lista = estado.comunicados.slice().sort((a, b) => (pendente(b) - pendente(a)) || (b.importante - a.importante) || (b.id - a.id));
     if (!lista.length) app.appendChild(el('p', 'vazio', 'Nenhum comunicado ainda.'));
@@ -268,6 +308,10 @@
       if (quemAberto.has(c.id)) k.appendChild(quemAberto.get(c.id));
     }
     if (versoesAbertas.has(c.id)) k.appendChild(versoesAbertas.get(c.id));
+    // recolhido: título + quem/quando + situação; o texto e as ações abrem ao tocar
+    if (c.meu || estado.eu.publica) meta.appendChild(chip((c.assinaturas || 0) + '/' + Math.max(c.total - 1, c.assinaturas || 0) + ' confirmaram', (c.assinaturas || 0) >= Math.max(c.total - 1, 1) ? 'verde' : ''));
+    if (!c.meu) meta.appendChild(c.confirmado ? chip('✔ Confirmado', 'verde') : c.duvidaPendente ? chip('Dúvida aberta') : chip('Confirmar', 'laranja'));
+    dobrar(k, 'c' + c.id, 2, quemAberto.has(c.id) || versoesAbertas.has(c.id));
     return k;
   }
   function botaoMenu(c, k) {
@@ -362,7 +406,7 @@
     k.appendChild(f); return k;
   }
   function formComunicado() {
-    const d = el('details', 'card'); d.dataset.eqDetails = 'comunicado'; d.appendChild(el('summary', '', '+ Novo comunicado'));
+    const d = el('details'); d.dataset.eqDetails = 'comunicado'; d.appendChild(el('summary', '', '+ Novo'));
     const f = el('form'); f.noValidate = true; f.dataset.eqForm = 'comunicado';
     const t = el('input', 'tk-campo'); t.name = 'titulo'; t.maxLength = 120; t.placeholder = 'Título'; t.setAttribute('aria-label', 'Título do comunicado');
     const x = el('textarea', 'tk-campo'); x.name = 'texto'; x.maxLength = 2000; x.rows = 4; x.placeholder = 'Mensagem'; x.setAttribute('aria-label', 'Mensagem do comunicado');
@@ -413,7 +457,7 @@
     if (mudou && !salaAberta) pintar();
   }
   // Comunicados, tarefas e dúvidas chegam juntos (antes, um depois do outro).
-  async function atualizarEquipe() { await Promise.all([carregar(), estado || getSessao() ? carregarTarefas() : null, estado || getSessao() ? carregarDuvidas() : null]); }
+  async function atualizarEquipe() { await Promise.all([carregar(), estado || getSessao() ? carregarTarefas() : null]); }
   async function acaoDuvida(caminho, d, extra, bot) {
     if (bot && bot.disabled) return false;
     if (bot) bot.disabled = true;
@@ -423,8 +467,8 @@
     await atualizarEquipe(); return r;
   }
   function formDuvida(comunicado) {
-    const id = 'duvida-' + (comunicado ? comunicado.id : 'nova'), d = el('details', comunicado ? 'eq-duv-com' : 'card'); d.dataset.eqDetails = id;
-    d.appendChild(el('summary', comunicado ? 'tk-btn-sec' : '', comunicado ? 'Tenho uma dúvida' : '+ Nova dúvida'));
+    const id = 'duvida-' + (comunicado ? comunicado.id : 'nova'), d = el('details', comunicado ? 'eq-duv-com' : ''); d.dataset.eqDetails = id;
+    d.appendChild(el('summary', comunicado ? 'tk-btn-sec' : '', comunicado ? 'Tenho uma dúvida' : '+ Nova'));
     const f = el('form'); f.dataset.eqForm = id; f.dataset.opId = novaOperacao();
     const t = el('textarea', 'tk-campo'); t.name = 'pergunta'; t.rows = 2; t.maxLength = 2000; t.placeholder = 'O que você precisa entender?'; t.setAttribute('aria-label', comunicado ? 'Sua dúvida sobre ' + comunicado.titulo : 'Sua dúvida');
     const sigilo = el('label', 'eq-check'), cb = el('input'); cb.type = 'checkbox'; cb.name = 'sigilo'; sigilo.appendChild(cb); sigilo.appendChild(document.createTextNode('Sigilo: só você e a gestão'));
@@ -506,8 +550,8 @@
   function pintarDuvidas() {
     const secao = el('section', 'eq-duvidas'); secao.setAttribute('aria-label', 'Dúvidas da equipe');
     const pendentes = (duvidas || []).filter((d) => d.estado !== 'resolvida').length;
-    secao.appendChild(el('h2', 'eq-secao', 'Dúvidas' + (pendentes ? ' · ' + pendentes + (pendentes === 1 ? ' pendente' : ' pendentes') : '')));
-    secao.appendChild(formDuvida());
+    const cabD = el('div', 'eq-sec'); cabD.appendChild(el('h2', 'eq-secao', 'Dúvidas' + (pendentes ? ' · ' + pendentes + (pendentes === 1 ? ' pendente' : ' pendentes') : ''))); cabD.appendChild(formDuvida()); secao.appendChild(cabD);
+    if (duvidas === null && !erroDuvidas) secao.appendChild(el('div', 'eq-resumo meta', ' '));   // esqueleto neutro enquanto chegam
     if (erroDuvidas) { secao.appendChild(el('p', 'meta', erroDuvidas)); secao.appendChild(botao('Tentar de novo', 'tk-btn-sec', carregarDuvidas)); }
     if (duvidas !== null && !duvidas.length) secao.appendChild(el('p', 'meta', 'Nenhuma dúvida por enquanto. Pode perguntar aqui.'));
     const ordem = { nova: 0, em_conversa: 1, respondida: 2, resolvida: 3 };
@@ -519,8 +563,9 @@
       const situacao = { nova: 'Aguardando a gestão', em_conversa: 'Em conversa', respondida: 'Aguardando confirmar entendimento', resolvida: 'Entendimento confirmado' }[d.estado] || 'Aguardando a gestão';
       const topoD = el('div', 'eq-com-topo'); topoD.appendChild(el('h3', '', d.autor_nome + (d.sigilo ? ' · Sigilo' : '')));
       topoD.appendChild(botaoPontos('Opções da dúvida de ' + d.autor_nome, () => itensDuvida(d, convs, levar))); k.appendChild(topoD);
-      k.appendChild(el('div', 'meta', situacao + ' · ' + hora(d.em)));
-      if (editandoDuvida === d.id && d.minha && d.estado === 'nova') { k.appendChild(formEditarDuvida(d)); secao.appendChild(k); return; }
+      const metaD = el('div', 'meta', hora(d.em)); metaD.appendChild(chip(situacao, d.estado === 'resolvida' ? 'verde' : (d.estado === 'nova' && estado.eu.gestao) || (d.estado === 'respondida' && d.minha) ? 'laranja' : '')); k.appendChild(metaD);
+      k.appendChild(el('div', 'eq-resumo', d.texto));
+      if (editandoDuvida === d.id && d.minha && d.estado === 'nova') { k.appendChild(formEditarDuvida(d)); dobrar(k, 'd' + d.id, 3, true); secao.appendChild(k); return; }
       if (d.comunicado) { const c = estado.comunicados.find((x) => x.id === d.comunicado); k.appendChild(el('div', 'meta', c ? 'Sobre: ' + c.titulo : 'Dúvida sobre um comunicado')); }
       k.appendChild(el('div', 'txt', d.texto));
       if (d.resposta) { k.appendChild(el('b', '', 'Orientação da gestão')); k.appendChild(el('div', 'txt', d.resposta)); }
@@ -557,6 +602,7 @@
         f.appendChild(t); f.appendChild(b); det.appendChild(f); k.appendChild(det);
         f.addEventListener('submit', async (ev) => { ev.preventDefault(); if (!t.value.trim()) { TKAviso.aviso('Escreva a orientação.'); t.focus(); return; } if (await acaoDuvida('responder', d, { resposta: t.value }, b)) { rascunhos.delete(f.dataset.eqForm); TKAviso.ok('Orientação enviada. Falta a pessoa confirmar que entendeu.'); } });
       }
+      dobrar(k, 'd' + d.id, 3);
       secao.appendChild(k);
     });
     app.appendChild(secao);

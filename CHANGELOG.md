@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.5.5 — Equipe compacta (tudo recolhido, toque abre) e abertura mais rápida
+
+- **Pedido do Pablo (29/11):** a Equipe demorava até mostrar o conteúdo final e ocupava muito espaço.
+- Mais rápido: as leituras da Equipe usam a mesma conferência de sessão guardada da Esteira (até 10 min, revalidada em segundo plano), em vez de esperar ~3 s do Apps Script a cada abertura. As dúvidas vêm junto no mesmo pedido do início (antes num segundo pedido, e a tela "pulava" quando chegavam); continuam sem ser guardadas no aparelho.
+- Compacta: comunicados e dúvidas começam **recolhidos** — título, quem/quando e uma etiqueta de situação ("Confirmar", "✔ Confirmado", "1/3 confirmaram", "Aguardando a gestão"…), e a dúvida mostra uma linha de resumo. Tocar no título ou no resumo abre o texto e as ações; o que foi aberto continua aberto quando a tela se atualiza.
+- "+ Nova" (dúvida) e "+ Novo" (comunicado) viraram botões pequenos ao lado dos títulos, em vez de cartões inteiros.
+- Testes: `worker_equipe.js` 147 ok; `equipe_ui.py` 214 ok (novo bloco "Compacto"); `worker_sessao_cache` 49 e `worker_esteira` 295 sem falha.
+
 ## 8.5.4 — Equipe abre direto, sem "Entre na sua conta" falso
 
 - **Relato do Pablo (29/11):** a Equipe abria com "Entre na sua conta" mesmo com a conta conectada; era preciso passar pela Gestão para voltar e ver o conteúdo, e demorava.

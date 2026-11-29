@@ -159,6 +159,8 @@ const cenarios = String.raw`
   const colega = await Q(LARA, 'GET', '/equipe/duvidas'), gestao = await Q(PABLO, 'GET', '/equipe/duvidas');
   chk('sigilo só aparece para autora e gestão', !colega.j.duvidas.some((d) => d.id === sigilo) && gestao.j.duvidas.some((d) => d.id === sigilo) && (await Q(CLARICE, 'GET', '/equipe/duvidas')).j.duvidas.some((d) => d.id === sigilo));
   chk('resposta da colega não contém nenhum texto sigiloso', !JSON.stringify(colega.j).includes('Assunto reservado'));
+  const iniColega = await Q(LARA, 'GET', '/equipe/inicio'), iniGestao = await Q(PABLO, 'GET', '/equipe/inicio');
+  chk('as dúvidas vêm junto no início (um pedido só), com a mesma regra de sigilo', Array.isArray(iniColega.j.duvidas) && !iniColega.j.duvidas.some((d) => d.id === sigilo) && !JSON.stringify(iniColega.j).includes('Assunto reservado') && iniGestao.j.duvidas.some((d) => d.id === sigilo));
   chk('avisos de dúvida nunca levam o texto', !avisos.some((a) => a.data?.duvida && JSON.stringify(a).includes('Assunto reservado')));
   chk('tentativa direta de colega em dúvida sigilosa não revela existência', (await Q(LARA, 'POST', '/equipe/duvida/entendi', { duvida: sigilo })).status === 404);
   chk('funcionária não escolhe canal da dúvida', (await Q(CLARICE, 'POST', '/equipe/duvida/encaminhar', { duvida: publica, canal: 'geral' })).status === 403);
