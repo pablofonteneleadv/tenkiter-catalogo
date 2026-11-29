@@ -64,6 +64,32 @@ const cenarios = String.raw`
   x = await Q(IARA, 'POST', '/equipe/comunicado/apagar', { comunicado: cErr });
   chk('gestão apaga comunicado (sai da lista de todas)', x.j.ok && !(await Q(CLARICE, 'GET', '/equipe/inicio')).j.comunicados.some((c) => c.id === cErr));
 
+  // 29/11/2026: menu ⋮ — quem publicou não confirma nem tira dúvida do próprio aviso; editar com histórico; nova confirmação.
+  x = await Q(IARA, 'GET', '/equipe/inicio'); const proprio = x.j.comunicados.find((c) => c.id === cid);
+  chk('quem publicou vê o comunicado como seu e pode editar', proprio.meu === true && proprio.podeEditar === true, proprio);
+  x = await Q(CLARICE, 'GET', '/equipe/inicio'); const alheio = x.j.comunicados.find((c) => c.id === cid);
+  chk('funcionária não pode editar o comunicado', alheio.meu === false && alheio.podeEditar === false, alheio);
+  x = await Q(IARA, 'POST', '/equipe/lido', { comunicado: cid, entendimento: true });
+  chk('quem publicou não confirma o próprio comunicado', x.j.ok && x.j.confirmado === false && x.j.autor === true, x.j);
+  x = await Q(IARA, 'POST', '/equipe/duvida', { texto: 'teste', opId: 'proprio-0001-abcd', comunicado: cid });
+  chk('quem publicou não abre dúvida sobre o próprio comunicado', x.status === 400 && /Editar/.test(x.j.erro), x.j);
+  chk('funcionária não edita comunicado', (await Q(CLARICE, 'POST', '/equipe/comunicado/editar', { comunicado: cid, texto: 'x' })).status === 403);
+  x = await Q(IARA, 'POST', '/equipe/comunicado/editar', { comunicado: cid, titulo: 'Novo horário de sábado', texto: 'A loja abre às 8h30.' });
+  chk('editar corrige o texto sem pedir nova confirmação', x.j.ok && x.j.editado && !x.j.reconfirmar, x.j);
+  x = await Q(CLARICE, 'GET', '/equipe/inicio'); let ce = x.j.comunicados.find((c) => c.id === cid);
+  chk('edição aparece como "editado" e mantém quem já confirmou', ce.texto === 'A loja abre às 8h30.' && ce.editado && ce.confirmado === true, ce);
+  x = await Q(CLARICE, 'GET', '/equipe/comunicado/versoes?id=' + cid);
+  chk('versão anterior fica guardada para consulta', x.j.ok && x.j.versoes.length === 1 && x.j.versoes[0].texto === 'A loja abre às 8h.', x.j);
+  const avAntes = avisos.length;
+  x = await Q(IARA, 'POST', '/equipe/comunicado/editar', { comunicado: cid, texto: 'A loja abre às 9h.', reconfirmar: true }); await esperar();
+  x = await Q(CLARICE, 'GET', '/equipe/inicio'); ce = x.j.comunicados.find((c) => c.id === cid);
+  chk('"pedir nova confirmação" zera as confirmações e avisa a equipe', ce.confirmado === false && ce.assinaturas === 0 && avisos.length === avAntes + 1 && /atualizado/.test(avisos[avisos.length - 1].headings?.pt || JSON.stringify(avisos[avisos.length - 1])), { ce, aviso: avisos[avisos.length - 1] });
+  x = await Q(IARA, 'POST', '/equipe/comunicado/editar', { comunicado: cid, importante: false });
+  chk('tirar do topo sem mudar o texto não cria versão nova', x.j.ok && (await Q(CLARICE, 'GET', '/equipe/comunicado/versoes?id=' + cid)).j.versoes.length === 2 && !(await Q(CLARICE, 'GET', '/equipe/inicio')).j.comunicados.find((c) => c.id === cid).importante);
+  chk('editar sem título é recusado', (await Q(IARA, 'POST', '/equipe/comunicado/editar', { comunicado: cid, titulo: '  ' })).status === 400);
+  x = await Q(IARA, 'POST', '/equipe/comunicado/editar', { comunicado: cid, importante: true });
+  chk('fixar no topo de novo', x.j.ok && (await Q(CLARICE, 'GET', '/equipe/inicio')).j.comunicados.find((c) => c.id === cid).importante);
+
   x = await Q(CLARICE, 'POST', '/equipe/mensagem', { sala: 'gestao', texto: 'oi' });
   chk('funcionária não escreve na Gestão', x.status === 403);
   const a0 = avisos.length;
@@ -155,6 +181,12 @@ const cenarios = String.raw`
   chk('colega não reabre dúvida pública de outra pessoa', (await Q(LARA, 'POST', '/equipe/duvida/reabrir', { duvida: publica })).status === 403);
   x = await Q(PABLO, 'POST', '/equipe/duvida/encaminhar', { duvida: publica, canal: 'geral' });
   chk('gestão encaminha dúvida pública ao Geral', x.j.ok && x.j.sala === 'geral');
+  const msgDuvida = x.j.msg;
+  x = await Q(CLARICE, 'GET', '/equipe/sala?id=geral');
+  const mDuv = (x.j.mensagens || []).find((m) => m.id === msgDuvida);
+  chk('a dúvida vai para o Geral como mensagem citada, para debater ali (pedido do Pablo, 29/11)', msgDuvida > 0 && mDuv && mDuv.cita && /Dúvida/.test(mDuv.cita.de) && mDuv.cita.texto.length > 0, { msgDuvida, mDuv });
+  x = await Q(CLARICE, 'GET', '/equipe/duvidas');
+  chk('a dúvida guarda a mensagem para "Ir para conversa" abrir no ponto certo', (x.j.duvidas || []).find((d) => d.id === publica).msg === msgDuvida);
   chk('contador da autora inclui conversa para acompanhar', (await Q(CLARICE, 'GET', '/equipe/contagem')).j.duvidas >= 1);
   chk('contador de colega não inclui dúvidas alheias', (await Q(LARA, 'GET', '/equipe/contagem')).j.duvidas === 0);
   chk('contador da gestão inclui dúvida pendente', (await Q(PABLO, 'GET', '/equipe/contagem')).j.duvidas >= 1);

@@ -68,6 +68,21 @@
   .eq-duv-com > summary::-webkit-details-marker { display:none; }
   .eq-duv-com[open] { grid-column:1 / -1; } .eq-duv-com[open] > form { margin-top:8px; }
   .eq-duvidas > details.card > form { margin-top:4px; }
+  /* Comunicado com menu ⋮ (29/11): editar, fixar, quem confirmou, lembrar, copiar, versões e excluir num só lugar */
+  .eq-com-topo { display:flex; align-items:flex-start; gap:6px; position:relative; }
+  .eq-com-topo h3 { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .eq-mais { flex:none; width:44px; height:44px; margin:-8px -8px 0 0; border:0; background:none; border-radius:22px; font-size:1.4rem; line-height:1; cursor:pointer; color:inherit; }
+  .eq-mais:hover, .eq-mais[aria-expanded="true"] { background:rgba(0,0,0,.06); }
+  .eq-menu { position:absolute; right:0; top:40px; z-index:var(--z-menu, 80); min-width:230px; max-width:calc(100vw - 40px); background:#fff; border:1px solid var(--borda, #ddd); border-radius:14px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:6px; display:flex; flex-direction:column; }
+  .eq-menu button { min-height:44px; text-align:left; border:0; background:none; border-radius:10px; padding:0 12px; font:inherit; cursor:pointer; color:inherit; }
+  .eq-menu button:hover, .eq-menu button:focus-visible { background:rgba(0,0,0,.06); }
+  .eq-menu button.perigo { color:#b3261e; font-weight:700; }
+  .eq-editado { background:none; border:0; padding:0; font:inherit; color:inherit; text-decoration:underline; cursor:pointer; min-height:24px; }
+  .eq-progresso { display:block; width:100%; text-align:left; background:none; border:0; padding:6px 0 0; font:inherit; color:inherit; cursor:pointer; min-height:44px; }
+  .eq-quem p { margin:4px 0; }
+  .eq-edit label.lista-pessoas { margin:4px 0; }
+  .eq-edit .linha { flex-wrap:wrap; }
+  .bal.destaque { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
   html.embed header, html.embed .nav-inferior { display:none; }
 </style>
 <link rel="stylesheet" href="janelas.css?v=7.65.0">
@@ -93,7 +108,7 @@
   const hora = (iso) => { try { const d = new Date(iso), hoje = new Date(); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' }); return d.toDateString() === hoje.toDateString() ? h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Fortaleza' }) + ' ' + h; } catch (e) { return ''; } };
   const iniciais = (n) => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
   let estado = null, aba = 'comunicados', salaAberta = null, salaMsgs = [], timerSala = 0, timerLista = 0, tarefas = null;
-  let duvidas = null, erroDuvidas = '', origemComunicado = null;
+  let duvidas = null, erroDuvidas = '', origemComunicado = null, editando = 0, menuAberto = 0, quemAberto = new Map(), versoesAbertas = new Map();
   const rascunhos = new Map(), abertos = new Map(); // Só em memória: nunca guardar dúvidas, sigilo ou rascunhos no aparelho.
   const novaOperacao = () => crypto.randomUUID();
   function memorizarFormularios() {
@@ -163,7 +178,7 @@
     const mudou = JSON.stringify(j) !== JSON.stringify(estado);
     if (estado && (estado.eu.whats !== j.eu.whats || estado.eu.gestao !== j.eu.gestao)) { duvidas = null; rascunhos.clear(); abertos.clear(); origemComunicado = null; app.querySelectorAll('form[data-eq-form]').forEach((f) => f.removeAttribute('data-eq-form')); }
     estado = j; guardar(j);
-    if (mudou && !salaAberta) pintar();
+    if (mudou && !salaAberta && !menuAberto) pintar();   // menu ⋮ aberto não some com a atualização automática
   }
   function pintarErro(j) {
     app.replaceChildren();
@@ -179,7 +194,7 @@
     const ativo = document.activeElement, foco = ativo && ativo.closest('form[data-eq-form]') ? { form: ativo.closest('form').dataset.eqForm, nome: ativo.name, inicio: ativo.selectionStart, fim: ativo.selectionEnd } : null;
     const rolagem = window.scrollY; memorizarFormularios();
     app.replaceChildren();
-    const naoLidos = estado.comunicados.filter((c) => !c.confirmado).length, msgs = estado.salas.reduce((s, x) => s + x.naoLidas, 0);
+    const naoLidos = estado.comunicados.filter((c) => !c.confirmado && !c.meu).length, msgs = estado.salas.reduce((s, x) => s + x.naoLidas, 0);
     const abas = el('div', 'eq-abas tk-abas'); abas.setAttribute('role', 'tablist'); abas.setAttribute('aria-label', 'Equipe');
     const pend = (tarefas || []).filter((t) => t.minha && !t.feita).length;
     [['comunicados', 'Comunicados' + (naoLidos ? ' · ' + naoLidos : '')], ['conversas', 'Conversas' + (msgs ? ' · ' + msgs : '')], ['tarefas', 'Tarefas' + (pend ? ' · ' + pend : '')]].forEach(([id, t]) => {
@@ -196,15 +211,25 @@
     pintarDuvidas();
     app.appendChild(el('h2', 'eq-secao', 'Comunicados'));
     if (estado.eu.publica) app.appendChild(formComunicado());
-    const lista = estado.comunicados.slice().sort((a, b) => (!!a.confirmado - !!b.confirmado) || (b.importante - a.importante) || (b.id - a.id));
+    const pendente = (c) => !c.confirmado && !c.meu;
+    const lista = estado.comunicados.slice().sort((a, b) => (pendente(b) - pendente(a)) || (b.importante - a.importante) || (b.id - a.id));
     if (!lista.length) app.appendChild(el('p', 'vazio', 'Nenhum comunicado ainda.'));
-    lista.forEach((c) => {
-      const k = el('article', 'card' + (c.importante ? ' imp' : '')); k.dataset.comunicado = c.id;
-      k.appendChild(el('h3', '', (c.importante ? '📌 ' : '') + c.titulo));
-      k.appendChild(el('div', 'meta', c.autor + ' · ' + hora(c.em)));
-      if (c.texto) k.appendChild(el('div', 'txt', c.texto));
-      if (c.anexo) k.appendChild(midiaEl('comunicado=' + c.id, c.anexo, 'Anexo do comunicado ' + c.titulo));
-      if (c.lido && !c.confirmado && !c.duvidaPendente) k.appendChild(el('div', 'meta', 'Leitura anterior registrada. Falta confirmar o entendimento.'));
+    lista.forEach((c) => app.appendChild(editando === c.id && c.podeEditar ? cartaoEdicao(c) : cartaoComunicado(c)));
+  }
+  /** Cartão do comunicado. Quem publicou não vê "Entendi"/"Tenho uma dúvida" (não confirma o próprio aviso);
+   * quem pode editar tem o menu ⋮ com todas as ações de gestão. */
+  function cartaoComunicado(c) {
+    const k = el('article', 'card' + (c.importante ? ' imp' : '')); k.dataset.comunicado = c.id;
+    const topo = el('div', 'eq-com-topo'); topo.appendChild(el('h3', '', (c.importante ? '📌 ' : '') + c.titulo));
+    if (c.podeEditar) topo.appendChild(botaoMenu(c, k));
+    k.appendChild(topo);
+    const meta = el('div', 'meta', (c.meu ? 'Você' : c.autor) + ' · ' + hora(c.em));
+    if (c.editado) { meta.appendChild(document.createTextNode(' · ')); const ed = botao('editado ' + hora(c.editado), 'eq-editado', () => alternarVersoes(c, k)); ed.setAttribute('aria-label', 'Editado ' + hora(c.editado) + (c.editadoPor ? ' por ' + c.editadoPor : '') + '. Ver versões anteriores'); meta.appendChild(ed); }
+    k.appendChild(meta);
+    if (c.texto) k.appendChild(el('div', 'txt', c.texto));
+    if (c.anexo) k.appendChild(midiaEl('comunicado=' + c.id + '&v=' + encodeURIComponent(c.editado || ''), c.anexo, 'Anexo do comunicado ' + c.titulo));
+    if (!c.meu) {
+      if (c.lido && !c.confirmado && !c.duvidaPendente) k.appendChild(el('div', 'meta', c.editado ? 'O comunicado mudou. Leia de novo e confirme.' : 'Leitura anterior registrada. Falta confirmar o entendimento.'));
       const acoes = el('div', 'eq-com-acoes');
       if (!c.confirmado && !c.duvidaPendente) acoes.appendChild(botao('Entendi e não tenho dúvidas', c.importante ? 'tk-btn-prim' : 'tk-btn-sec', async (ev) => {
         ev.target.disabled = true; const r = await api('/equipe/lido', 'POST', { comunicado: c.id, entendimento: true });
@@ -214,31 +239,107 @@
       else if (c.confirmado) k.appendChild(el('div', 'lido', '✔ Você confirmou que entendeu e não tem dúvidas.'));
       else k.appendChild(el('div', 'meta', 'Sua dúvida está pendente. Confirme o entendimento depois de esclarecer.'));
       acoes.appendChild(formDuvida(c)); k.appendChild(acoes);
-      if (estado.eu.publica) {
-        const assinaturas = c.assinaturas || 0;
-        k.appendChild(el('div', 'meta', 'Entendimento confirmado por ' + assinaturas + ' de ' + Math.max(c.total - 1, assinaturas)));
-        const bar = el('div', 'barra'), i = el('i'); i.style.width = Math.min(100, Math.round(100 * assinaturas / Math.max(1, c.total - 1))) + '%'; bar.appendChild(i); k.appendChild(bar);
-        const l = el('div', 'linha'), quem = el('div', 'meta');
-        l.appendChild(botao('Quem confirmou', 'tk-btn-sec', async () => {
-          const r = await api('/equipe/leituras?id=' + c.id); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui ver agora.'); return; }
-          quem.replaceChildren();
-          (r.confirmaram || []).forEach((a) => quem.appendChild(el('p', '', a.nome + ' · ' + hora(a.em) + ' · ' + a.declaracao)));
-          quem.appendChild(el('p', '', 'Faltam: ' + ((r.faltam || []).map((x) => x.nome).join(', ') || 'ninguém')));
-          if ((r.duvidas || []).length) quem.appendChild(el('p', '', 'Há dúvidas pendentes. Veja a seção Dúvidas.'));
-        }));
-        l.appendChild(botao('Lembrar quem falta', 'tk-btn-sec', async () => {
-          const r = await api('/equipe/lembrar', 'POST', { comunicado: c.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui lembrar agora.'); return; }
-          TKAviso.ok(r.faltam ? (r.avisados ? 'Lembrete enviado.' : 'Confirmações pendentes; nenhum aviso enviado agora.') : 'Todos já confirmaram o entendimento.');
-        }));
-        l.appendChild(botao('Excluir', 'tk-btn-texto', async () => {
-          if (!confirm('Excluir o comunicado "' + c.titulo + '"? Ele sai da tela de todas.')) return;
-          const r = await api('/equipe/comunicado/apagar', 'POST', { comunicado: c.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
-          TKAviso.ok('Comunicado excluído.'); await carregar(); pintar();
-        }));
-        k.appendChild(l); k.appendChild(quem);
-      }
-      app.appendChild(k);
+    }
+    if (estado.eu.publica) {
+      const assinaturas = c.assinaturas || 0, total = Math.max(c.total - 1, assinaturas);
+      const prog = botao('Entendimento confirmado por ' + assinaturas + ' de ' + total + (assinaturas < total ? ' · ver quem falta' : ''), 'eq-progresso meta', () => alternarQuem(c, k));
+      prog.setAttribute('aria-expanded', String(quemAberto.has(c.id))); k.appendChild(prog);
+      const bar = el('div', 'barra'), i = el('i'); i.style.width = Math.min(100, Math.round(100 * assinaturas / Math.max(1, total))) + '%'; bar.appendChild(i); k.appendChild(bar);
+      if (quemAberto.has(c.id)) k.appendChild(quemAberto.get(c.id));
+    }
+    if (versoesAbertas.has(c.id)) k.appendChild(versoesAbertas.get(c.id));
+    return k;
+  }
+  function botaoMenu(c, k) {
+    const b = el('button', 'eq-mais', '⋮'); b.type = 'button'; b.setAttribute('aria-label', 'Opções do comunicado ' + c.titulo); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); const aberto = k.querySelector('.eq-menu'); fecharMenus(); if (!aberto) abrirMenu(c, k, b); });
+    return b;
+  }
+  function fecharMenus() { document.querySelectorAll('.eq-menu').forEach((m) => m.remove()); document.querySelectorAll('.eq-mais[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); menuAberto = 0; }
+  document.addEventListener('click', (ev) => { if (!ev.target.closest('.eq-menu, .eq-mais')) fecharMenus(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && document.querySelector('.eq-menu')) { const b = document.querySelector('.eq-mais[aria-expanded="true"]'); fecharMenus(); if (b) b.focus(); } });
+  function abrirMenu(c, k, b) {
+    const m = el('div', 'eq-menu'); m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Opções do comunicado');
+    const item = (txt, fn, cls) => { const i = botao(txt, cls || '', async () => { fecharMenus(); await fn(); }); i.setAttribute('role', 'menuitem'); m.appendChild(i); };
+    item('✏️ Editar', () => { editando = c.id; rascunhos.delete('editar-' + c.id); pintar(); const t = app.querySelector('form[data-eq-form="editar-' + c.id + '"] input[name=titulo]'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } });
+    item(c.importante ? '📌 Tirar do topo' : '📌 Fixar no topo (importante)', async () => {
+      const r = await api('/equipe/comunicado/editar', 'POST', { comunicado: c.id, importante: !c.importante });
+      if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui mudar agora.'); return; }
+      TKAviso.ok(c.importante ? 'Comunicado saiu do topo.' : 'Comunicado fixado no topo.'); await carregar(); pintar();
     });
+    item('👥 Quem confirmou', () => { if (!quemAberto.has(c.id)) alternarQuem(c, k); else { const q = quemAberto.get(c.id); q.scrollIntoView({ block: 'nearest' }); } });
+    item('🔔 Lembrar quem falta', async () => {
+      const r = await api('/equipe/lembrar', 'POST', { comunicado: c.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui lembrar agora.'); return; }
+      TKAviso.ok(r.faltam ? (r.avisados ? 'Lembrete enviado para ' + r.faltam + (r.faltam === 1 ? ' pessoa.' : ' pessoas.') : 'Confirmações pendentes; nenhum aviso enviado agora.') : 'Todos já confirmaram o entendimento.');
+    });
+    item('📋 Copiar texto', async () => {
+      const txt = c.titulo + (c.texto ? '\n\n' + c.texto : '');
+      try { await navigator.clipboard.writeText(txt); TKAviso.ok('Texto copiado.'); } catch (e) { TKAviso.erro('Não consegui copiar neste aparelho.'); }
+    });
+    if (c.editado) item('🕘 Ver versões anteriores', () => alternarVersoes(c, k, true));
+    item('🗑️ Excluir', async () => {
+      if (!confirm('Excluir o comunicado "' + c.titulo + '"? Ele sai da tela de toda a equipe. Não dá para desfazer.')) return;
+      const r = await api('/equipe/comunicado/apagar', 'POST', { comunicado: c.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
+      TKAviso.ok('Comunicado excluído.'); await carregar(); pintar();
+    }, 'perigo');
+    b.after(m); b.setAttribute('aria-expanded', 'true'); menuAberto = c.id;
+    const primeiro = m.querySelector('button'); if (primeiro) primeiro.focus();
+    m.addEventListener('keydown', (ev) => { const itens = [...m.querySelectorAll('button')], i = itens.indexOf(document.activeElement);
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); itens[(i + 1) % itens.length].focus(); } else if (ev.key === 'ArrowUp') { ev.preventDefault(); itens[(i - 1 + itens.length) % itens.length].focus(); } });
+  }
+  async function alternarQuem(c, k) {
+    if (quemAberto.has(c.id)) { quemAberto.delete(c.id); pintar(); return; }
+    const caixa = el('div', 'eq-quem meta'); caixa.appendChild(el('p', '', 'Carregando…')); quemAberto.set(c.id, caixa); pintar();
+    const r = await api('/equipe/leituras?id=' + c.id); caixa.replaceChildren();
+    if (!r.ok) { caixa.appendChild(el('p', '', r.erro || 'Não consegui ver agora.')); return; }
+    const conf = r.confirmaram || [], faltam = r.faltam || [];
+    caixa.appendChild(el('p', '', '✔ Confirmaram (' + conf.length + '): ' + (conf.map((a) => a.nome + ' ' + hora(a.em)).join(', ') || 'ninguém ainda')));
+    caixa.appendChild(el('p', '', '⏳ Faltam (' + faltam.length + '): ' + (faltam.map((x) => x.nome).join(', ') || 'ninguém')));
+    if ((r.duvidas || []).length) caixa.appendChild(el('p', '', '❓ ' + r.duvidas.length + (r.duvidas.length === 1 ? ' dúvida pendente' : ' dúvidas pendentes') + ' sobre este comunicado (veja em Dúvidas, acima).'));
+  }
+  async function alternarVersoes(c, k, abrir) {
+    if (versoesAbertas.has(c.id) && !abrir) { versoesAbertas.delete(c.id); pintar(); return; }
+    const caixa = el('div', 'eq-quem meta'); caixa.appendChild(el('p', '', 'Carregando…')); versoesAbertas.set(c.id, caixa); pintar();
+    const r = await api('/equipe/comunicado/versoes?id=' + c.id); caixa.replaceChildren();
+    if (!r.ok) { caixa.appendChild(el('p', '', r.erro || 'Não consegui ver as versões agora.')); return; }
+    caixa.appendChild(el('b', '', 'Versões anteriores'));
+    if (!(r.versoes || []).length) caixa.appendChild(el('p', '', 'Nenhuma versão anterior.'));
+    (r.versoes || []).forEach((v) => { const d = el('div', 'eq-cita'); d.appendChild(el('b', '', v.titulo + ' · até ' + hora(v.trocado_em) + (v.trocado_por ? ' (mudou: ' + v.trocado_por + ')' : ''))); if (v.texto) d.appendChild(el('div', '', v.texto)); caixa.appendChild(d); });
+    caixa.appendChild(botao('Fechar versões', 'tk-btn-texto', () => { versoesAbertas.delete(c.id); pintar(); }));
+  }
+  /** Edição no próprio cartão. Corrigir erro de digitação não pede nova confirmação; mudança de conteúdo pode pedir. */
+  function cartaoEdicao(c) {
+    const k = el('article', 'card eq-edit'); k.dataset.comunicado = c.id;
+    k.appendChild(el('h3', '', 'Editar comunicado'));
+    const f = el('form'); f.noValidate = true; f.dataset.eqForm = 'editar-' + c.id;
+    const t = el('input', 'tk-campo'); t.name = 'titulo'; t.maxLength = 120; t.value = c.titulo; t.setAttribute('aria-label', 'Título do comunicado');
+    const x = el('textarea', 'tk-campo'); x.name = 'texto'; x.maxLength = 2000; x.rows = 5; x.value = c.texto || ''; x.setAttribute('aria-label', 'Mensagem do comunicado');
+    let anexo; const anexoInfo = el('span', 'meta', c.anexo ? 'Anexo atual: ' + (c.anexo === 'imagem' ? 'foto' : c.anexo === 'vídeo' ? 'vídeo' : 'áudio') + '.' : 'Sem anexo.');
+    const anexar = el('div', 'linha');
+    [['📷 Trocar por foto', 'imagem', 'image/*'], ['🎥 Trocar por vídeo', 'vídeo', 'video/mp4,video/*'], ['🎤 Trocar por áudio', 'áudio', 'audio/*']].forEach(([rot, tipo, acc]) => anexar.appendChild(botao(c.anexo ? rot : rot.replace('Trocar por', 'Anexar'), 'tk-btn-sec', async () => {
+      const arq = await escolherArquivo(acc); if (!arq) return; anexoInfo.textContent = 'Enviando…';
+      const r = await subirArquivo(tipo, arq); if (!r.ok) { anexoInfo.textContent = ''; TKAviso.erro(r.erro || 'Não consegui enviar o arquivo.'); return; }
+      anexo = r.anexo; anexoInfo.textContent = 'Novo anexo pronto.';
+    })));
+    if (c.anexo) anexar.appendChild(botao('Remover anexo', 'tk-btn-texto', () => { anexo = ''; anexoInfo.textContent = 'O anexo será removido ao salvar.'; }));
+    anexar.appendChild(anexoInfo);
+    const imp = el('label', 'lista-pessoas'); const ci = el('input'); ci.type = 'checkbox'; ci.name = 'importante'; ci.checked = !!c.importante; imp.appendChild(ci); imp.appendChild(document.createTextNode(' Importante (fica no topo e avisa mesmo fora do horário)'));
+    const rec = el('label', 'lista-pessoas'); const cr = el('input'); cr.type = 'checkbox'; cr.name = 'reconfirmar'; rec.appendChild(cr);
+    rec.appendChild(document.createTextNode(' Pedir nova confirmação de todos' + (c.assinaturas ? ' (' + c.assinaturas + ' já confirmaram)' : '')));
+    const dica = el('p', 'meta', 'Marque se mudou algo que a equipe precisa saber (regra, horário, valor). Para corrigir só a escrita, deixe desmarcado. A versão anterior fica guardada.');
+    const linha = el('div', 'linha'); const salvar = el('button', 'tk-btn-prim', 'Salvar alterações'); salvar.type = 'submit';
+    linha.appendChild(salvar); linha.appendChild(botao('Cancelar', 'tk-btn-sec', () => { editando = 0; rascunhos.delete('editar-' + c.id); pintar(); }));
+    [t, x, anexar, imp, rec, dica, linha].forEach((n) => { f.appendChild(n); n.style.marginBottom = '8px'; });
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault(); if (salvar.disabled) return;
+      if (!t.value.trim()) { TKAviso.aviso('Escreva o título do comunicado.'); t.focus(); return; }
+      salvar.disabled = true; const corpo = { comunicado: c.id, titulo: t.value, texto: x.value, importante: ci.checked, reconfirmar: cr.checked }; if (anexo !== undefined) corpo.anexo = anexo;
+      const r = await api('/equipe/comunicado/editar', 'POST', corpo); salvar.disabled = false;
+      if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar agora. Seu texto continua aqui.'); return; }
+      concluirFormulario(f); editando = 0;
+      TKAviso.ok(r.semMudanca ? 'Nada mudou.' : r.reconfirmar ? 'Comunicado atualizado. A equipe vai confirmar de novo.' : 'Comunicado atualizado.'); await carregar(); pintar();
+    });
+    k.appendChild(f); return k;
   }
   function formComunicado() {
     const d = el('details', 'card'); d.dataset.eqDetails = 'comunicado'; d.appendChild(el('summary', '', '+ Novo comunicado'));
@@ -298,7 +399,7 @@
     const r = await api('/equipe/duvida/' + caminho, 'POST', Object.assign({ duvida: d.id }, extra || {}));
     if (bot) bot.disabled = false;
     if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui atualizar a dúvida.'); return false; }
-    await atualizarEquipe(); return true;
+    await atualizarEquipe(); return r;
   }
   function formDuvida(comunicado) {
     const id = 'duvida-' + (comunicado ? comunicado.id : 'nova'), d = el('details', comunicado ? 'eq-duv-com' : 'card'); d.dataset.eqDetails = id;
@@ -320,6 +421,9 @@
       TKAviso.ok('Dúvida enviada. A gestão vai indicar onde conversar.'); await atualizarEquipe();
     });
     d.appendChild(f); return d;
+  }
+  function abrirSalaDuvida(d, sala, msg) {
+    abrirSala({ id: sala, nome: sala === 'geral' ? 'Geral (toda a equipe)' : 'Conversa com ' + (d.minha ? d.gestor_nome || 'a gestão' : d.autor_nome), duvida: d, destacar: Number(msg) || 0 });
   }
   function podeAbrirDuvida(d) {
     if (!d.sala || d.podeConversar === false) return false;
@@ -343,11 +447,13 @@
       k.appendChild(el('div', 'txt', d.texto));
       if (d.resposta) { k.appendChild(el('b', '', 'Orientação da gestão')); k.appendChild(el('div', 'txt', d.resposta)); }
       const acoes = el('div', 'linha');
-      if (podeAbrirDuvida(d)) acoes.appendChild(botao('Ir para conversa', 'tk-btn-prim', () => abrirSala({ id: d.sala, nome: d.sala === 'geral' ? 'Geral (toda a equipe)' : 'Conversa com ' + (d.minha ? d.gestor_nome || 'a gestão' : d.autor_nome), duvida: d })));
+      if (podeAbrirDuvida(d)) acoes.appendChild(botao('Ir para conversa', 'tk-btn-prim', () => abrirSalaDuvida(d, d.sala, d.msg)));
       else if (d.estado === 'em_conversa') k.appendChild(el('p', 'meta', 'A gestão está conversando com a pessoa.'));
       if (estado.eu.gestao && ['nova', 'em_conversa'].includes(d.estado)) {
-        if (!d.minha) acoes.appendChild(botao('Resolver no privado', 'tk-btn-sec', (ev) => acaoDuvida('encaminhar', d, { canal: 'privado' }, ev.currentTarget)));
-        if (!d.sigilo) acoes.appendChild(botao('Resolver no Geral', 'tk-btn-sec', (ev) => acaoDuvida('encaminhar', d, { canal: 'geral' }, ev.currentTarget)));
+        // 29/11: levar a dúvida para a conversa abre a conversa já com a dúvida citada, pronta para debater.
+        const levar = async (canal, bt) => { const r = await acaoDuvida('encaminhar', d, { canal }, bt); if (r && r.sala) abrirSalaDuvida(Object.assign({}, d, { sala: r.sala, estado: r.estado }), r.sala, r.msg); };
+        if (!d.minha && !String(d.sala || '').startsWith('p:')) acoes.appendChild(botao('Resolver no privado', 'tk-btn-sec', (ev) => levar('privado', ev.currentTarget)));
+        if (!d.sigilo && d.sala !== 'geral') acoes.appendChild(botao('Resolver no Geral', 'tk-btn-sec', (ev) => levar('geral', ev.currentTarget)));
       }
       if (d.minha && d.estado === 'respondida') {
         acoes.appendChild(botao('Agora entendi', 'tk-btn-prim', (ev) => acaoDuvida('entendi', d, {}, ev.currentTarget)));
@@ -462,7 +568,7 @@
     const topo = el('div', 'topo-sala'); topo.appendChild(botao('‹ Voltar', 'tk-btn-texto', () => { if (window.TKCamadas && TKCamadas.aberta('eq-sala')) TKCamadas.desempilhar('eq-sala'); else fecharSala(); }));
     topo.appendChild(el('h2', '', s.nome)); app.appendChild(topo);
     if (s.duvida) {
-      const contexto = el('details'); contexto.open = true; contexto.appendChild(el('summary', '', 'Dúvida de ' + s.duvida.autor_nome + (s.duvida.sigilo ? ' · Sigilo' : '')));
+      const contexto = el('details'); contexto.open = !s.destacar;   /* com a dúvida citada na conversa, o resumo fica recolhido */ contexto.appendChild(el('summary', '', 'Dúvida de ' + s.duvida.autor_nome + (s.duvida.sigilo ? ' · Sigilo' : '')));
       contexto.appendChild(el('div', 'txt', s.duvida.texto)); app.appendChild(contexto);
     }
     const chat = el('div', 'chat'); chat.id = 'eq-chat'; app.appendChild(chat);
@@ -535,7 +641,12 @@
         b.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrirAcoes(); } });
         chat.appendChild(b);
       });
-      if (r.mensagens.length) { salaMsgs = salaMsgs.concat(r.mensagens); window.scrollTo(0, document.body.scrollHeight); }
+      if (r.mensagens.length) {
+        salaMsgs = salaMsgs.concat(r.mensagens);
+        const alvo = s.destacar ? chat.querySelector('.bal[data-msg="' + s.destacar + '"]') : null;
+        if (alvo) { s.destacar = 0; alvo.classList.add('destaque'); alvo.scrollIntoView({ block: 'center' }); setTimeout(() => alvo.classList.remove('destaque'), 4000); }
+        else window.scrollTo(0, document.body.scrollHeight);
+      }
     } else if (r.semSessao || r.semPermissao) { limparPrivado(); pintarErro(r); return; }
     else if (r.ok === false && !r.semRede) TKAviso.erro(r.erro || 'Não consegui abrir a conversa.');
     timerSala = setTimeout(atualizarSala, document.hidden ? 20000 : 2500);

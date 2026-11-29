@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.5.0 — Equipe: comunicados com menu ⋮ (editar, fixar, versões) e dúvida levada para a conversa
+
+- **Pedido do Pablo (29/11).** Pesquisa de boas práticas (apps de comunicação para equipe de loja e chats de trabalho): confirmação só quando importa, "editado" visível e com versões anteriores, lembrete para quem falta, e pedir nova confirmação quando o conteúdo muda.
+- **Menu ⋮ no comunicado** (quem publicou e a gestão): Editar, Fixar no topo / Tirar do topo, Quem confirmou, Lembrar quem falta, Copiar texto, Ver versões anteriores e Excluir (com confirmação). Os botões soltos saíram do cartão; a linha "Entendimento confirmado por X de Y · ver quem falta" abre a lista.
+- **Editar** no próprio cartão: título, texto, anexo (trocar ou remover) e importante. "Pedir nova confirmação de todos" zera as confirmações e avisa a equipe; para corrigir só a escrita, fica desmarcado. A versão anterior fica guardada e o cartão mostra "editado HH:MM" (tocar mostra as versões). Quem publicou também pode excluir o próprio comunicado.
+- **Quem publicou** não vê "Entendi" nem "Tenho uma dúvida" no próprio comunicado, e ele não conta como pendente na aba. O servidor também recusa.
+- **Resolver no Geral / no privado** agora leva a dúvida para a conversa como mensagem citada ("Dúvida sobre …") e abre a conversa já nela, destacada, pronta para debater. "Ir para conversa" volta exatamente a esse ponto.
+- Testes: `tests/worker_equipe.js` 132 ok; `tests/equipe_ui.py` 189 ok (390, 412 e 1440 px).
+
 ## 8.4.2 — Mensageiro só com permissão; app não desloga em ciclo (app 2.6.6)
 
 - **Relato do Pablo (29/11):** conta sem Mensageiro (Equipe catálogo 1) via o ícone, entrava nas Mensagens e o app reiniciava várias vezes com "fale com a gestão"; o ícone sumia e voltava.
