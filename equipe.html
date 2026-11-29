@@ -130,16 +130,34 @@
   }
   function concluirFormulario(f) { rascunhos.delete(f.dataset.eqForm); f.removeAttribute('data-eq-form'); }
 
-  async function api(caminho, metodo, corpo) {
+  /* 29/11 (relato do Pablo): a Equipe abria com "Entre na sua conta" mesmo com a conta conectada, e só funcionava depois de
+   * passar pela Gestão. Agora, antes de pedir login, a tela tenta sozinha: usa a sessão nova se ela mudou durante o pedido
+   * (o app ou outra tela renovou), pergunta ao app quem está usando e confere/renova a sessão no servidor. Só depois disso pede para entrar. */
+  let renovando = null;
+  function renovarSessao() {
+    if (!renovando) renovando = (async () => {
+      try {
+        const ap = window.TKAndroid, atual = typeof getSessao === 'function' ? getSessao() : null;
+        if (ap && typeof ap.pessoaAtiva === 'function') { const a = JSON.parse(String(ap.pessoaAtiva() || 'null') || 'null'); if (a && a.w && a.s && (!atual || atual.whatsapp !== String(a.w) || atual.sessao !== String(a.s))) { localStorage.setItem('tm_session', JSON.stringify({ whatsapp: String(a.w), sessao: String(a.s) })); return true; } }
+      } catch (e) { /* sem app: segue para o servidor */ }
+      if (typeof conferirSessao !== 'function') return false;
+      const u = await conferirSessao().catch(() => null);
+      return !!(u && !u.semRede && getSessao());
+    })().finally(() => setTimeout(() => { renovando = null; }, 3000));
+    return renovando;
+  }
+  async function api(caminho, metodo, corpo, tentativa) {
     const s = typeof getSessao === 'function' ? getSessao() : null;
-    if (!s) return { ok: false, semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' };
+    if (!s) { if (!tentativa && await renovarSessao()) return api(caminho, metodo, corpo, 1); return { ok: false, semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }; }
     try {
       const r = await fetch(INSTAGRAM_URL + caminho, { method: metodo || 'GET', headers: Object.assign({ 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
       const j = await r.json().catch(() => null);
       const atual = typeof getSessao === 'function' ? getSessao() : null;
-      if (!atual || atual.whatsapp !== s.whatsapp || atual.sessao !== s.sessao) return { ok: false, semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' };
+      if (!atual) return { ok: false, semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' };
+      if (atual.whatsapp !== s.whatsapp) return { ok: false, semSessao: true, trocou: true, erro: 'Entre na sua conta para ver a Equipe.' };   // outra pessoa entrou: nada do pedido antigo aparece
+      if (atual.sessao !== s.sessao) return tentativa ? { ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' } : api(caminho, metodo, corpo, 1);   // mesma pessoa, sessão renovada: repete com a nova
       if (!j) return { ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' };
-      if (r.status === 401) j.semSessao = true;
+      if (r.status === 401) { if (!tentativa && await renovarSessao()) return api(caminho, metodo, corpo, 1); j.semSessao = true; }
       if (r.status === 403) j.semPermissao = true;
       return j;
     } catch (e) { return { ok: false, semRede: true, erro: 'Sem conexão. Verifique a internet e tente de novo.' }; }
@@ -185,7 +203,7 @@
   function pintarErro(j) {
     app.replaceChildren();
     const c = el('div', 'card'); c.appendChild(el('p', '', j.erro || 'A Equipe não respondeu agora.'));
-    if (j.semSessao) c.appendChild(botao('Entrar na minha conta', 'tk-btn-prim', () => { location.href = 'admin.html'; }));
+    if (j.semSessao) c.appendChild(botao('Entrar na minha conta', 'tk-btn-prim', () => { try { if (window.TKAndroid && typeof TKAndroid.trocarPessoa === 'function') { TKAndroid.trocarPessoa(); return; } } catch (e) { /* sem app */ } location.href = 'admin.html'; }));
     else c.appendChild(botao('Tentar de novo', 'tk-btn-sec', carregar));
     app.appendChild(c);
   }
@@ -384,7 +402,7 @@
   window.TKContaLimpar = limparPrivado;
   async function carregarDuvidas() {
     const pessoa = chave(), r = await api('/equipe/duvidas');
-    if (pessoa !== chave()) { limparPrivado(); return; }
+    if (pessoa !== chave()) { limparPrivado(); if (!getSessao()) pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); return; }
     if (!r.ok) {
       if (r.semSessao || r.semPermissao) { limparPrivado(); pintarErro(r); return; }
       erroDuvidas = r.erro || 'Não consegui carregar as dúvidas.';
@@ -394,7 +412,8 @@
     duvidas = r.duvidas || []; erroDuvidas = '';
     if (mudou && !salaAberta) pintar();
   }
-  async function atualizarEquipe() { await carregar(); if (estado) { await carregarTarefas(); await carregarDuvidas(); } }
+  // Comunicados, tarefas e dúvidas chegam juntos (antes, um depois do outro).
+  async function atualizarEquipe() { await Promise.all([carregar(), estado || getSessao() ? carregarTarefas() : null, estado || getSessao() ? carregarDuvidas() : null]); }
   async function acaoDuvida(caminho, d, extra, bot) {
     if (bot && bot.disabled) return false;
     if (bot) bot.disabled = true;
@@ -545,7 +564,7 @@
   /* ---------- Tarefas (gerais ou de uma pessoa; a gestão cria e apaga) ---------- */
   const chaveT = () => chave() ? chave() + ':tarefas' : '';
   async function carregarTarefas() {
-    const r = await api('/equipe/tarefas'); if (!r.ok) { if (!tarefas) TKAviso.erro(r.erro || 'Não consegui carregar as tarefas.'); return; }
+    const r = await api('/equipe/tarefas'); if (!r.ok) { if (!tarefas && !r.semSessao && !r.semPermissao) TKAviso.erro(r.erro || 'Não consegui carregar as tarefas.'); return; }
     const mudou = JSON.stringify(r.tarefas) !== JSON.stringify(tarefas); tarefas = r.tarefas;
     try { localStorage.setItem(chaveT(), JSON.stringify(tarefas)); } catch (e) { /* segue */ }
     if (mudou && !salaAberta) pintar();
@@ -743,6 +762,7 @@
   const ciclo = () => { clearTimeout(timerLista); timerLista = setTimeout(async () => { if (!document.hidden && !salaAberta) await atualizarEquipe(); ciclo(); }, 20000); }; ciclo();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !salaAberta) atualizarEquipe(); });
   const ir = /[?&]sala=([^&]+)/.exec(location.search); if (ir) { const id = decodeURIComponent(ir[1]); setTimeout(() => abrirSala({ id, nome: id === 'gestao' ? 'Gestão' : id === 'geral' ? 'Geral (toda a equipe)' : 'Conversa' }), 0); }
+  try { if (window.TKSessao) TKSessao.aoMudar((s) => { if (s) atualizarEquipe(); else { limparPrivado(); pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); } }); } catch (e) { /* segue */ }
   window.TKEquipe = { recarregar: atualizarEquipe };
 })();
 </script>

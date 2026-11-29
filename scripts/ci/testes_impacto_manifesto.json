@@ -460,6 +460,10 @@
       "mensagens",
       "infra"
     ],
+    "tests/equipe_sessao_ui.py": [
+      "mensagens",
+      "infra"
+    ],
     "tests/app_troca_pessoa_ui.py": [
       "mensagens",
       "esteira",
