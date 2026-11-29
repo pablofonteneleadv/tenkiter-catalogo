@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.5.4 — Equipe abre direto, sem "Entre na sua conta" falso
+
+- **Relato do Pablo (29/11):** a Equipe abria com "Entre na sua conta" mesmo com a conta conectada; era preciso passar pela Gestão para voltar e ver o conteúdo, e demorava.
+- Antes de pedir login, a tela agora tenta sozinha: repete com a sessão nova se ela mudou durante o pedido, pergunta ao app quem está usando e confere/renova a sessão no servidor. Só pede para entrar se a sessão for inválida de verdade.
+- Quando a conta entra ou muda depois que a tela abriu, a Equipe recarrega sozinha.
+- "Entrar na minha conta" no app abre a troca de pessoa (PIN), não mais a Gestão inteira.
+- Comunicados, tarefas e dúvidas carregam juntos (antes um depois do outro).
+- Corrigido: com a sessão inválida, a tela podia ficar em branco.
+- Testes: `tests/equipe_sessao_ui.py` (novo, 5; falha na versão anterior), `equipe_ui.py` 207 ok.
+
 ## 8.5.3 — Equipe: menu ⋮ também nas dúvidas
 
 - **Pedido do Pablo (29/11).** Cada dúvida tem o ⋮ com o que dá para fazer conforme quem é a pessoa:
