@@ -106,6 +106,15 @@ function d1() {
   await B('GET', '/msg/contagem', null, 'tk2.equipe'); sessaoChamadas = 0;
   await B('POST', '/msg/config', { assinatura: false }, 'tk2.equipe');
   chk('/msg/config confere a sessão na hora (sem cache)', sessaoChamadas === 1, sessaoChamadas);
+  console.log('--- Postagens (29/11): agendar e cancelar aproveitam a sessão conferida; regras conferem ao vivo ---');
+  cacheMem.clear(); sessaoChamadas = 0;
+  await B('GET', '/posts', null, 'tk2.admin');
+  await B('POST', '/post/previsao-ig', { n: 1, tipo: 'story', canal: 'instagram', quando: 'sequencia' }, 'tk2.admin');
+  await B('POST', '/post/cancelar-lote', { ids: [999999] }, 'tk2.admin');
+  await B('POST', '/post/cancelar', { id: 999999 }, 'tk2.admin');
+  chk('abrir a fila, prever a cota e cancelar: 1 conferência de sessão (antes 1 por toque, ~3 s cada)', sessaoChamadas === 1, sessaoChamadas);
+  sessaoChamadas = 0; await B('POST', '/post/config', {}, 'tk2.admin');
+  chk('mudar as regras das Postagens confere a sessão na hora', sessaoChamadas === 1, sessaoChamadas);
   console.log('--- o dono da conversa é gravado ---');
   const conv = await DB.prepare('SELECT dono FROM msg_conversa WHERE id=?').bind(cx).first();
   chk('quem respondeu primeiro virou o responsável', conv && /Bia/.test(conv.dono || ''), conv);

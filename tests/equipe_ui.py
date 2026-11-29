@@ -90,6 +90,7 @@ def instalar(ctx, st):
         if p == '/equipe/config': return J({'ok': True})
         if p == '/equipe/sala':
             sala = q.get('id', [None])[0] or ('p:88999990001:' + q['com'][0]); depois = int(q.get('depois', ['0'])[0])
+            if st.get('repetir_sala'): depois = 0   # simula a corrida: envio e atualização automática buscando as mesmas novidades
             return J({'ok': True, 'sala': sala, 'mensagens': [m for m in st['msgs'].setdefault(sala, []) if m['id'] > depois]})
         if p == '/equipe/mensagem':
             sala = corpo.get('sala') or ('p:88999990001:' + corpo['com']); l = st['msgs'].setdefault(sala, [])
@@ -163,6 +164,9 @@ with sync_playwright() as pw:
         chk(f'{w}: Conversas: grupos Gestão e Geral em destaque, com não lidas', pg.locator('.sala[data-sala=gestao]').count() == 1 and '1' in pg.inner_text('.sala[data-sala=geral] .tk-selo'))
         pg.click('.sala[data-sala=geral]'); pg.wait_for_selector('.bal')
         chk(f'{w}: abrir o Geral mostra as mensagens com o nome de quem escreveu', 'Iara' in pg.inner_text('.bal') and 'Bom dia, equipe!' in pg.inner_text('.bal'))
+        st['repetir_sala'] = True; pg.wait_for_timeout(3000)
+        chk(f'{w}: mensagem que chega duas vezes aparece uma vez só (relato do Pablo, 29/11)', pg.locator('.bal[data-msg="1"]').count() == 1, pg.locator('.bal[data-msg="1"]').count())
+        st['repetir_sala'] = False
         pg.fill('.escrever textarea', 'Bom dia! Hoje chega mercadoria.'); pg.click('.escrever button[type=submit]'); pg.wait_for_selector('.bal.minha')
         chk(f'{w}: enviar mensagem no grupo', any(c[1] == '/equipe/mensagem' and c[2].get('sala') == 'geral' for c in st['chamadas']) and 'Hoje chega mercadoria' in pg.inner_text('.bal.minha'))
         # responder, encaminhar e responder em privado (pedido do Pablo, 28/11)

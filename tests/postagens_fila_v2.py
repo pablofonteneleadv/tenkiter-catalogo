@@ -106,7 +106,7 @@ with sync_playwright() as p:
     cab(pg, "story").click(); pg.wait_for_timeout(200); cab(pg, "story").click(); pg.wait_for_timeout(250)
     pg.locator('[data-filsel="3"]').check(); pg.wait_for_timeout(250)
     pg.click('[data-filb=cancelar]'); pg.wait_for_timeout(800)
-    chk("Cancelar pede confirmação e cancela só a marcada", any(c["corpo"]["id"] == 3 for c in chamadas(g, "/post/cancelar")) and len(chamadas(g, "/post/cancelar")) == 1)
+    chk("Cancelar pede confirmação e cancela só a marcada, num pedido só", [c["corpo"]["ids"] for c in chamadas(g, "/post/cancelar-lote")] == [[3]] and not chamadas(g, "/post/cancelar"))
     cab(pg, "status2").click(); pg.wait_for_timeout(250)
     pg.click('[data-fgsel=status2]'); pg.wait_for_timeout(250)
     chk("Marcar todos do grupo marca os 2 do Status 2 (inclusive o com erro)", "2 selecionadas" in pg.locator(".po-lote").inner_text())

@@ -191,8 +191,8 @@ with tempfile.TemporaryDirectory() as temp:
             aberto = pg.locator('.po-midia-grupo.aberto').first
             n0 = len(g['post_chamadas']); d0 = len(dialogos)
             aberto.locator('[data-a=mh-cancelar]').click(); pg.wait_for_timeout(700)
-            ch = [c for c in g['post_chamadas'][n0:] if c['path'] == '/post/cancelar']
-            chk(len(dialogos) > d0 and len(ch) == 3, 'Cancelar pede confirmação e cancela os 3 destinos', ch)
+            ch = [c for c in g['post_chamadas'][n0:] if c['path'] == '/post/cancelar-lote']
+            chk(len(dialogos) > d0 and len(ch) == 1 and len(ch[0]['corpo']['ids']) == 3, 'Cancelar pede confirmação e cancela os 3 destinos num pedido só (instantâneo)', ch)
             # card do vídeo (m5): Postar agora em todos
             m5 = card_de('Vídeo')
             if m5 is not None:

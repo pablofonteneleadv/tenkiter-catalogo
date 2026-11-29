@@ -273,6 +273,9 @@ async function cfgSet(env, k, v) { if (v === null || v === undefined) await env.
  * (/msg/config, /msg/ligar, /msg/pausar, tudo fora do Mensageiro) continuam conferindo a sessão na hora. */
 const PERMS_MEMO_ = new WeakMap();
 const RH_TOKEN_ = 'tenkiter2026';   // token compartilhado já público no site (curriculos.html); só identifica o site no Apps Script do RH
+/* 29/11/2026 (pedido do Pablo): ações do dia a dia das Postagens aproveitam a sessão conferida nos últimos 2 min (como as leituras e as Mensagens).
+ * Antes cada toque (agendar, cancelar, mover) esperava ~3 s do Apps Script. Regras e retomar o Instagram continuam conferindo ao vivo. */
+const POST_ROTINA_ = new Set(['/post', '/post/cancelar', '/post/cancelar-lote', '/post/previsao-ig', '/post/reagendar', '/post/reagendar-lote', '/post/proximo', '/post/mover', '/post/feito', '/post/consultar', '/post/repostar', '/fotos/acao']);
 const MSG_ROTINA_POST_ = new Set(['/equipe/mensagem', '/equipe/lido', '/equipe/anexo', '/equipe/tarefa/feita', '/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
 function permissoes(env, req, medir, ctx) {
   let m = PERMS_MEMO_.get(req);
@@ -381,7 +384,7 @@ async function permissoesConferir_(env, req, medir = (_, executar) => executar()
     } catch (e) { /* cache é conforto: segue para a conferência ao vivo */ }
   }
   const chave = esteira ? null : new Request('https://sessao.invalid/v4/' + (await sha(whats + '|' + sessao)));
-  const podeCache = !esteira && !req.url.includes('/esteira/') && (req.method === 'GET' || (req.method === 'POST' && MSG_ROTINA_POST_.has(caminho)));
+  const podeCache = !esteira && !req.url.includes('/esteira/') && (req.method === 'GET' || (req.method === 'POST' && (MSG_ROTINA_POST_.has(caminho) || POST_ROTINA_.has(caminho))));
   const cache = chave ? caches.default : null, g = podeCache ? await cache.match(chave) : null;
   if (g) { const v = await g.json(); v.permissoes.msgPerfis = v.perfis; v.permissoes.msgNome = v.nome || ''; v.permissoes.acessosConfiguraveis = v.configuraveis === true;v.permissoes.msgModelos=v.msgModelos||{}; return v.permissoes; }
   const inicioVivo = sessaoRelogio_();
@@ -2859,6 +2862,26 @@ async function rotasPostagem(env, ctx, req, url, J, perms) {
     ]);
     if(resultados[1].meta?.changes!==plano.length)return J({ok:false,erro:'A fila mudou durante a revisão. Nenhum horário foi alterado; simule novamente.'},409);
     return J({ok:true,mudaram:mudam.length,simulado:false,detalhes,backup,preservados:rows.filter(x=>x.status==='agendado'&&!selecionados.has(x.id)).length});
+  }
+  /* 29/11/2026: cancelar vários destinos (a mídia inteira ou a seleção) num pedido só. Mesmas regras do cancelar de um destino;
+   * cada destino responde por si (o que já está saindo ou saiu não é cancelado). */
+  if(p==='/post/cancelar-lote'&&req.method==='POST'){
+    const ids=[...new Set((Array.isArray(b.ids)?b.ids:[]).map(Number).filter((n)=>n>0))].slice(0,200);
+    if(!ids.length)return J({ok:false,erro:'Escolha o que cancelar.'},400);
+    const linhas=(await env.DB.prepare('SELECT id,status,zap_estado,serie FROM postagem WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all()).results||[];
+    const em=agora(),cmds=[],cancelados=[],dispensados=[],falhas=[],series=new Set();
+    for(const id of ids){
+      const l=linhas.find((x)=>x.id===id);
+      if(!l){falhas.push({id,erro:'Postagem não encontrada.'});continue;}
+      if(l.status==='publicado'&&String(l.zap_estado||'')==='erro'){cmds.push(env.DB.prepare("UPDATE postagem SET zap_estado='dispensado',atualizado_em=? WHERE id=? AND zap_estado='erro'").bind(em,id));dispensados.push(id);continue;}
+      if(l.status==='cancelado'){cancelados.push(id);continue;}
+      if(!['agendado','erro','manual_pendente'].includes(l.status)){falhas.push({id,erro:'Já está sendo enviada ou foi publicada; não dá mais para cancelar.'});continue;}
+      if(l.serie){if(!series.has(l.serie)){series.add(l.serie);cmds.push(env.DB.prepare("UPDATE postagem SET status='cancelado',atualizado_em=? WHERE serie=? AND status IN ('agendado','erro','manual_pendente')").bind(em,l.serie));}}
+      else cmds.push(env.DB.prepare("UPDATE postagem SET status='cancelado',atualizado_em=? WHERE id=? AND status IN ('agendado','erro','manual_pendente')").bind(em,id));
+      cancelados.push(id);
+    }
+    if(cmds.length)await env.DB.batch(cmds);
+    return J({ok:cancelados.length+dispensados.length>0,cancelados,dispensados,falhas,erro:cancelados.length+dispensados.length?undefined:(falhas[0]&&falhas[0].erro)||'Nada foi cancelado.'});
   }
   if(p==='/post/reagendar-lote'&&req.method==='POST'){
     const ids=[...new Set(Array.isArray(b.ids)?b.ids:[])];if(!ids.length||ids.length>200||ids.some(x=>!Number.isSafeInteger(x)||x<1))return J({ok:false,erro:'Selecione de 1 a 200 destinos.'},400);
