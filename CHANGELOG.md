@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.4.1 — Equipe: dúvidas sem repetição na tela
+
+- **Pedido do Pablo (29/11):** a tela de Comunicados mostrava dois formulários de dúvida abertos. Agora há uma só entrada geral, recolhida ("+ Nova dúvida", no mesmo cartão do "+ Novo comunicado"), e em cada comunicado o botão **Tenho uma dúvida** fica ao lado de **Entendi e não tenho dúvidas**; o formulário só abre ao tocar.
+- A caixa de texto da dúvida usa a mesma letra do resto da tela (antes aparecia em fonte de máquina de escrever).
+- Sem mudança de regra: sigilo, envio e confirmação continuam iguais. `tests/equipe_ui.py` 159 ok (390, 412 e 1440 px).
+
 ## 8.4.0 — Mensageiro treino: acesso próprio, só envia para o Pablo
 
 - **Pedido do Pablo (28/11):** três acessos separados em RH → Acessos: **Equipe catálogo 1** (catálogo, sem Mensageiro), **Mensageiro** (atendimento) e **Mensageiro treino** (permissão `msg_treino`).
