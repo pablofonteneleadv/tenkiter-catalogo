@@ -23,12 +23,15 @@ function d1() {
     'tk2.treino': ['catalogo_admin', 'catalogo_cadastrar', 'painel_simples', 'msg_treino'],
     'tk2.ambos': ['msg_treino', 'msg_acessar', 'msg_responder'],
     'tk2.catalogo1': ['catalogo_admin', 'catalogo_cadastrar', 'painel_simples'],
+    // 29/11: Acessos do RH ligados (como em produção) e regra ANTIGA do Worker que abria o Mensageiro ao catálogo 1
+    'tk2.cat1rh': ['catalogo_admin', 'catalogo_cadastrar', 'painel_simples'],
+    'tk2.atendente': ['msg_acessar', 'msg_responder', 'msg_respostas'],
   };
   let wafly = [];
   globalThis.fetch = async (u, init) => {
     u = String(u);
     if (u.startsWith('https://wafly.com.br')) { wafly.push(JSON.parse(init.body)); return new Response(JSON.stringify({ messageId: 'WAMID' + wafly.length }), { status: 200 }); }
-    if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'sessao' && SESS[b.sessao]) return new Response(JSON.stringify({ ok: true, usuario: { nome: 'Pessoa', permissoes: SESS[b.sessao] } })); return new Response(JSON.stringify({ ok: false })); }
+    if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'sessao' && SESS[b.sessao]) { const rh = ['tk2.cat1rh', 'tk2.atendente'].includes(b.sessao); return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ nome: 'Pessoa', permissoes: SESS[b.sessao] }, rh ? { acessosConfiguraveis: true, perfil: b.sessao === 'tk2.cat1rh' ? 'Equipe catálogo 1' : 'Mensageiro', msgModelos: b.sessao === 'tk2.cat1rh' ? { 'Equipe catálogo 1': { configurado: false, permissoes: SESS[b.sessao] } } : { Mensageiro: { configurado: true, permissoes: SESS[b.sessao] } } } : {}) })); } return new Response(JSON.stringify({ ok: false })); }
     throw new Error('fetch inesperado: ' + u);
   };
   const DB = d1();
@@ -97,6 +100,21 @@ function d1() {
   wafly = [];
   e = await B('POST', '/msg/enviar', { conversa: cCliente, texto: 'para a Karla', idLocal: 'treino-0006-20261128' }, 'tk2.treino');
   chk('outro Admin total não vira contato de treino', e.r.status === 403 && wafly.length === 0, e.j);
+
+  console.log('--- 29/11: sem Mensageiro no RH, regra antiga não abre; recusa de ferramenta não é perda de acesso ---');
+  await cfg('msg_acessos_v1', JSON.stringify({ perfis: { equipecatalogo1: { acessar: true, responder: true, notas: true } }, pessoas: {} }));
+  a = await B('GET', '/msg/acesso', null, 'tk2.cat1rh');
+  chk('Equipe catálogo 1 com regra antiga não entra no Mensageiro', a.r.status === 200 && a.j.permitido === false && a.j.direitos.acessar === false, a.j);
+  e = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.cat1rh');
+  chk('e não lê conversas', e.r.status === 403, e.j);
+  a = await B('GET', '/msg/acesso', null, 'tk2.atendente');
+  chk('Mensageiro explícito continua entrando', a.j.permitido === true, a.j);
+  e = await B('POST', '/msg/contexto', { conversa: cInsta }, 'tk2.atendente');
+  chk('reparo de contexto do app não exige Configurar conexões (sem 403 em ciclo)', e.r.status !== 403, { status: e.r.status, j: e.j });
+  e = await B('POST', '/msg/contexto', { conversa: cInsta }, 'tk2.treino');
+  chk('treino também pode reparar o contexto ao abrir conversa', e.r.status !== 403, { status: e.r.status, j: e.j });
+  e = await B('GET', '/msg/metricas', null, 'tk2.atendente');
+  chk('recusa de ferramenta avisa qual é (o app 2.6.6 mostra sem deslogar)', e.r.status === 403 && e.j.ferramenta === 'metricas', e.j);
 
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);

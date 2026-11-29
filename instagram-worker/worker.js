@@ -423,6 +423,9 @@ function msgDireitos_(perms, whats, regras) {
       });
     }
     if (typeof pessoa[k] === 'boolean') v = pessoa[k];
+    // 29/11/2026 (pedido do Pablo): com os Acessos do RH, entrar no Mensageiro só com a permissão explícita (Mensageiro ou Mensageiro treino).
+    // Regras antigas do Worker podem tirar, nunca dar a entrada (o "Equipe catálogo 1" antigo abria o Mensageiro por elas).
+    if (k === 'acessar' && perms.acessosConfiguraveis) v = (perms.includes('msg_acessar') || msgEmTreino_(perms)) && pessoa.acessar !== false;
     direitos[k] = admin || v;
   }
   if (!direitos.acessar) for (const k of Object.keys(direitos)) direitos[k] = false;
@@ -433,7 +436,7 @@ function msgDireitos_(perms, whats, regras) {
 const MSG_TREINO_DIREITOS_ = ['acessar', 'responder', 'produtos', 'respostas'];
 const msgEmTreino_ = (perms) => perms.includes('msg_treino') && !perms.includes('msg_acessar') && !perms.includes('gerir_acessos');
 // No treino só estes POST passam (o envio ainda confere o contato do Pablo); /msg/lida responde ok sem marcar, para não esconder mensagens da equipe.
-const MSG_TREINO_POST_ = ['/msg/enviar', '/msg/anexo', '/msg/video-preparar', '/msg/iniciar', '/msg/presenca', '/msg/mobile/subscription', '/msg/tempo-real/ticket'];
+const MSG_TREINO_POST_ = ['/msg/enviar', '/msg/anexo', '/msg/video-preparar', '/msg/iniciar', '/msg/presenca', '/msg/mobile/subscription', '/msg/tempo-real/ticket', '/msg/contexto'];
 function msgRecurso_(p, req, url) {
   if(p==='/msg/solicitacoes/excluir'||p==='/msg/solicitacoes/restaurar')return 'excluir_solicitacao';
   if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return req.method==='GET'?'acessar':'responder';
@@ -449,6 +452,7 @@ function msgRecurso_(p, req, url) {
   if (p === '/msg/equipe') return 'metricas';
   if(p==='/msg/cortesia/rever')return 'responder';
   if (p === '/msg/presenca'||p==='/msg/disponibilidade'||p==='/msg/relacionamento') return 'acessar';
+  if (p === '/msg/contexto') return 'acessar';   // 29/11: o app repara o contexto ao abrir conversa do Instagram; não é configuração (antes, quem não configurava era deslogado em ciclo)
   if (/^\/msg\/funil/.test(p)) return 'funil';
   if (p === '/msg/metricas') return 'metricas';
   if (p === '/msg/exportar' || p === '/msg/exportar/grupos') return 'exportar';
