@@ -88,6 +88,16 @@ function d1() {
   a = await B('GET', '/msg/acesso', null, 'tk2.catalogo1');
   chk('Equipe catálogo 1 sozinho não tem Mensageiro nem treino', a.j.permitido === false && !a.j.treino, a.j);
 
+  console.log('--- sem lista configurada: só o Admin total Pablo, nunca outro Admin ---');
+  await DB.prepare('DELETE FROM cfg WHERE chave=?').bind('msg_treino_contatos').run();
+  await DB.prepare("CREATE TABLE IF NOT EXISTS app_admin_alerta (whats TEXT PRIMARY KEY, nome TEXT NOT NULL DEFAULT '', em TEXT NOT NULL)").run();
+  await DB.prepare("INSERT INTO app_admin_alerta (whats, nome, em) VALUES ('88977776666', 'Karla', '2026-11-28T10:00:00Z'), ('88999990000', 'Pablo Fontenele', '2026-11-28T09:00:00Z')").run();
+  a = await B('GET', '/msg/acesso', null, 'tk2.treino');
+  chk('contato de treino é só o Pablo', a.j.treino && a.j.treino.conversa === cPablo && a.j.treino.contatos.length === 1, a.j.treino);
+  wafly = [];
+  e = await B('POST', '/msg/enviar', { conversa: cCliente, texto: 'para a Karla', idLocal: 'treino-0006-20261128' }, 'tk2.treino');
+  chk('outro Admin total não vira contato de treino', e.r.status === 403 && wafly.length === 0, e.j);
+
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });

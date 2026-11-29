@@ -7200,13 +7200,14 @@ async function equipeAtendimento_(env, url) {
    pela gaveta Conexões) e nunca descem para o navegador nem viajam nesta requisição. */
 /* Modo treino do Mensageiro (pedido do Pablo, 28/11/2026): permissão "msg_treino" (RH → Acessos, acesso "Mensageiro treino").
  * A pessoa vê as conversas e pode simular (digitar, montar a resposta), mas só ENVIA para o contato do Pablo.
- * Contato de treino = cfg 'msg_treino_contatos' (lista de WhatsApp) ou, sem ela, as contas Admin total que já usaram o app.
+ * Contato de treino = cfg 'msg_treino_contatos' (lista de WhatsApp) ou, sem ela, o Admin total cujo nome começa com Pablo.
  * Admin total nunca fica em treino. Conferido no servidor em todo envio (enviar, agendar, iniciar conversa). */
 export async function msgTreino_(env, perms) {
   if (!msgEmTreino_(perms)) return null;
   let lista = [];
   try { lista = JSON.parse((await cfgGet(env, 'msg_treino_contatos')) || '[]'); } catch (e) { lista = []; }
-  if (!Array.isArray(lista) || !lista.length) { try { lista = ((await env.DB.prepare('SELECT whats FROM app_admin_alerta ORDER BY em').all()).results || []).map((x) => x.whats); } catch (e) { lista = []; } }
+  // Sem lista configurada: o Admin total chamado Pablo (o dono). Nunca outro Admin total, para o treino não falar com mais ninguém.
+  if (!Array.isArray(lista) || !lista.length) { try { lista = ((await env.DB.prepare("SELECT whats FROM app_admin_alerta WHERE lower(nome) LIKE 'pablo%' ORDER BY em").all()).results || []).map((x) => x.whats); } catch (e) { lista = []; } }
   const fones = lista.map((w) => foneNormal_(w)).filter((f) => f.ok);
   const formas = [...new Set(fones.flatMap((f) => [f.d, f.chave]))], chaves = [...new Set(fones.map((f) => f.chave))];
   let conversa = 0;
