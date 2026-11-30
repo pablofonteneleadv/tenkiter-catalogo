@@ -4715,7 +4715,20 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       if (!(await env.DB.prepare('SELECT 1 FROM eq_tarefa_feita WHERE tarefa=? AND dia=?').bind(t.id, diaDe_(t)).first())) tarefas++;
     }
     const duvidas = Number((await env.DB.prepare("SELECT COUNT(*) n FROM eq_duvida WHERE apagada=0 AND ((?=1 AND estado IN ('nova','em_conversa')) OR (autor=? AND estado IN ('em_conversa','respondida')))").bind(eu.gestao ? 1 : 0, eu.whats).first())?.n) || 0;
-    return J({ ok: true, comunicados: naoLidos, mensagens: msgs, tarefas, duvidas, total: naoLidos + msgs + tarefas + duvidas });
+    /* 29/11 (pedido do Pablo): o painel do app mostra O QUE espera pela pessoa, não só um número.
+     * Comunicados ainda não confirmados (importantes primeiro, com o título) e conversas com mensagens novas
+     * (nome e quantas; nunca o texto, porque o celular da loja é compartilhado). */
+    const avisos = [];
+    for (const c of ((await env.DB.prepare("SELECT id, titulo, importante FROM eq_comunicado c WHERE apagado=0 AND autor<>? AND NOT EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') ORDER BY importante DESC, id DESC LIMIT 5").bind(eu.whats, eu.whats).all()).results || []))
+      avisos.push({ tipo: 'comunicado', id: c.id, titulo: String(c.titulo || '').slice(0, 80), importante: !!c.importante });
+    const novas = ((await env.DB.prepare("SELECT m.sala, COUNT(*) n, MAX(m.id) ult FROM eq_msg m WHERE m.autor<>? AND m.id > COALESCE((SELECT ultimo FROM eq_lido l WHERE l.sala=m.sala AND l.whats=?),0) AND (m.sala IN ('geral','gestao') OR m.sala LIKE ? OR m.sala LIKE ?) GROUP BY m.sala ORDER BY ult DESC LIMIT 6").bind(eu.whats, eu.whats, 'p:' + eu.whats + ':%', 'p:%:' + eu.whats).all()).results || []);
+    for (const x of novas) {
+      if (!eqSalaOk_(eu, x.sala)) continue;
+      let nome = x.sala === 'gestao' ? 'Gestão' : x.sala === 'geral' ? 'Geral' : '';
+      if (!nome) { const mm = /^p:(\d+):(\d+)$/.exec(x.sala); nome = mm ? await nomeDe_(mm[1] === eu.whats ? mm[2] : mm[1]) : 'Conversa'; }
+      avisos.push({ tipo: 'mensagem', sala: x.sala, nome, privada: x.sala.startsWith('p:'), n: Number(x.n) || 0 });
+    }
+    return J({ ok: true, comunicados: naoLidos, mensagens: msgs, tarefas, duvidas, total: naoLidos + msgs + tarefas + duvidas, avisos });
   }
   if (p === '/equipe/comunicado' && req.method === 'POST') {
     if (!eu.publica) return J({ ok: false, erro: 'Só quem publica comunicados (Admin total e quem ele escolher) pode publicar.' }, 403);

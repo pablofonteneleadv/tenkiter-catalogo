@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.5.6 — Avisos da Equipe escritos no painel do app (app 2.6.7)
+
+- **Pedido do Pablo (29/11):** comunicado importante passava despercebido; só havia um número no ícone da Equipe. "Não pode ter desculpa de que, como não entrou na Equipe, não soube do comunicado."
+- **Painel do app (o dos ícones), logo abaixo de quem está usando:** até 4 avisos escritos — 📌 **IMPORTANTE · título** (faixa laranja), 📢 comunicados a confirmar e 💬 conversas com mensagens novas (Geral, Gestão ou privado: nome e quantas, nunca o texto, porque o celular é compartilhado). Toque abre direto o comunicado ou a conversa. Pinta na hora com o último guardado da pessoa e troca só se mudou.
+- Servidor: `/equipe/contagem` devolve `avisos` (comunicados não confirmados, importantes primeiro; conversas com novas). Quem publicou não recebe aviso do próprio comunicado; quem não está na Gestão não recebe aviso dela.
+- Equipe: comunicado **importante ainda não confirmado** vem aberto e em destaque (fundo laranja claro); o link `equipe.html?comunicado=ID` abre aquele comunicado expandido.
+- Testes: `worker_equipe.js` 152 ok; `equipe_ui.py` 216 ok. App: compila e testa no CI (APK 2.6.7 publicado na atualização automática ao mesclar).
+
 ## 8.5.5 — Equipe compacta (tudo recolhido, toque abre) e abertura mais rápida
 
 - **Pedido do Pablo (29/11):** a Equipe demorava até mostrar o conteúdo final e ocupava muito espaço.

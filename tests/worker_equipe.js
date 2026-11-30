@@ -52,8 +52,13 @@ const cenarios = String.raw`
   x = await Q(CLARICE, 'GET', '/equipe/inicio');
   const c1 = x.j.comunicados.find((c) => c.id === cid);
   chk('aparece sem ler para a Clarice', c1 && c1.lido === false && c1.importante, c1);
+  // 29/11 (pedido do Pablo): o painel do app mostra o que espera pela pessoa, escrito.
+  x = await Q(CLARICE, 'GET', '/equipe/contagem');
+  chk('contagem traz o comunicado importante como aviso, com título', (x.j.avisos || []).some((a) => a.tipo === 'comunicado' && a.id === cid && a.importante && a.titulo === 'Novo horário de sábado'), x.j.avisos);
+  chk('quem publicou não recebe aviso do próprio comunicado', !((await Q(IARA, 'GET', '/equipe/contagem')).j.avisos || []).some((a) => a.tipo === 'comunicado' && a.id === cid));
   await Q(CLARICE, 'POST', '/equipe/lido', { comunicado: cid, entendimento: true }); x = await Q(CLARICE, 'POST', '/equipe/lido', { comunicado: cid, entendimento: true });
   chk('"Li e entendi" grava uma vez só', x.j.ok);
+  chk('depois de confirmar, o aviso do comunicado some', !((await Q(CLARICE, 'GET', '/equipe/contagem')).j.avisos || []).some((a) => a.tipo === 'comunicado' && a.id === cid));
   x = await Q(IARA, 'GET', '/equipe/leituras?id=' + cid);
   chk('gestão vê quem leu e quem falta', x.j.leram.length === 1 && x.j.faltam.some((f) => f.nome === 'Pablo'), x.j);
   chk('funcionária não vê o relatório de leitura', (await Q(CLARICE, 'GET', '/equipe/leituras?id=' + cid)).status === 403);
@@ -97,6 +102,9 @@ const cenarios = String.raw`
   chk('gestão escreve na Gestão', x.j.ok);
   x = await Q(IARA, 'POST', '/equipe/mensagem', { sala: 'geral', texto: 'Bom dia, equipe!' });
   chk('qualquer pessoa da equipe escreve no Geral', x.j.ok);
+  x = await Q(CLARICE, 'GET', '/equipe/contagem'); const avG = (x.j.avisos || []).find((a) => a.tipo === 'mensagem' && a.sala === 'geral');
+  chk('mensagem nova no Geral vira aviso no painel (nome e quantas, sem o texto)', avG && avG.nome === 'Geral' && avG.n >= 1 && !JSON.stringify(x.j.avisos).includes('Bom dia'), x.j.avisos);
+  chk('funcionária não recebe aviso da Gestão', !(x.j.avisos || []).some((a) => a.sala === 'gestao'));
   x = await Q(PABLO, 'GET', '/equipe/inicio');
   chk('não lidas por grupo', x.j.salas.find((s) => s.id === 'geral').naoLidas === 1, x.j.salas);
   x = await Q(PABLO, 'GET', '/equipe/sala?id=geral');
