@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.6.2 — App 2.6.8: enviar mensagem não recarrega mais o Mensageiro
+
+- **Relato do Pablo (30/11):** ao enviar uma mensagem, a tela ficava cinza, recarregava e aparecia "Uma mensagem guardada neste aparelho não foi enviada" (a mensagem tinha saído).
+- Causa (app Android): a renovação da sessão depois do envio fazia o app reconferir o acesso; ao confirmar o acesso, o app avisava "a pessoa mudou" e o Mensageiro recarregava a página inteira.
+- Correção: confirmar um acesso que já se supunha não avisa as telas; e o Mensageiro só recarrega se a pessoa que está usando trocou ou perdeu o acesso. O acesso continua conferido por sessão (regra de segurança mantida).
+
 ## 8.6.1 — URGENTE: Mensageiro reiniciando em ciclo
 
 - **Relato do Pablo (30/11, horário de pico):** o Mensageiro ficava reiniciando ("Atualizando acesso…", "Carregando…", "Seu acesso não permite esta ação") para atendentes e para a gestão.
