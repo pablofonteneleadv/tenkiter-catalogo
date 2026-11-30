@@ -234,14 +234,14 @@
 
   async function carregar() {
     const j = await api('/equipe/inicio');
-    if (!j.ok) { if (j.semSessao || j.semPermissao) { limparPrivado(); pintarErro(j); } else if (!estado) pintarErro(j); else if (!j.semRede) TKAviso.erro(j.erro || 'A Equipe não respondeu agora.'); return; }
+    if (!j.ok) { if (j.semSessao || j.semPermissao) falhaDeConta(j); else if (!estado) pintarErro(j); else if (!j.semRede) TKAviso.erro(j.erro || 'A Equipe não respondeu agora.'); return; }
     const dv = j.duvidas; delete j.duvidas;   // dúvidas vêm junto (um pedido só), mas nunca são guardadas no aparelho
     let mudou = JSON.stringify(j) !== JSON.stringify(estado);
     if (Array.isArray(dv)) { if (JSON.stringify(dv) !== JSON.stringify(duvidas)) mudou = true; duvidas = dv; erroDuvidas = ''; }
     if (estado && (estado.eu.whats !== j.eu.whats || estado.eu.gestao !== j.eu.gestao)) { duvidas = null; rascunhos.clear(); abertos.clear(); origemComunicado = null; app.querySelectorAll('form[data-eq-form]').forEach((f) => f.removeAttribute('data-eq-form')); }
     estado = j; guardar(j); if (Array.isArray(dv) && duvidas !== dv) duvidas = dv;
     if (!Array.isArray(dv)) await carregarDuvidas();   // servidor anterior (sem as dúvidas no início): busca à parte
-    if (mudou && !salaAberta && !menuAberto) pintar();   // menu ⋮ aberto não some com a atualização automática
+    if (mudou && !salaAberta && !menuAberto) pintarSeLivre();   // menu ⋮ aberto não some com a atualização automática
   }
   function pintarErro(j) {
     app.replaceChildren();
@@ -251,6 +251,11 @@
     app.appendChild(c);
   }
 
+  let repintar = false;
+  const digitando = () => { const a = document.activeElement; return !!(a && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox'); };
+  /** Atualização automática: com a pessoa digitando, espera ela sair do campo (o teclado não fecha e nada some). */
+  function pintarSeLivre() { if (digitando()) { repintar = true; return; } pintar(); }
+  app.addEventListener('focusout', () => setTimeout(() => { if (repintar && !digitando() && !salaAberta) { repintar = false; pintar(); } }, 400));
   function pintar() {
     if (!estado) return;
     if (app.querySelector('form button[type=submit]:disabled')) return;
@@ -347,8 +352,11 @@
     if (c.editado) item('🕘 Ver versões anteriores', () => alternarVersoes(c, k, true));
     item('🗑️ Excluir', async () => {
       if (!confirm('Excluir o comunicado "' + c.titulo + '"? Ele sai da tela de toda a equipe. Não dá para desfazer.')) return;
-      const r = await api('/equipe/comunicado/apagar', 'POST', { comunicado: c.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
-      TKAviso.ok('Comunicado excluído.'); await carregar(); pintar();
+      const antes = estado.comunicados; estado.comunicados = antes.filter((x) => x.id !== c.id); guardar(estado);
+      const card = app.querySelector('[data-comunicado="' + c.id + '"]'); if (card) card.remove(); else pintarSeLivre();
+      TKAviso.ok('Comunicado excluído.');
+      const r = await api('/equipe/comunicado/apagar', 'POST', { comunicado: c.id });
+      if (!r.ok) { estado.comunicados = antes; guardar(estado); pintar(); TKAviso.erro(r.erro || 'Não consegui excluir agora. O comunicado voltou para a lista.'); }
     }, 'perigo');
     b.after(m); b.setAttribute('aria-expanded', 'true'); menuAberto = c.id;
     const primeiro = m.querySelector('button'); if (primeiro) primeiro.focus();
@@ -443,6 +451,13 @@
     d.appendChild(f); return d;
   }
   /* ---------- Dúvidas: prioridade de resposta, sem assinatura presumida ---------- */
+  /* 30/11 (relato do Pablo): a tela se limpava sozinha (rascunho, formulário aberto e dúvidas sumiam) numa falha passageira de sessão.
+   * Agora só limpa se a conta saiu do aparelho, mudou de pessoa ou o acesso foi retirado (403). Com a mesma conta, mantém tudo e avisa. */
+  function falhaDeConta(j) {
+    if (j.semPermissao || j.trocou || !getSessao()) { limparPrivado(); pintarErro(j); return; }
+    if (!estado) { pintarErro(j); return; }
+    TKAviso.aviso('Não consegui confirmar sua conta agora. Tento de novo em instantes; o que você escreveu continua aqui.');
+  }
   function limparPrivado() {
     duvidas = null; estado = null; tarefas = null; origemComunicado = null; salaAberta = null; salaMsgs = [];
     rascunhos.clear(); abertos.clear(); clearTimeout(timerSala); clearTimeout(timerLista); app.replaceChildren();
@@ -452,13 +467,13 @@
     const pessoa = chave(), r = await api('/equipe/duvidas');
     if (pessoa !== chave()) { limparPrivado(); if (!getSessao()) pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); return; }
     if (!r.ok) {
-      if (r.semSessao || r.semPermissao) { limparPrivado(); pintarErro(r); return; }
+      if (r.semSessao || r.semPermissao) { falhaDeConta(r); return; }
       erroDuvidas = r.erro || 'Não consegui carregar as dúvidas.';
-      if (!salaAberta) pintar(); return;
+      if (!salaAberta) pintarSeLivre(); return;
     }
     const mudou = JSON.stringify(r.duvidas) !== JSON.stringify(duvidas) || !!erroDuvidas;
     duvidas = r.duvidas || []; erroDuvidas = '';
-    if (mudou && !salaAberta) pintar();
+    if (mudou && !salaAberta) pintarSeLivre();
   }
   // Comunicados, tarefas e dúvidas chegam juntos (antes, um depois do outro).
   async function atualizarEquipe() { await Promise.all([carregar(), estado || getSessao() ? carregarTarefas() : null]); }
@@ -526,8 +541,11 @@
     itens.push(['📋 Copiar texto', async () => { try { await navigator.clipboard.writeText(d.texto + (d.resposta ? '\n\nOrientação: ' + d.resposta : '')); TKAviso.ok('Texto copiado.'); } catch (e) { TKAviso.erro('Não consegui copiar neste aparelho.'); } }]);
     if (d.minha || g) itens.push(['🗑️ Excluir dúvida', async () => {
       if (!confirm('Excluir esta dúvida' + (d.minha ? '' : ' de ' + d.autor_nome) + '? Ela sai da lista' + (d.comunicado && d.minha ? ' e você poderá confirmar o comunicado' : '') + '. As mensagens já trocadas continuam nas conversas. Não dá para desfazer.')) return;
-      const r = await api('/equipe/duvida/excluir', 'POST', { duvida: d.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
-      TKAviso.ok('Dúvida excluída.'); await atualizarEquipe(); pintar();
+      const antes = duvidas; duvidas = (duvidas || []).filter((x) => x.id !== d.id);
+      const item = app.querySelector('[data-duvida="' + d.id + '"]'); if (item) item.remove(); else pintarSeLivre();
+      TKAviso.ok('Dúvida excluída.');
+      const r = await api('/equipe/duvida/excluir', 'POST', { duvida: d.id });
+      if (!r.ok) { duvidas = antes; pintar(); TKAviso.erro(r.erro || 'Não consegui excluir agora. A dúvida voltou para a lista.'); }
     }, 'perigo']);
     return itens;
   }
@@ -617,7 +635,7 @@
     const r = await api('/equipe/tarefas'); if (!r.ok) { if (!tarefas && !r.semSessao && !r.semPermissao) TKAviso.erro(r.erro || 'Não consegui carregar as tarefas.'); return; }
     const mudou = JSON.stringify(r.tarefas) !== JSON.stringify(tarefas); tarefas = r.tarefas;
     try { localStorage.setItem(chaveT(), JSON.stringify(tarefas)); } catch (e) { /* segue */ }
-    if (mudou && !salaAberta) pintar();
+    if (mudou && !salaAberta) pintarSeLivre();
   }
   function pintarTarefas() {
     if (estado.eu.gestao) app.appendChild(formTarefa());
@@ -783,7 +801,7 @@
         if (alvo) { s.destacar = 0; alvo.classList.add('destaque'); alvo.scrollIntoView({ block: 'center' }); setTimeout(() => alvo.classList.remove('destaque'), 4000); }
         else window.scrollTo(0, document.body.scrollHeight);
       }
-    } else if (r.semSessao || r.semPermissao) { limparPrivado(); pintarErro(r); return; }
+    } else if (r.semSessao || r.semPermissao) { falhaDeConta(r); if (!getSessao() || r.semPermissao || r.trocou) return; }
     else if (r.ok === false && !r.semRede) TKAviso.erro(r.erro || 'Não consegui abrir a conversa.');
     timerSala = setTimeout(atualizarSala, document.hidden ? 20000 : 2500);
   }

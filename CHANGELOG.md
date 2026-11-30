@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.5.7 — Equipe não se refaz sozinha: digitar, excluir e falha passageira
+
+- **Relato do Pablo (30/11):** ao excluir um comunicado a tela recarregava; ao começar um novo, ela se refazia várias vezes e o que estava sendo escrito sumia.
+- **Excluir** (comunicado ou dúvida) tira o item da tela na hora, sem recarregar; o servidor confirma por trás e, se não der, o item volta com o aviso.
+- **Digitando:** a atualização automática não redesenha a tela enquanto um campo está em uso (o teclado não fecha, nada some); a novidade aparece quando a pessoa sai do campo.
+- **Falha passageira de sessão** com a mesma conta não apaga mais a tela, o rascunho nem as dúvidas: avisa e tenta de novo. Só limpa quando a conta saiu, mudou de pessoa ou o acesso foi retirado.
+- Testes: `equipe_ui.py` 220 ok (3 novos falham na versão anterior); `equipe_sessao_ui.py` 5 ok.
+
 ## 8.5.6 — Avisos da Equipe escritos no painel do app (app 2.6.7)
 
 - **Pedido do Pablo (29/11):** comunicado importante passava despercebido; só havia um número no ícone da Equipe. "Não pode ter desculpa de que, como não entrou na Equipe, não soube do comunicado."
