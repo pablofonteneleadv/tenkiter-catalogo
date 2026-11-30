@@ -276,7 +276,7 @@ const RH_TOKEN_ = 'tenkiter2026';   // token compartilhado já público no site 
 /* 29/11/2026 (pedido do Pablo): ações do dia a dia das Postagens aproveitam a sessão conferida nos últimos 2 min (como as leituras e as Mensagens).
  * Antes cada toque (agendar, cancelar, mover) esperava ~3 s do Apps Script. Regras e retomar o Instagram continuam conferindo ao vivo. */
 const POST_ROTINA_ = new Set(['/post', '/post/cancelar', '/post/cancelar-lote', '/post/previsao-ig', '/post/reagendar', '/post/reagendar-lote', '/post/proximo', '/post/mover', '/post/feito', '/post/consultar', '/post/repostar', '/fotos/acao']);
-const MSG_ROTINA_POST_ = new Set(['/equipe/mensagem', '/equipe/lido', '/equipe/anexo', '/equipe/tarefa/feita', '/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
+const MSG_ROTINA_POST_ = new Set(['/equipe/mensagem', '/equipe/mensagem/reagir', '/equipe/mensagem/editar', '/equipe/mensagem/apagar', '/equipe/lido', '/equipe/anexo', '/equipe/tarefa/feita', '/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
 function permissoes(env, req, medir, ctx) {
   let m = PERMS_MEMO_.get(req);
   if (!m) { m = permissoesConferir_(env, req, medir, ctx); PERMS_MEMO_.set(req, m); }
@@ -4435,6 +4435,9 @@ async function eqTabelas_(env) {
     // 29/11/2026: comunicado editável (com histórico) e dúvida levada para a conversa como mensagem citada.
     "ALTER TABLE eq_comunicado ADD COLUMN editado_em TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_comunicado ADD COLUMN editado_por TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE eq_duvida ADD COLUMN msg INTEGER NOT NULL DEFAULT 0", "ALTER TABLE eq_duvida ADD COLUMN apagada INTEGER NOT NULL DEFAULT 0",
+    // 30/11 (auditoria da Equipe): reações, editar e apagar a própria mensagem; o que muda numa mensagem antiga chega a quem está na conversa.
+    "ALTER TABLE eq_msg ADD COLUMN editada_em TEXT NOT NULL DEFAULT ''", "ALTER TABLE eq_msg ADD COLUMN apagada INTEGER NOT NULL DEFAULT 0", "ALTER TABLE eq_msg ADD COLUMN mudou_em TEXT NOT NULL DEFAULT ''",
+    "CREATE TABLE IF NOT EXISTS eq_reacao (msg INTEGER NOT NULL, whats TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL, em TEXT NOT NULL, PRIMARY KEY (msg, whats))",
     // 29/11 (tarde): uma dúvida pode ter várias conversas -- o Geral e um privado de cada pessoa da gestão com quem perguntou.
     "CREATE TABLE IF NOT EXISTS eq_duvida_conversa (duvida INTEGER NOT NULL, sala TEXT NOT NULL, gestor TEXT NOT NULL, gestor_nome TEXT NOT NULL DEFAULT '', msg INTEGER NOT NULL DEFAULT 0, em TEXT NOT NULL, PRIMARY KEY (duvida, sala))",
     "CREATE TABLE IF NOT EXISTS eq_comunicado_versao (id INTEGER PRIMARY KEY AUTOINCREMENT, comunicado INTEGER NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', importante INTEGER NOT NULL DEFAULT 0, anexo_tipo TEXT NOT NULL DEFAULT '', em TEXT NOT NULL, trocado_em TEXT NOT NULL, trocado_por TEXT NOT NULL DEFAULT '')"]) {
@@ -4442,6 +4445,7 @@ async function eqTabelas_(env) {
   }
 }
 const EQ_ANEXO_TIPOS_ = ['imagem', 'áudio', 'vídeo'];
+const EQ_REACOES_ = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
 async function eqLista_(env, chave) { try { const v = JSON.parse((await cfgGet(env, chave)) || '[]'); return Array.isArray(v) ? v.map(eqFone_).filter((x) => x.length >= 10) : []; } catch (e) { return []; } }
 /** Quem sou eu na Equipe: nome, se é Admin total, se publica e se está no grupo Gestão. */
 /** Gestão da Equipe = permissão "equipe_gestao" (RH → Acessos) ou, até ela existir no Apps Script, os perfis
@@ -4519,7 +4523,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   if (p === '/equipe/midia' && req.method === 'GET') {
     const q = url.searchParams; let chave = '';
     if (q.get('msg')) {
-      const m = await env.DB.prepare('SELECT sala, anexo FROM eq_msg WHERE id=?').bind(Number(q.get('msg')) || 0).first();
+      const m = await env.DB.prepare('SELECT sala, anexo FROM eq_msg WHERE id=? AND apagada=0').bind(Number(q.get('msg')) || 0).first();
       if (m && m.anexo && eqSalaOk_(eu, m.sala)) chave = m.anexo;
     } else if (q.get('comunicado')) {
       const c = await env.DB.prepare('SELECT anexo FROM eq_comunicado WHERE id=? AND apagado=0').bind(Number(q.get('comunicado')) || 0).first();
@@ -4795,13 +4799,56 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     let sala = String(url.searchParams.get('id') || ''), com = eqFone_(url.searchParams.get('com'));
     if (com) sala = eqPrivada_(eu.whats, com);
     if (!eqSalaOk_(eu, sala)) return J({ ok: false, erro: 'Você não participa desta conversa.' }, 403);
-    const desde = Number(url.searchParams.get('depois')) || 0;
-    const msgs = ((await env.DB.prepare(desde ? 'SELECT id, autor, autor_nome, texto, em, anexo_tipo, cita, encaminhada FROM eq_msg WHERE sala=? AND id>? ORDER BY id LIMIT 200' : 'SELECT * FROM (SELECT id, autor, autor_nome, texto, em, anexo_tipo, cita, encaminhada FROM eq_msg WHERE sala=? AND id>? ORDER BY id DESC LIMIT 150) ORDER BY id').bind(sala, desde).all()).results || [])
-      .map((m) => { let cita = null; try { cita = m.cita ? JSON.parse(m.cita) : null; } catch (e) { cita = null; }
-        return { id: m.id, minha: m.autor === eu.whats, de: m.autor, autor: m.autor_nome || 'Final ' + m.autor.slice(-4), texto: m.texto, em: m.em, anexo: m.anexo_tipo || '', cita, encaminhada: !!m.encaminhada }; });
+    const desde = Number(url.searchParams.get('depois')) || 0, alt = String(url.searchParams.get('alt') || '');
+    const CAMPOS = 'id, autor, autor_nome, texto, em, anexo_tipo, cita, encaminhada, editada_em, apagada, mudou_em';
+    const brutas = (await env.DB.prepare(desde ? 'SELECT ' + CAMPOS + ' FROM eq_msg WHERE sala=? AND id>? ORDER BY id LIMIT 200' : 'SELECT * FROM (SELECT ' + CAMPOS + ' FROM eq_msg WHERE sala=? AND id>? ORDER BY id DESC LIMIT 150) ORDER BY id').bind(sala, desde).all()).results || [];
+    // mensagens já na tela que mudaram (reação, edição, apagada) desde a última consulta
+    const mudadas = desde && alt ? ((await env.DB.prepare('SELECT ' + CAMPOS + ' FROM eq_msg WHERE sala=? AND id<=? AND mudou_em>? ORDER BY id LIMIT 100').bind(sala, desde, alt).all()).results || []) : [];
+    const ids = brutas.concat(mudadas).map((m) => m.id), reac = new Map();
+    if (ids.length) for (const x of ((await env.DB.prepare('SELECT msg, whats, nome, emoji FROM eq_reacao WHERE msg IN (SELECT value FROM json_each(?)) ORDER BY em').bind(JSON.stringify(ids)).all()).results || [])) {
+      if (!reac.has(x.msg)) reac.set(x.msg, new Map()); const porEmoji = reac.get(x.msg); if (!porEmoji.has(x.emoji)) porEmoji.set(x.emoji, { emoji: x.emoji, n: 0, minha: false, nomes: [] });
+      const r0 = porEmoji.get(x.emoji); r0.n++; if (x.whats === eu.whats) r0.minha = true; if (r0.nomes.length < 8) r0.nomes.push(x.nome || 'Equipe');
+    }
+    const saida = (m) => { let cita = null; try { cita = m.cita ? JSON.parse(m.cita) : null; } catch (e) { cita = null; }
+      return { id: m.id, minha: m.autor === eu.whats, de: m.autor, autor: m.autor_nome || 'Final ' + m.autor.slice(-4), texto: m.apagada ? '' : m.texto, em: m.em, anexo: m.apagada ? '' : m.anexo_tipo || '', cita: m.apagada ? null : cita, encaminhada: !!m.encaminhada,
+        editada: !!m.editada_em && !m.apagada, apagada: !!m.apagada, reacoes: m.apagada ? [] : [...(reac.get(m.id) || new Map()).values()] }; };
+    const msgs = brutas.map(saida);
     const ult = msgs.length ? msgs[msgs.length - 1].id : 0;
+    const antes = Number((await env.DB.prepare('SELECT ultimo FROM eq_lido WHERE sala=? AND whats=?').bind(sala, eu.whats).first())?.ultimo) || 0;
     if (ult) await env.DB.prepare('INSERT INTO eq_lido (sala, whats, ultimo) VALUES (?, ?, ?) ON CONFLICT(sala, whats) DO UPDATE SET ultimo=MAX(eq_lido.ultimo, excluded.ultimo)').bind(sala, eu.whats, ult).run();
-    return J({ ok: true, sala, mensagens: msgs });
+    // conversa privada: até onde a outra pessoa já leu (✓✓ nas minhas mensagens)
+    let lidoOutro = 0; const mp = /^p:(\d+):(\d+)$/.exec(sala);
+    if (mp) { const outro = mp[1] === eu.whats ? mp[2] : mp[1]; lidoOutro = Number((await env.DB.prepare('SELECT ultimo FROM eq_lido WHERE sala=? AND whats=?').bind(sala, outro).first())?.ultimo) || 0; }
+    return J({ ok: true, sala, mensagens: msgs, alteradas: mudadas.map(saida), lidoAntes: antes, lidoOutro, agora: agoraIso });
+  }
+  /* 30/11 (auditoria da Equipe): reagir (6 emojis, tocar de novo tira), editar a própria mensagem por até 15 min e apagar
+   * a própria (a gestão também apaga nos grupos). A mensagem apagada vira "Mensagem apagada" para todos. */
+  if ((p === '/equipe/mensagem/reagir' || p === '/equipe/mensagem/editar' || p === '/equipe/mensagem/apagar') && req.method === 'POST') {
+    const m = await env.DB.prepare('SELECT * FROM eq_msg WHERE id=?').bind(Number(b.msg) || 0).first();
+    if (!m || !eqSalaOk_(eu, m.sala)) return J({ ok: false, erro: 'Mensagem não encontrada.' }, 404);
+    if (m.apagada) return J({ ok: false, erro: 'Esta mensagem foi apagada.' }, 409);
+    if (p === '/equipe/mensagem/reagir') {
+      const emoji = String(b.emoji || ''); if (!EQ_REACOES_.includes(emoji)) return J({ ok: false, erro: 'Escolha uma das reações.' }, 400);
+      const ja = await env.DB.prepare('SELECT emoji FROM eq_reacao WHERE msg=? AND whats=?').bind(m.id, eu.whats).first();
+      await env.DB.batch([
+        ja && ja.emoji === emoji ? env.DB.prepare('DELETE FROM eq_reacao WHERE msg=? AND whats=?').bind(m.id, eu.whats)
+          : env.DB.prepare('INSERT INTO eq_reacao (msg, whats, nome, emoji, em) VALUES (?, ?, ?, ?, ?) ON CONFLICT(msg, whats) DO UPDATE SET emoji=excluded.emoji, em=excluded.em').bind(m.id, eu.whats, eu.nome, emoji, agoraIso),
+        env.DB.prepare('UPDATE eq_msg SET mudou_em=? WHERE id=?').bind(agoraIso, m.id)]);
+      return J({ ok: true, removida: !!(ja && ja.emoji === emoji) });
+    }
+    if (p === '/equipe/mensagem/editar') {
+      if (m.autor !== eu.whats) return J({ ok: false, erro: 'Só quem escreveu pode editar a mensagem.' }, 403);
+      if (Date.now() - Date.parse(m.em) > 15 * 60000) return J({ ok: false, erro: 'Só dá para editar nos primeiros 15 minutos. Escreva uma nova mensagem com a correção.' }, 409);
+      if (m.encaminhada) return J({ ok: false, erro: 'Mensagem encaminhada não pode ser editada.' }, 409);
+      const texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_); if (!texto && !m.anexo) return J({ ok: false, erro: 'Escreva a mensagem.' }, 400);
+      await env.DB.prepare('UPDATE eq_msg SET texto=?, editada_em=?, mudou_em=? WHERE id=? AND apagada=0').bind(texto, agoraIso, agoraIso, m.id).run();
+      return J({ ok: true });
+    }
+    if (m.autor !== eu.whats && !(eu.gestao && !m.sala.startsWith('p:'))) return J({ ok: false, erro: 'Só quem escreveu (ou a gestão, nos grupos) pode apagar.' }, 403);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE eq_msg SET apagada=1, texto='', anexo='', anexo_tipo='', cita='', mudou_em=? WHERE id=?").bind(agoraIso, m.id),
+      env.DB.prepare('DELETE FROM eq_reacao WHERE msg=?').bind(m.id)]);
+    return J({ ok: true });
   }
   if (p === '/equipe/mensagem' && req.method === 'POST') {
     let sala = String(b.sala || ''); const com = eqFone_(b.com);
@@ -4875,7 +4922,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       const f = await env.DB.prepare('SELECT whats, nome, em, anexo FROM eq_tarefa_feita WHERE tarefa=? AND dia=?').bind(t.id, diaDe_(t)).first();
       if (t.repete === '' && f && Date.now() - Date.parse(f.em) > 7 * 864e5) continue;   // única feita há mais de 7 dias sai da lista
       const para = t.para === 'todos' ? 'Todas' : (await env.DB.prepare('SELECT nome FROM eq_pessoa WHERE whats=?').bind(t.para).first())?.nome || 'Final ' + t.para.slice(-4);
-      out.push({ id: t.id, titulo: t.titulo, detalhe: t.detalhe, para, minha: minhaT_(t), prazo: t.prazo, repete: t.repete, criador: t.criador_nome || 'Gestão',
+      out.push({ id: t.id, titulo: t.titulo, detalhe: t.detalhe, para, paraId: t.para, minha: minhaT_(t), prazo: t.prazo, repete: t.repete, criador: t.criador_nome || 'Gestão',
         feita: f ? { por: f.nome || 'Final ' + f.whats.slice(-4), em: f.em, prova: !!f.anexo && (eu.gestao || f.whats === eu.whats), dia: diaDe_(t) } : null, atrasada: !f && !!t.prazo && t.prazo < hojeF, prova: !!t.prova });
     }
     return J({ ok: true, tarefas: out, hoje: hojeF });
@@ -4890,6 +4937,21 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     const alvos = para === 'todos' ? (await eqPessoas_(env)).map((x) => x.whats) : [para];
     depois(async () => eqAvisar_(env, alvos.filter((w) => w !== eu.whats), 'Nova tarefa' + (para === 'todos' ? ' para todas' : ' para você'), titulo + (prazo ? ' · prazo ' + prazo.split('-').reverse().slice(0, 2).join('/') : ''), { tarefa: String(r3.meta?.last_row_id) }, false));
     return J({ ok: true, id: r3.meta?.last_row_id });
+  }
+  // 30/11 (auditoria da Equipe): a gestão corrige a tarefa (título, detalhe, para quem, prazo, repetição, prova) sem apagar e recriar.
+  if (p === '/equipe/tarefa/editar' && req.method === 'POST') {
+    if (!eu.gestao) return J({ ok: false, erro: 'Só a gestão edita tarefas.' }, 403);
+    const t = await env.DB.prepare('SELECT * FROM eq_tarefa WHERE id=? AND apagada=0').bind(Number(b.tarefa) || 0).first();
+    if (!t) return J({ ok: false, erro: 'Tarefa não encontrada.' }, 404);
+    const titulo = b.titulo === undefined ? t.titulo : eqLimpo_(b.titulo, EQ_TITULO_MAX_); if (!titulo) return J({ ok: false, erro: 'Escreva a tarefa.' }, 400);
+    const para = b.para === undefined ? t.para : (b.para === 'todos' || !b.para ? 'todos' : eqFone_(b.para));
+    if (para !== 'todos' && para !== t.para && !(await env.DB.prepare('SELECT 1 FROM eq_pessoa WHERE whats=?').bind(para).first())) return J({ ok: false, erro: 'Essa pessoa não está na equipe.' }, 400);
+    const prazo = b.prazo === undefined ? t.prazo : /^\d{4}-\d{2}-\d{2}$/.test(String(b.prazo || '')) ? String(b.prazo) : '';
+    const repete = b.repete === undefined ? t.repete : ['diaria', 'semanal'].includes(b.repete) ? b.repete : '';
+    const prova = b.prova === undefined ? t.prova : (b.prova ? 1 : 0), detalhe = b.detalhe === undefined ? t.detalhe : eqLimpo_(b.detalhe, EQ_TEXTO_MAX_);
+    await env.DB.prepare('UPDATE eq_tarefa SET titulo=?, detalhe=?, para=?, prazo=?, repete=?, prova=? WHERE id=?').bind(titulo, detalhe, para, prazo, repete, prova, t.id).run();
+    if (para !== t.para && para !== 'todos') depois(async () => eqAvisar_(env, [para].filter((w) => w !== eu.whats), 'Tarefa para você', titulo, { tarefa: String(t.id) }, false));
+    return J({ ok: true, id: t.id });
   }
   if (p === '/equipe/tarefa/feita' && req.method === 'POST') {
     const t = await env.DB.prepare('SELECT * FROM eq_tarefa WHERE id=? AND apagada=0').bind(Number(b.tarefa) || 0).first();

@@ -44,6 +44,10 @@ def instalar(ctx, st):
                     if t.get('prova') and not corpo.get('desfazer') and not corpo.get('anexo'): return J({'ok': False, 'erro': 'Esta tarefa pede uma foto de prova.', 'pedeProva': True}, 400)
                     t['feita'] = None if corpo.get('desfazer') else {'por': 'Pablo', 'em': '2026-11-27T13:20:00Z', 'prova': bool(corpo.get('anexo')), 'dia': 'unica'}
             return J({'ok': True})
+        if p == '/equipe/tarefa/editar':
+            for t in st['tarefas']:
+                if t['id'] == corpo['tarefa']: t['titulo'] = corpo['titulo']
+            return J({'ok': True, 'id': corpo['tarefa']})
         if p == '/equipe/tarefa/apagar': st['tarefas'] = [t for t in st['tarefas'] if t['id'] != corpo['tarefa']]; return J({'ok': True})
         if p == '/equipe/comunicado/editar':
             if not st['publica']: return J({'ok': False, 'erro': 'Só quem publicou ou a gestão edita.'}, 403)
@@ -102,7 +106,19 @@ def instalar(ctx, st):
         if p == '/equipe/sala':
             sala = q.get('id', [None])[0] or ('p:88999990001:' + q['com'][0]); depois = int(q.get('depois', ['0'])[0])
             if st.get('repetir_sala'): depois = 0   # simula a corrida: envio e atualização automática buscando as mesmas novidades
-            return J({'ok': True, 'sala': sala, 'mensagens': [m for m in st['msgs'].setdefault(sala, []) if m['id'] > depois]})
+            mud = st.setdefault('mudou', set()); alt = [m for m in st['msgs'].setdefault(sala, []) if m['id'] in mud and m['id'] <= depois] if q.get('alt') else []
+            for m in alt: mud.discard(m['id'])
+            return J({'ok': True, 'sala': sala, 'mensagens': [m for m in st['msgs'].setdefault(sala, []) if m['id'] > depois], 'alteradas': alt, 'lidoAntes': st.get('lido_antes', 0), 'lidoOutro': st.get('lido_outro', 0), 'agora': '2026-11-30T12:00:00Z'})
+        if p in ('/equipe/mensagem/reagir', '/equipe/mensagem/editar', '/equipe/mensagem/apagar'):
+            m = next((m for ms in st['msgs'].values() for m in ms if m['id'] == corpo.get('msg')), None)
+            if not m: return J({'ok': False, 'erro': 'Mensagem não encontrada.'}, 404)
+            if p.endswith('/reagir'):
+                rs = m.setdefault('reacoes', []); x = next((x for x in rs if x['emoji'] == corpo['emoji']), None)
+                if x and x.get('minha'): rs.remove(x)
+                else: rs.append({'emoji': corpo['emoji'], 'n': 1, 'minha': True, 'nomes': ['Pablo']})
+            elif p.endswith('/editar'): m.update(texto=corpo['texto'], editada=True)
+            else: m.update(apagada=True, texto='', reacoes=[])
+            st.setdefault('mudou', set()).add(m['id']); return J({'ok': True})
         if p == '/equipe/mensagem':
             sala = corpo.get('sala') or ('p:88999990001:' + corpo['com']); l = st['msgs'].setdefault(sala, [])
             orig = next((m for ms in st['msgs'].values() for m in ms if m['id'] in (corpo.get('cita'), corpo.get('encaminhar'))), None)
@@ -384,6 +400,44 @@ with sync_playwright() as pw:
     chk('excluir tira o comunicado na hora, sem recarregar a tela', pg.locator('[data-comunicado="6"]').count() == 0 and sum(1 for c in st['chamadas'] if c[1] == '/equipe/inicio') == n0 and any(c[1] == '/equipe/comunicado/apagar' for c in st['chamadas']) and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado')
     st['falhar_sessao'] = True; pg.evaluate('TKEquipe.recarregar()'); pg.wait_for_timeout(800)
     chk('falha passageira de sessão (mesma conta) não apaga a tela nem o rascunho', pg.locator('[data-comunicado="7"]').count() == 1 and 'Entre na sua conta' not in pg.inner_text('main') and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado')
+    ctx.close()
+    print('== Conversas: reações, editar, apagar, ✓✓, novas mensagens e busca (auditoria 30/11) ==')
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); ctx.add_init_script(SESSION); st = estado_novo(True)
+    st['msgs']['geral'].append({'id': 2, 'minha': False, 'de': '88999990002', 'autor': 'Iara', 'texto': 'Chegou mercadoria nova', 'em': '2026-11-30T11:00:00Z'}); st['lido_antes'] = 1
+    instalar(ctx, st); pg = ctx.new_page(); erros = []; pg.on('pageerror', lambda e: erros.append(str(e)))
+    pg.goto(BASE + 'equipe.html?sala=geral'); pg.wait_for_selector('.bal[data-msg="2"]')
+    chk('ao abrir, marca "Novas mensagens" antes do que a pessoa ainda não viu', pg.locator('.eq-novas').count() == 1 and pg.evaluate("document.querySelector('.eq-novas').nextElementSibling.dataset.msg") == '2')
+    pg.click('.bal[data-msg="1"]'); pg.locator('.eq-acoes .eq-emojis button', has_text='👍').click(); pg.wait_for_selector('.bal[data-msg="1"] .eq-reac button', timeout=8000)
+    chk('reagir com 👍 aparece embaixo da mensagem', '👍 1' in pg.inner_text('.bal[data-msg="1"] .eq-reac') and any(c[1] == '/equipe/mensagem/reagir' and c[2]['emoji'] == '👍' for c in st['chamadas']))
+    import datetime
+    pg.fill('.escrever textarea', 'Reunião às 9h'); pg.click('.escrever button[type=submit]'); pg.wait_for_selector('.bal.minha[data-msg]')
+    mid = pg.get_attribute('.bal.minha[data-msg]', 'data-msg')
+    sel = '.bal[data-msg="' + mid + '"]'
+    pg.evaluate("(s) => { const b = document.querySelector(s); }", sel)
+    for m in st['msgs']['geral']:
+        if str(m['id']) == mid: m['em'] = datetime.datetime.utcnow().isoformat() + 'Z'; st['mudou'].add(m['id'])
+    pg.wait_for_timeout(3000)
+    pg.click(sel); pg.locator('.eq-acoes button', has_text='Editar').click(); pg.fill('.escrever textarea', 'Reunião às 9h30'); pg.click('.escrever button[type=submit]')
+    pg.wait_for_function("(s) => { const b = document.querySelector(s); return b && b.textContent.includes('editada'); }", arg=sel, timeout=8000)
+    chk('editar a própria mensagem troca o texto e mostra "editada"', '9h30' in pg.inner_text(sel))
+    pg.once('dialog', lambda d: d.accept()); pg.click(sel); pg.locator('.eq-acoes button', has_text='Excluir').click()
+    pg.wait_for_function("(s) => { const b = document.querySelector(s); return b && b.textContent.includes('Mensagem apagada'); }", arg=sel, timeout=8000)
+    chk('excluir a própria mensagem deixa "Mensagem apagada" no lugar', True)
+    pg.click('.topo-sala button[aria-label="Buscar nesta conversa"]'); pg.fill('.eq-busca input', 'mercadoria'); pg.wait_for_timeout(200)
+    chk('busca na conversa mostra só o que tem a palavra', pg.locator('.bal[data-msg="2"]').is_visible() and not pg.locator('.bal[data-msg="1"]').is_visible() and '1 mensagem' in pg.inner_text('.eq-busca'))
+    pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_conversa_auditoria_390.png'))
+    st['msgs'].setdefault('p:88999990001:88999990002', []).append({'id': 300, 'minha': True, 'de': '88999990001', 'autor': 'Pablo', 'texto': 'Oi Iara', 'em': '2026-11-30T11:30:00Z'}); st['lido_outro'] = 300; st['lido_antes'] = 0
+    pg.goto(BASE + 'equipe.html?sala=p:88999990001:88999990002'); pg.wait_for_selector('.bal[data-msg="300"]')
+    chk('no privado, mensagem já lida pela outra pessoa mostra ✓✓', '✓✓' in pg.inner_text('.bal[data-msg="300"] .h'))
+    chk('conversas sem erro de JavaScript', not erros, erros)
+    ctx.close()
+    print('== Tarefas: a gestão edita sem recriar (auditoria 30/11) ==')
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); ctx.add_init_script(SESSION); st = estado_novo(True); instalar(ctx, st)
+    pg = ctx.new_page(); pg.goto(BASE + 'equipe.html?aba=tarefas&aberto=1'); pg.wait_for_selector('[data-tarefa="1"]')
+    pg.locator('[data-tarefa="1"] button', has_text='Editar').click(); fe = pg.locator('form[data-eq-form="tarefa-1"]'); fe.wait_for()
+    chk('editar abre o formulário com os dados da tarefa', fe.locator('input[name=titulo]').input_value() == 'Conferir o caixa da manhã')
+    fe.locator('input[name=titulo]').fill('Conferir o caixa da manhã e da tarde'); fe.locator('button', has_text='Salvar').click(); pg.wait_for_timeout(700)
+    chk('salvar manda a edição da tarefa', any(c[1] == '/equipe/tarefa/editar' and c[2]['tarefa'] == 1 and 'tarde' in c[2]['titulo'] for c in st['chamadas']))
     ctx.close()
     print('== Sem conta ==')
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); pg = ctx.new_page(); pg.goto(BASE + 'equipe.html?aberto=1'); pg.wait_for_selector('main .card')
