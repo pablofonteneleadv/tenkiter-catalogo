@@ -56,6 +56,7 @@ def instalar(ctx, st):
             if mudou: st.setdefault('versoes', []).insert(0, {'titulo': c['titulo'], 'texto': c['texto'], 'trocado_em': '2026-11-29T11:00:00Z', 'trocado_por': 'Pablo'}); c['editado'] = '2026-11-29T11:00:00Z'
             for k in ('titulo', 'texto', 'importante'):
                 if k in corpo: c[k] = corpo[k]
+            if 'nivel' in corpo: c['nivel'] = {'normal': 0, 'importante': 1, 'urgente': 2}[corpo['nivel']]; c['importante'] = c['nivel'] >= 1; c['urgente'] = c['nivel'] == 2
             if corpo.get('reconfirmar'): st['assinados'].discard(c['id'])
             return J({'ok': True, 'id': c['id'], 'reconfirmar': bool(corpo.get('reconfirmar'))})
         if p == '/equipe/comunicado/versoes': return J({'ok': True, 'versoes': st.get('versoes', [])})
@@ -65,7 +66,9 @@ def instalar(ctx, st):
             st['lidos'].add(corpo['comunicado']); st['assinados'].add(corpo['comunicado']); return J({'ok': True})
         if p == '/equipe/comunicado':
             if not st['publica']: return J({'ok': False, 'erro': 'Só quem publica.'}, 403)
-            st['coms'].insert(0, {'id': 8, 'autor': 'Pablo', 'titulo': corpo['titulo'], 'texto': corpo['texto'], 'importante': corpo['importante'], 'em': '2026-11-27T13:00:00Z', 'lidos': 0, 'total': 4}); st['lidos'].add(8); return J({'ok': True, 'id': 8})
+            if st.get('segurar_publicar'): st['rota_publicar'] = route; st['segurar_publicar'] = False; return   # 8.7.0: servidor lento (a tela não pode esperar)
+            nid = 8 + sum(1 for c in st['coms'] if c['id'] >= 8); nv = {'normal': 0, 'importante': 1, 'urgente': 2}.get(corpo.get('nivel'), 1 if corpo.get('importante') else 0)
+            st['coms'].insert(0, {'id': nid, 'autor': 'Pablo', 'titulo': corpo['titulo'], 'texto': corpo['texto'], 'importante': nv >= 1, 'nivel': nv, 'urgente': nv == 2, 'em': '2026-11-27T13:00:00Z', 'lidos': 0, 'total': 4}); st['lidos'].add(nid); return J({'ok': True, 'id': nid})
         if p == '/equipe/leituras': return J({'ok': True, 'leram': [{'nome': 'Iara'}], 'confirmaram': [{'nome': 'Iara', 'em': '2026-11-27T14:00:00Z', 'declaracao': 'Entendi e não tenho dúvidas'}], 'duvidas': [], 'faltam': [{'nome': 'Karla'}, {'nome': 'Lara'}]})
         if p == '/equipe/duvidas':
             if st.get('negar_duvidas'): return J({'ok': False, 'erro': 'Você não tem acesso à Equipe.'}, 403)
@@ -170,9 +173,30 @@ with sync_playwright() as pw:
         pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Fixar no topo').click(); pg.wait_for_function("document.querySelector('[data-comunicado=\"6\"] h3').textContent.includes('📌')")
         chk(f'{w}: fixar no topo pelo menu', any(c[1] == '/equipe/comunicado/editar' and c[2].get('importante') is True and 'texto' not in c[2] for c in st['chamadas']))
         pg.locator('[data-eq-details="comunicado"] > summary').click()
-        pg.fill('input[name=titulo]', 'Reunião amanhã'); pg.fill('textarea[name=texto]', 'Às 8h, antes de abrir.'); pg.check('input[name=importante]')
+        pg.fill('input[name=titulo]', 'Reunião amanhã'); pg.fill('textarea[name=texto]', 'Às 8h, antes de abrir.'); pg.select_option('select[name=nivel]', 'importante')
         pg.locator('button', has_text='Publicar para a equipe').click(); pg.wait_for_selector('[data-comunicado="8"]')
-        chk(f'{w}: publicar comunicado importante', any(c[1] == '/equipe/comunicado' and c[2]['importante'] is True and c[2]['titulo'] == 'Reunião amanhã' for c in st['chamadas']))
+        pg.wait_for_function("!document.querySelector('.card.publicando')")
+        chk(f'{w}: publicar comunicado importante', any(c[1] == '/equipe/comunicado' and c[2]['importante'] is True and c[2].get('nivel') == 'importante' and c[2]['titulo'] == 'Reunião amanhã' for c in st['chamadas']))
+        # 8.7.0: URGENTE pede segunda confirmação; publicar libera a tela na hora (servidor lento não segura ninguém)
+        pg.wait_for_timeout(400)   # a lista recarrega depois de publicar
+        if not pg.locator('select[name=nivel]').is_visible(): pg.locator('[data-eq-details="comunicado"] > summary').click()
+        pg.wait_for_selector('select[name=nivel]', state='visible')
+        pg.once('dialog', lambda d: d.dismiss()); pg.select_option('select[name=nivel]', 'urgente')
+        chk(f'{w}: escolher URGENTE pede confirmação; cancelar volta ao nível anterior', pg.eval_on_selector('select[name=nivel]', 'e => e.value') == 'normal')
+        pg.once('dialog', lambda d: d.accept()); pg.select_option('select[name=nivel]', 'urgente')
+        chk(f'{w}: confirmando, fica URGENTE', pg.eval_on_selector('select[name=nivel]', 'e => e.value') == 'urgente')
+        pg.fill('input[name=titulo]', 'Inventário às 17h'); pg.fill('textarea[name=texto]', 'Todas no estoque.')
+        st['segurar_publicar'] = True
+        pg.locator('button', has_text='Publicar para a equipe').click()
+        pg.wait_for_selector('.card.publicando', timeout=1500)
+        chk(f'{w}: publicar libera a tela na hora (cartão "Publicando…" antes de o servidor responder)', 'Publicando' in pg.inner_text('.card.publicando') and pg.evaluate("![...document.querySelectorAll('input[name=titulo]')].some(i => i.value === 'Inventário às 17h')"))
+        pend = [c for c in st['chamadas'] if c[1] == '/equipe/comunicado' and c[2].get('titulo') == 'Inventário às 17h']
+        chk(f'{w}: o envio leva nivel=urgente e um idLocal (repetir não duplica)', bool(pend) and pend[-1][2].get('nivel') == 'urgente' and str(pend[-1][2].get('idLocal', '')).startswith('pub-'), pend[-1][2] if pend else None)
+        rp = st.pop('rota_publicar'); c0 = pend[-1][2]; nid = 8 + sum(1 for c in st['coms'] if c['id'] >= 8)
+        st['coms'].insert(0, {'id': nid, 'autor': 'Pablo', 'titulo': c0['titulo'], 'texto': c0['texto'], 'importante': True, 'nivel': 2, 'urgente': True, 'em': '2026-11-27T13:05:00Z', 'lidos': 0, 'total': 4}); st['lidos'].add(nid)
+        rp.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'id': nid}))
+        pg.wait_for_selector('[data-comunicado="%d"]' % nid)
+        chk(f'{w}: confirmado pelo servidor, o cartão vira o comunicado URGENTE (vermelho)', pg.locator('.card.publicando').count() == 0 and '🚨 URGENTE' in pg.inner_text('[data-comunicado="%d"] h3' % nid) and 'urg' in (pg.get_attribute('[data-comunicado="%d"]' % nid, 'class') or ''))
         chk(f'{w}: a tela não tem mais a lista "Quem publica" (vem das permissões)', pg.locator('summary', has_text='Quem publica').count() == 0)
         pg.on('dialog', lambda d: d.accept())
         pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Excluir').click(); pg.wait_for_selector('[data-comunicado="6"]', state='detached')

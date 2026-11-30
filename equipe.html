@@ -107,6 +107,12 @@
   .eq-mais { width:40px; height:40px; margin:-6px -6px 0 0; }
   .card.imp.urgente { background:#fff4e8; border-left-width:6px; }
   .card.imp.urgente .eq-cab { color:var(--laranja-txt); }
+  /* 8.7.0: comunicado URGENTE (trava o app até confirmar) em vermelho; "publicando" enquanto o servidor confirma por trás. */
+  .card.urg { border-left:6px solid var(--vermelho); background:#fdecea; }
+  .card.urg h3 { color:var(--vermelho); }
+  .card.publicando { opacity:.75; }
+  .eq-nivel { display:flex; flex-direction:column; gap:4px; font-weight:700; font-size:.9rem; min-width:0; }
+  .eq-nivel select { width:100%; max-width:100%; min-width:0; min-height:44px; text-overflow:ellipsis; }
   /* 30/11 (auditoria): reações, editada/apagada, ✓✓ no privado, "Novas mensagens", busca e edição de tarefa */
   .eq-reac { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
   .eq-reac button { min-height:32px; min-width:44px; padding:0 8px; border:1px solid var(--borda, #ddd); border-radius:16px; background:var(--branco); font:inherit; font-size:.85rem; cursor:pointer; }
@@ -162,6 +168,7 @@
   const chip = (txt, cor) => el('span', 'eq-chip' + (cor ? ' ' + cor : ''), txt);
   let duvidas = null, erroDuvidas = '', origemComunicado = null, editando = 0, menuAberto = 0, quemAberto = new Map(), versoesAbertas = new Map();
   const rascunhos = new Map(), abertos = new Map(); // Só em memória: nunca guardar dúvidas, sigilo ou rascunhos no aparelho.
+  const publicando = [];   // 8.7.0: comunicados publicados em segundo plano, ainda sem confirmação do servidor (só em memória)
   const novaOperacao = () => crypto.randomUUID();
   function memorizarFormularios() {
     app.querySelectorAll('form[data-eq-form]').forEach((f) => {
@@ -250,6 +257,7 @@
     if (Array.isArray(dv)) { if (JSON.stringify(dv) !== JSON.stringify(duvidas)) mudou = true; duvidas = dv; erroDuvidas = ''; }
     if (estado && (estado.eu.whats !== j.eu.whats || estado.eu.gestao !== j.eu.gestao)) { duvidas = null; rascunhos.clear(); abertos.clear(); origemComunicado = null; app.querySelectorAll('form[data-eq-form]').forEach((f) => f.removeAttribute('data-eq-form')); }
     estado = j; guardar(j); if (Array.isArray(dv) && duvidas !== dv) duvidas = dv;
+    if (publicando.length) estado.comunicados = publicando.filter((p) => p.publicando).concat(estado.comunicados);
     if (!Array.isArray(dv)) await carregarDuvidas();   // servidor anterior (sem as dúvidas no início): busca à parte
     if (mudou && !salaAberta && !menuAberto) pintarSeLivre();   // menu ⋮ aberto não some com a atualização automática
   }
@@ -289,15 +297,17 @@
     pintarDuvidas();
     const cabC = el('div', 'eq-sec'); cabC.appendChild(el('h2', 'eq-secao', 'Comunicados')); if (estado.eu.publica) cabC.appendChild(formComunicado()); app.appendChild(cabC);
     const pendente = (c) => !c.confirmado && !c.meu;
-    const lista = estado.comunicados.slice().sort((a, b) => (pendente(b) - pendente(a)) || (b.importante - a.importante) || (b.id - a.id));
+    const nivel = (c) => c.nivel != null ? c.nivel : (c.importante ? 1 : 0);   // 8.7.0: publicando, depois pendentes, urgente > importante > normal
+    const lista = estado.comunicados.slice().sort((a, b) => (!!b.publicando - !!a.publicando) || (pendente(b) - pendente(a)) || (nivel(b) - nivel(a)) || (b.id - a.id));
     if (!lista.length) app.appendChild(el('p', 'vazio', 'Nenhum comunicado ainda.'));
     lista.forEach((c) => app.appendChild(editando === c.id && c.podeEditar ? cartaoEdicao(c) : cartaoComunicado(c)));
   }
   /** Cartão do comunicado. Quem publicou não vê "Entendi"/"Tenho uma dúvida" (não confirma o próprio aviso);
    * quem pode editar tem o menu ⋮ com todas as ações de gestão. */
   function cartaoComunicado(c) {
-    const k = el('article', 'card' + (c.importante ? ' imp' : '')); k.dataset.comunicado = c.id;
-    const topo = el('div', 'eq-com-topo'); topo.appendChild(el('h3', '', (c.importante ? '📌 ' : '') + c.titulo));
+    const k = el('article', 'card' + (c.importante ? ' imp' : '') + (c.urgente ? ' urg' : '') + (c.publicando ? ' publicando' : '')); k.dataset.comunicado = c.id;
+    const topo = el('div', 'eq-com-topo'); topo.appendChild(el('h3', '', (c.urgente ? '🚨 URGENTE · ' : c.importante ? '📌 ' : '') + c.titulo));
+    if (c.publicando) { k.appendChild(topo); k.appendChild(el('div', 'meta', 'Publicando… a equipe recebe o aviso em instantes.')); if (c.texto) k.appendChild(el('div', 'txt', c.texto)); return k; }
     if (c.podeEditar) topo.appendChild(botaoMenu(c, k));
     k.appendChild(topo);
     const meta = el('div', 'meta', (c.meu ? 'Você' : c.autor) + ' · ' + hora(c.em));
@@ -409,7 +419,7 @@
     })));
     if (c.anexo) anexar.appendChild(botao('Remover anexo', 'tk-btn-texto', () => { anexo = ''; anexoInfo.textContent = 'O anexo será removido ao salvar.'; }));
     anexar.appendChild(anexoInfo);
-    const imp = el('label', 'lista-pessoas'); const ci = el('input'); ci.type = 'checkbox'; ci.name = 'importante'; ci.checked = !!c.importante; imp.appendChild(ci); imp.appendChild(document.createTextNode(' Importante (fica no topo e avisa mesmo fora do horário)'));
+    const nv = seletorNivel(c.nivel != null ? c.nivel : (c.importante ? 1 : 0)), imp = nv.lab;
     const rec = el('label', 'lista-pessoas'); const cr = el('input'); cr.type = 'checkbox'; cr.name = 'reconfirmar'; rec.appendChild(cr);
     rec.appendChild(document.createTextNode(' Pedir nova confirmação de todos' + (c.assinaturas ? ' (' + c.assinaturas + ' já confirmaram)' : '')));
     const dica = el('p', 'meta', 'Marque se mudou algo que a equipe precisa saber (regra, horário, valor). Para corrigir só a escrita, deixe desmarcado. A versão anterior fica guardada.');
@@ -419,7 +429,7 @@
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); if (salvar.disabled) return;
       if (!t.value.trim()) { TKAviso.aviso('Escreva o título do comunicado.'); t.focus(); return; }
-      salvar.disabled = true; const corpo = { comunicado: c.id, titulo: t.value, texto: x.value, importante: ci.checked, reconfirmar: cr.checked }; if (anexo !== undefined) corpo.anexo = anexo;
+      salvar.disabled = true; const corpo = { comunicado: c.id, titulo: t.value, texto: x.value, nivel: nv.s.value, reconfirmar: cr.checked }; if (anexo !== undefined) corpo.anexo = anexo;
       const r = await api('/equipe/comunicado/editar', 'POST', corpo); salvar.disabled = false;
       if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar agora. Seu texto continua aqui.'); return; }
       concluirFormulario(f); editando = 0;
@@ -427,12 +437,36 @@
     });
     k.appendChild(f); return k;
   }
+  /** 8.7.0 (decisão do Pablo, 30/11): Normal, Importante (destaque, não trava) ou Urgente (trava o app até cada pessoa confirmar).
+   * Escolher Urgente pede uma segunda confirmação na hora. */
+  function seletorNivel(atual) {
+    const lab = el('label', 'eq-nivel'); lab.appendChild(document.createTextNode('Nível do comunicado'));
+    const s = el('select', 'tk-campo'); s.name = 'nivel';
+    [['normal', 'Normal'], ['importante', '📌 Importante: fica em destaque no app'], ['urgente', '🚨 Urgente: trava o app até cada pessoa confirmar']].forEach(([v, txt]) => { const o = el('option', '', txt); o.value = v; s.appendChild(o); });
+    s.value = ['normal', 'importante', 'urgente'][Math.min(2, Number(atual) || 0)]; s.dataset.antes = s.value;
+    s.addEventListener('change', () => {
+      if (s.value === 'urgente' && !confirm('Marcar como URGENTE?\n\nO app de toda a equipe fica travado neste comunicado até cada pessoa confirmar que leu (ou registrar uma dúvida). Use só para o que não pode esperar.')) { s.value = s.dataset.antes; return; }
+      s.dataset.antes = s.value;
+    });
+    lab.appendChild(s); return { lab, s };
+  }
+  /** Publica por trás: a tela libera na hora e o cartão aparece como "Publicando…". Repete até 3 vezes (o mesmo idLocal nunca
+   * duplica no servidor); se não der, o texto volta para o formulário com o aviso — nada se perde. */
+  async function publicarPorTras(corpo, temp) {
+    let r = null;
+    for (let i = 0; i < 3; i++) { r = await api('/equipe/comunicado', 'POST', corpo); if (r.ok || !(r.semRede || /não respondeu/.test(r.erro || ''))) break; await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); }
+    const k = publicando.indexOf(temp); if (k >= 0) publicando.splice(k, 1);
+    if (estado) estado.comunicados = estado.comunicados.filter((c) => c !== temp);
+    if (r && r.ok) { TKAviso.ok(corpo.nivel === 'urgente' ? 'Comunicado URGENTE publicado. O app da equipe mostra até cada pessoa confirmar.' : 'Comunicado publicado. A equipe recebe o aviso no celular da loja.'); await carregar(); pintarSeLivre(); return; }
+    rascunhos.set('comunicado', { dados: { titulo: corpo.titulo, texto: corpo.texto, nivel: corpo.nivel }, opId: '' }); abertos.set('comunicado', true);
+    pintarSeLivre(); TKAviso.erro((r && r.erro) || 'Não consegui publicar agora. O texto voltou para o formulário: toque em publicar de novo.');
+  }
   function formComunicado() {
     const d = el('details'); d.dataset.eqDetails = 'comunicado'; d.appendChild(el('summary', '', '+ Novo'));
     const f = el('form'); f.noValidate = true; f.dataset.eqForm = 'comunicado';
     const t = el('input', 'tk-campo'); t.name = 'titulo'; t.maxLength = 120; t.placeholder = 'Título'; t.setAttribute('aria-label', 'Título do comunicado');
     const x = el('textarea', 'tk-campo'); x.name = 'texto'; x.maxLength = 2000; x.rows = 4; x.placeholder = 'Mensagem'; x.setAttribute('aria-label', 'Mensagem do comunicado');
-    const imp = el('label', 'lista-pessoas'); const ci = el('input'); ci.type = 'checkbox'; ci.name = 'importante'; imp.appendChild(ci); imp.appendChild(document.createTextNode(' Importante (avisa mesmo fora do horário e fica no topo)'));
+    const nv = seletorNivel(0), imp = nv.lab;
     const enviar = el('button', 'tk-btn-prim', 'Publicar para a equipe'); enviar.type = 'submit';
     let anexoC = null; const anexoInfo = el('span', 'meta');
     const anexar = el('div', 'linha');
@@ -452,11 +486,12 @@
       ev.preventDefault(); if (!t.value.trim()) { TKAviso.aviso('Escreva o título do comunicado.'); t.focus(); return; }
       if (enviar.disabled) return;
       if (origemComunicado && origemComunicado.sigilo && !confirm('Publicar esta orientação para toda a equipe? Confira se o texto não identifica quem fez a pergunta nem revela detalhes sigilosos.')) return;
-      enviar.disabled = true; const corpo = { titulo: t.value, texto: x.value, importante: ci.checked }; if (origemComunicado) corpo.origemDuvida = origemComunicado.id; if (anexoC) corpo.anexo = anexoC;
-      const r = await api('/equipe/comunicado', 'POST', corpo); enviar.disabled = false;
-      if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui publicar agora.'); return; }
+      const nivel = nv.s.value, corpo = { titulo: t.value, texto: x.value, nivel, importante: nivel !== 'normal', idLocal: 'pub-' + novaOperacao() }; if (origemComunicado) corpo.origemDuvida = origemComunicado.id; if (anexoC) corpo.anexo = anexoC;
+      // 8.7.0 (relato do Pablo: "enviar um comunicado está demorando muito"): a tela libera na hora; o servidor confirma por trás.
+      const temp = { id: -Date.now(), titulo: t.value.trim(), texto: x.value.trim(), nivel: ['normal', 'importante', 'urgente'].indexOf(nivel), urgente: nivel === 'urgente', importante: nivel !== 'normal', meu: true, publicando: true, autor: 'Você', em: new Date().toISOString(), assinaturas: 0, total: 1 };
       concluirFormulario(f); origemComunicado = null; abertos.delete('comunicado');
-      TKAviso.ok('Comunicado publicado. A equipe recebe o aviso no celular da loja.'); await carregar(); pintar();
+      publicando.push(temp); if (estado) estado.comunicados.unshift(temp); pintar();
+      publicarPorTras(corpo, temp);
     });
     d.appendChild(f); return d;
   }
@@ -887,7 +922,10 @@
   const ciclo = () => { clearTimeout(timerLista); timerLista = setTimeout(async () => { if (!document.hidden && !salaAberta) await atualizarEquipe(); ciclo(); }, 20000); }; ciclo();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !salaAberta) atualizarEquipe(); });
   const irCom = /[?&]comunicado=(\d+)/.exec(location.search);
-  if (irCom) { expandidos.add('c' + irCom[1]); const mostrar = () => { const c = app.querySelector('[data-comunicado="' + irCom[1] + '"]'); if (!c) return false; c.scrollIntoView({ block: 'center' }); c.classList.add('destaque-card'); setTimeout(() => c.classList.remove('destaque-card'), 3000); return true; };
+  if (irCom) { expandidos.add('c' + irCom[1]); const mostrar = () => { const c = app.querySelector('[data-comunicado="' + irCom[1] + '"]'); if (!c) return false; c.scrollIntoView({ block: 'center' }); c.classList.add('destaque-card'); setTimeout(() => c.classList.remove('destaque-card'), 3000);
+    /* 8.7.0: "Tenho uma dúvida" na leitura obrigatória do app (comunicado URGENTE) já abre o campo da dúvida. */
+    if (/[?&]duvida=1/.test(location.search)) { const d = c.querySelector('details.eq-duv-com'); if (d) { d.open = true; const tx = d.querySelector('textarea'); if (tx) tx.focus({ preventScroll: true }); } }
+    return true; };
     if (!mostrar()) { let n = 0; const t = setInterval(() => { if (mostrar() || ++n > 40) clearInterval(t); }, 250); } }
   const ir = /[?&]sala=([^&]+)/.exec(location.search); if (ir) { const id = decodeURIComponent(ir[1]); setTimeout(() => abrirSala({ id, nome: id === 'gestao' ? 'Gestão' : id === 'geral' ? 'Geral (toda a equipe)' : 'Conversa' }), 0); }
   try { if (window.TKSessao) TKSessao.aoMudar((s) => { if (s) atualizarEquipe(); else { limparPrivado(); pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); } }); } catch (e) { /* segue */ }

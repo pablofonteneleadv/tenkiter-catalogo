@@ -35,5 +35,8 @@ class InboxNotificationExtension:INotificationServiceExtension {
     override fun onNotificationReceived(event:INotificationReceivedEvent){
         // Não bloqueia a notificação: o sistema mostra o aviso e o WorkManager atualiza o banco.
         if(!event.restoring)runCatching{BackgroundSync.now(event.context,event.notification.additionalData?.optLong("conversa",0)?:0)}
+        // 2.6.9: aviso da Equipe (comunicado): já guarda a contagem no celular, para o painel abrir com o destaque e a trava do urgente na hora.
+        val dados=event.notification.additionalData
+        if(!event.restoring&&dados?.optString("area")=="equipe"){val app=event.context.applicationContext;Thread{runCatching{Contadores.atualizarEquipe(app)}}.start()}
     }
 }

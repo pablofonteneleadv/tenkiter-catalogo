@@ -48,7 +48,7 @@ class NativeRepository internal constructor(private val context:Context,val stor
     fun importSession(a:NativeAuth){lock.withLock{
         val generation=store.generation;val r=api.account(JSONObject().put("action","sessao").put("whatsapp",a.owner).put("sessao",a.session))
         val user=r.getJSONObject("usuario")
-        val fresh=NativeAuth(a.owner,r.optString("sessao",a.session),user.optString("name",user.optString("nome",a.name)))
+        val fresh=NativeAuth(a.owner,Sessoes.estavel(a.session,r.optString("sessao",a.session)),user.optString("name",user.optString("nome",a.name)))
         conferirAcesso(fresh)
         api.call("/msg/conversas?canal=todos&filtro=",fresh)
         if(!store.saveIfGeneration(generation,fresh))throw Exception("O acesso foi cancelado.")

@@ -22,6 +22,24 @@ object Contadores {
     /** 2.6.7: avisos da Equipe guardados desta pessoa (pinta na hora; troca só se mudou). */
     fun avisos(c: Context): org.json.JSONArray = runCatching { org.json.JSONArray(prefs(c).getString(chaveAvisos(c), null) ?: "[]") }.getOrDefault(org.json.JSONArray())
 
+    /** 2.6.9: tira um comunicado dos avisos guardados (confirmado agora), sem esperar a próxima consulta. */
+    fun removerAviso(c: Context, id: Long) = runCatching {
+        val l = avisos(c); val novo = org.json.JSONArray()
+        for (i in 0 until l.length()) { val a = l.optJSONObject(i) ?: continue; if (!(a.optString("tipo") == "comunicado" && a.optLong("id") == id)) novo.put(a) }
+        prefs(c).edit().putString(chaveAvisos(c), novo.toString()).commit()
+    }
+
+    /** 2.6.9: só a Equipe (comunicados e conversas). Vem PRIMEIRO e também quando chega notificação da Equipe: o painel e a
+     * trava do comunicado urgente nunca esperam a Esteira ou as Postagens. Devolve o total (ou null se não deu para consultar). */
+    fun atualizarEquipe(c: Context): Int? {
+        val p = Pessoas.ativa(c); val auth = p?.auth ?: NativeRepository.get(c).store.auth() ?: return null
+        if (!Pessoas.podeArea(p, Modulo.EQUIPE)) return null
+        val j = runCatching { NativeApi().call("/equipe/contagem", auth, null, "GET") }.getOrNull() ?: return null
+        if (!j.optBoolean("ok", true)) return null
+        runCatching { prefs(c).edit().putString(chaveAvisos(c), (j.optJSONArray("avisos") ?: org.json.JSONArray()).toString()).commit() }
+        return j.optInt("total")
+    }
+
     fun guardados(c: Context): Map<Modulo, Int> = runCatching {
         val j = JSONObject(prefs(c).getString(chave(c), null) ?: return emptyMap())
         Modulo.values().mapNotNull { m -> j.optInt(m.id, 0).takeIf { it > 0 }?.let { m to it } }.toMap()
@@ -32,6 +50,7 @@ object Contadores {
         val out = mutableMapOf<Modulo, Int>()
         val repo = NativeRepository.get(c); val nativa = repo.store.auth()
         val p = Pessoas.ativa(c)
+        atualizarEquipe(c)?.let { if (it > 0) out[Modulo.EQUIPE] = it }   // 2.6.9: a Equipe primeiro (comunicados e trava do urgente)
         if (nativa != null && repo.canReadLocal(nativa) && (p == null || p.owner == nativa.owner)) {
             val naoLidas = runCatching { repo.store.conversations().count { it.optInt("nao_lidas") > 0 } }.getOrDefault(0)
             if (naoLidas > 0) out[Modulo.MENSAGENS] = naoLidas
@@ -46,13 +65,6 @@ object Contadores {
                 val pedidos = if (ped == null) 0 else ped.optInt("conferir") + ped.optInt("aprovar") + ped.optInt("aplicar")
                 if (falta + pedidos > 0) out[Modulo.ESTEIRA] = falta + pedidos
             }
-        }
-        if (auth != null && Pessoas.podeArea(p, Modulo.EQUIPE)) runCatching {   // 2.6.4: comunicados sem ler + conversas novas
-            val j = NativeApi().call("/equipe/contagem", auth, null, "GET")
-            val n = j.optInt("total")
-            if (n > 0) out[Modulo.EQUIPE] = n
-            // 2.6.7: o que espera pela pessoa (comunicado importante, conversa nova) aparece escrito no painel.
-            runCatching { prefs(c).edit().putString(chaveAvisos(c), (j.optJSONArray("avisos") ?: org.json.JSONArray()).toString()).apply() }
         }
         if (auth != null && p?.pode("catalogo_admin") != false) runCatching {
             val erros = NativeApi().call("/posts?limite=1", auth, null, "GET").optJSONObject("contagens")?.optInt("erro") ?: 0

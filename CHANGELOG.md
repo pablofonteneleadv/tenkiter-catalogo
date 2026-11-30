@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.7.0 — Comunicado IMPORTANTE e URGENTE; publicar sem esperar; app 2.6.9 (fase 3 da auditoria de 30/11)
+
+- **Decisão do Pablo (30/11):** dois níveis além do normal. **Importante** não trava: fica em destaque (laranja) no painel do app e no topo da Equipe. **Urgente** trava o app até a pessoa confirmar que leu (ou registrar uma dúvida); escolher Urgente pede uma segunda confirmação de quem publica.
+- **Worker:** nível na coluna `importante` (0 normal, 1 importante, 2 urgente; antigos continuam valendo). `/equipe/contagem` traz o urgente primeiro, com texto, autor e se a pessoa já registrou dúvida. Aviso no celular com "🚨 URGENTE" (toca mesmo fora do horário). Publicar aceita `idLocal`: repetir o envio devolve o mesmo comunicado (nunca duplica).
+- **Equipe (site):** seletor Normal / Importante / Urgente (com confirmação); **publicar em segundo plano** — a tela libera na hora com o cartão "Publicando…", repete sozinha em falha de rede e, se não der, o texto volta ao formulário. Cartão urgente em vermelho. "Tenho uma dúvida" vindo do app abre o campo da dúvida.
+- **App 2.6.9:** tela nativa de leitura obrigatória do URGENTE (abre no painel e antes de qualquer área; Voltar não sai; "Li e entendi" ou "Tenho uma dúvida"); painel com o urgente em vermelho; a contagem da Equipe vem primeiro (não espera a Esteira) e é renovada quando chega notificação da Equipe; rodapé do painel mostra a versão do app; o código da sessão só troca perto de vencer (mesma regra do site).
+- Testes: `worker_equipe` 180 ok (níveis, idLocal, dúvida libera a trava, rebaixar); `equipe_ui` 244 ok (segunda confirmação, "Publicando…" com servidor lento, cartão vermelho); novo `UrgenteTest` (app).
+
 ## 8.6.3 — Sessão estável: Mensageiro e Equipe sem esperar o Apps Script (fase 1 da auditoria de 30/11)
 
 - **Causa de fundo (auditoria 30/11):** cada conferência de sessão no Apps Script devolve um código novo (prazo de 30 dias contado daquele segundo) e as telas gravavam esse código. O servidor guarda a conferência pelo código: código novo = nova ida ao Apps Script (~3 s), Mensageiro reiniciando e o app recarregando.

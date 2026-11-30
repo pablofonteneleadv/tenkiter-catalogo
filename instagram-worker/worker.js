@@ -4494,6 +4494,15 @@ async function eqMembros_(env, sala) {
 async function eqAdmins_(env) { try { return ((await env.DB.prepare('SELECT whats FROM app_admin_alerta').all()).results || []).map((x) => eqFone_(x.whats)); } catch (e) { return []; } }
 /** Fora do horário (21h–7h de Fortaleza) só o comunicado importante toca. */
 function eqHorarioQuieto_(d = new Date()) { const h = (d.getUTCHours() + 21) % 24; return h >= 21 || h < 7; }
+/* 8.7.0 (decisão do Pablo, 30/11): comunicado tem nível. 0 normal; 1 IMPORTANTE (não trava, fica em destaque no painel e no topo);
+ * 2 URGENTE (trava o app até a pessoa confirmar ou registrar uma dúvida). Fica na coluna `importante` (0/1 antigos continuam valendo). */
+function eqNivel_(b, atual) {
+  const n = String((b && b.nivel) || '');
+  if (n === 'urgente') return 2; if (n === 'importante') return 1; if (n === 'normal') return 0;
+  if (!b || b.importante === undefined) return Number(atual) || 0;
+  return b.importante ? Math.max(1, Number(atual) || 0) : 0;
+}
+const eqPrefixo_ = (nivel) => nivel >= 2 ? '🚨 URGENTE: ' : nivel === 1 ? '📌 ' : '';
 export async function eqAvisar_(env, para, titulo, texto, dados, importante) {
   const alvos = [...new Set(para.map(eqFone_).filter(Boolean))];
   if (!alvos.length) return 0;
@@ -4514,6 +4523,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   if (eqPronto_ !== env.DB) {   // uma vez por instância do Worker (e por banco, nos testes)
     await eqTabelas_(env);
     try { await env.DB.prepare('ALTER TABLE eq_pessoa ADD COLUMN gestao INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
+    try { await env.DB.prepare("ALTER TABLE eq_comunicado ADD COLUMN id_local TEXT NOT NULL DEFAULT ''").run(); } catch (e) { /* já existe */ }
     eqPronto_ = env.DB;
   }
   const eu = await eqEu_(env, req, perms), p = url.pathname, agoraIso = agora();
@@ -4706,7 +4716,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   if (p === '/equipe/inicio' && req.method === 'GET') {
     const pessoas = await eqPessoas_(env), total = pessoas.length;
     const com = ((await env.DB.prepare("SELECT c.*, (SELECT em FROM eq_leitura l WHERE l.comunicado=c.id AND l.whats=?) AS lido_em, (SELECT COUNT(*) FROM eq_leitura l WHERE l.comunicado=c.id) AS lidos, EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') AS confirmado, (SELECT COUNT(*) FROM eq_assinatura a WHERE a.comunicado=c.id AND a.revogada_em='') AS assinaturas, EXISTS (SELECT 1 FROM eq_duvida d WHERE d.comunicado=c.id AND d.autor=? AND d.estado<>'resolvida' AND d.apagada=0) AS duvida_pendente FROM eq_comunicado c WHERE apagado=0 ORDER BY id DESC LIMIT 50").bind(eu.whats, eu.whats, eu.whats).all()).results || [])
-      .map((c) => ({ id: c.id, autor: c.autor_nome || 'Gestão', meu: c.autor === eu.whats, podeEditar: eu.publica && (c.autor === eu.whats || eu.gestao), editado: c.editado_em || '', editadoPor: c.editado_por || '', titulo: c.titulo, texto: c.texto, importante: !!c.importante, em: c.em, lido: !!c.lido_em || c.autor === eu.whats, lidos: Number(c.lidos) || 0, total, confirmado: !!c.confirmado, duvidaPendente: !!c.duvida_pendente, assinaturas: Number(c.assinaturas) || 0, anexo: c.anexo ? c.anexo_tipo : '' }));
+      .map((c) => ({ id: c.id, autor: c.autor_nome || 'Gestão', meu: c.autor === eu.whats, podeEditar: eu.publica && (c.autor === eu.whats || eu.gestao), editado: c.editado_em || '', editadoPor: c.editado_por || '', titulo: c.titulo, texto: c.texto, importante: !!c.importante, nivel: Math.min(2, Number(c.importante) || 0), urgente: Number(c.importante) >= 2, em: c.em, lido: !!c.lido_em || c.autor === eu.whats, lidos: Number(c.lidos) || 0, total, confirmado: !!c.confirmado, duvidaPendente: !!c.duvida_pendente, assinaturas: Number(c.assinaturas) || 0, anexo: c.anexo ? c.anexo_tipo : '' }));
     const minhas = ((await env.DB.prepare("SELECT DISTINCT sala FROM eq_msg WHERE sala LIKE 'p:%' AND (sala LIKE ? OR sala LIKE ?)").bind('p:' + eu.whats + ':%', 'p:%:' + eu.whats).all()).results || []).map((x) => x.sala);
     const salas = [];
     for (const id of ['gestao', 'geral', ...minhas]) {
@@ -4737,8 +4747,12 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
      * Comunicados ainda não confirmados (importantes primeiro, com o título) e conversas com mensagens novas
      * (nome e quantas; nunca o texto, porque o celular da loja é compartilhado). */
     const avisos = [];
-    for (const c of ((await env.DB.prepare("SELECT id, titulo, importante FROM eq_comunicado c WHERE apagado=0 AND autor<>? AND NOT EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') ORDER BY importante DESC, id DESC LIMIT 5").bind(eu.whats, eu.whats).all()).results || []))
-      avisos.push({ tipo: 'comunicado', id: c.id, titulo: String(c.titulo || '').slice(0, 80), importante: !!c.importante });
+    for (const c of ((await env.DB.prepare("SELECT id, titulo, texto, importante, autor_nome, em, EXISTS (SELECT 1 FROM eq_duvida d WHERE d.comunicado=c.id AND d.autor=? AND d.estado<>'resolvida' AND d.apagada=0) AS duvida FROM eq_comunicado c WHERE apagado=0 AND autor<>? AND NOT EXISTS (SELECT 1 FROM eq_assinatura a WHERE a.comunicado=c.id AND a.whats=? AND a.revogada_em='') ORDER BY importante DESC, id DESC LIMIT 5").bind(eu.whats, eu.whats, eu.whats).all()).results || [])) {
+      const nivel = Math.min(2, Number(c.importante) || 0);
+      // 8.7.0: o URGENTE leva o texto (o app abre a tela de leitura na hora, sem outra consulta); os demais só o título.
+      avisos.push({ tipo: 'comunicado', id: c.id, titulo: String(c.titulo || '').slice(0, 80), importante: nivel >= 1, nivel, urgente: nivel === 2, duvida: !!c.duvida,
+        ...(nivel === 2 ? { texto: String(c.texto || '').slice(0, 2000), autor: String(c.autor_nome || 'Gestão').slice(0, 60), em: c.em } : {}) });
+    }
     const novas = ((await env.DB.prepare("SELECT m.sala, COUNT(*) n, MAX(m.id) ult FROM eq_msg m WHERE m.autor<>? AND m.id > COALESCE((SELECT ultimo FROM eq_lido l WHERE l.sala=m.sala AND l.whats=?),0) AND (m.sala IN ('geral','gestao') OR m.sala LIKE ? OR m.sala LIKE ?) GROUP BY m.sala ORDER BY ult DESC LIMIT 6").bind(eu.whats, eu.whats, 'p:' + eu.whats + ':%', 'p:%:' + eu.whats).all()).results || []);
     for (const x of novas) {
       if (!eqSalaOk_(eu, x.sala)) continue;
@@ -4753,22 +4767,26 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     const titulo = eqLimpo_(b.titulo, EQ_TITULO_MAX_), texto = eqLimpo_(b.texto, EQ_TEXTO_MAX_);
     if (!titulo) return J({ ok: false, erro: 'Escreva o título do comunicado.' }, 400);
     const anexoC = await anexoMeu_(b.anexo); if (anexoC === false) return J({ ok: false, erro: 'Envie a foto ou o áudio de novo.' }, 400);
-    const origem = Number(b.origemDuvida) || 0;
+    const origem = Number(b.origemDuvida) || 0, nivel = eqNivel_(b, 0);
+    // 8.7.0: a tela publica em segundo plano e pode repetir o envio; o mesmo idLocal devolve o comunicado já gravado.
+    const idLocal = /^[A-Za-z0-9_-]{8,64}$/.test(String(b.idLocal || '')) ? String(b.idLocal) : '';
+    if (idLocal) { const ja = await env.DB.prepare("SELECT id FROM eq_comunicado WHERE autor=? AND id_local=?").bind(eu.whats, idLocal).first(); if (ja) return J({ ok: true, id: ja.id, repetido: true }); }
     if (origem && !(await env.DB.prepare("SELECT 1 FROM eq_duvida WHERE id=? AND estado='resolvida'").bind(origem).first())) return J({ ok: false, erro: 'A pessoa precisa confirmar que entendeu antes de transformar a orientação em comunicado.' }, 409);
     let id;
     if (origem) {
       const gravado = await env.DB.batch([
-        env.DB.prepare("INSERT INTO eq_comunicado (autor, autor_nome, titulo, texto, importante, em) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM eq_duvida WHERE id=? AND estado='resolvida') RETURNING id").bind(eu.whats, eu.nome, titulo, texto, b.importante ? 1 : 0, agoraIso, origem),
+        env.DB.prepare("INSERT INTO eq_comunicado (autor, autor_nome, titulo, texto, importante, em) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM eq_duvida WHERE id=? AND estado='resolvida') RETURNING id").bind(eu.whats, eu.nome, titulo, texto, nivel, agoraIso, origem),
         env.DB.prepare('INSERT INTO eq_comunicado_origem (comunicado, duvida) SELECT last_insert_rowid(), ? WHERE changes()>0').bind(origem),
       ]);
       id = gravado[0].results?.[0]?.id;
       if (!id) return J({ ok: false, erro: 'A dúvida foi reaberta. Confira a orientação antes de publicar.' }, 409);
     } else {
-      const r = await env.DB.prepare('INSERT INTO eq_comunicado (autor, autor_nome, titulo, texto, importante, em) VALUES (?, ?, ?, ?, ?, ?)').bind(eu.whats, eu.nome, titulo, texto, b.importante ? 1 : 0, agoraIso).run();
+      const r = await env.DB.prepare('INSERT INTO eq_comunicado (autor, autor_nome, titulo, texto, importante, em) VALUES (?, ?, ?, ?, ?, ?)').bind(eu.whats, eu.nome, titulo, texto, nivel, agoraIso).run();
       id = r.meta?.last_row_id;
     }
     if (anexoC && id) await env.DB.prepare('UPDATE eq_comunicado SET anexo=?, anexo_tipo=? WHERE id=?').bind(anexoC.chave, anexoC.tipo, id).run();
-    depois(async () => eqAvisar_(env, (await eqPessoas_(env)).map((x) => x.whats).filter((w) => w !== eu.whats), (b.importante ? '📌 ' : '') + 'Comunicado: ' + titulo, texto.slice(0, 160) || 'Toque para ler e confirmar.', { comunicado: String(id) }, !!b.importante));
+    if (idLocal && id) await env.DB.prepare('UPDATE eq_comunicado SET id_local=? WHERE id=?').bind(idLocal, id).run();
+    depois(async () => eqAvisar_(env, (await eqPessoas_(env)).map((x) => x.whats).filter((w) => w !== eu.whats), eqPrefixo_(nivel) + 'Comunicado: ' + titulo, texto.slice(0, 160) || (nivel >= 2 ? 'Abra o app para ler e confirmar.' : 'Toque para ler e confirmar.'), { comunicado: String(id), nivel: String(nivel) }, nivel >= 1));
     return J({ ok: true, id });
   }
   if (p === '/equipe/lido' && req.method === 'POST') {
@@ -4806,7 +4824,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (!c) return J({ ok: false, erro: 'Comunicado não encontrado.' }, 404);
     const leram = new Set(((await env.DB.prepare("SELECT whats FROM eq_assinatura WHERE comunicado=? AND revogada_em=''").bind(id).all()).results || []).map((x) => x.whats));
     const faltam = (await eqPessoas_(env)).map((x) => x.whats).filter((w) => w !== c.autor && !leram.has(w));
-    const n = await eqAvisar_(env, faltam, '📌 Falta você confirmar: ' + c.titulo, 'Toque para ler e confirmar.', { comunicado: String(id) }, !!c.importante);
+    const n = await eqAvisar_(env, faltam, (Number(c.importante) >= 2 ? '🚨 URGENTE · ' : '📌 ') + 'Falta você confirmar: ' + c.titulo, 'Toque para ler e confirmar.', { comunicado: String(id), nivel: String(Number(c.importante) || 0) }, !!c.importante);
     return J({ ok: true, faltam: faltam.length, avisados: n });
   }
   if (p === '/equipe/sala' && req.method === 'GET') {
@@ -4899,7 +4917,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     if (!c) return J({ ok: false, erro: 'Comunicado não encontrado.' }, 404);
     if (!(eu.publica && (c.autor === eu.whats || eu.gestao))) return J({ ok: false, erro: 'Só quem publicou ou a gestão edita este comunicado.' }, 403);
     const titulo = b.titulo === undefined ? c.titulo : eqLimpo_(b.titulo, EQ_TITULO_MAX_), texto = b.texto === undefined ? c.texto : eqLimpo_(b.texto, EQ_TEXTO_MAX_);
-    const importante = b.importante === undefined ? c.importante : (b.importante ? 1 : 0);
+    const importante = eqNivel_(b, c.importante);
     if (!titulo) return J({ ok: false, erro: 'Escreva o título do comunicado.' }, 400);
     let anexo = c.anexo, anexoTipo = c.anexo_tipo;
     if (b.anexo === '') { anexo = ''; anexoTipo = ''; }
@@ -4913,7 +4931,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
       env.DB.prepare("UPDATE eq_assinatura SET revogada_em=? WHERE comunicado=? AND revogada_em=''").bind(agoraIso, id),
       env.DB.prepare('DELETE FROM eq_leitura WHERE comunicado=?').bind(id));
     await env.DB.batch(gravacoes);
-    if (b.reconfirmar) depois(async () => eqAvisar_(env, (await eqPessoas_(env)).map((x) => x.whats).filter((w) => w !== eu.whats), '✏️ Comunicado atualizado: ' + titulo, 'Mudou. Leia de novo e confirme.', { comunicado: String(id) }, !!importante));
+    if (b.reconfirmar) depois(async () => eqAvisar_(env, (await eqPessoas_(env)).map((x) => x.whats).filter((w) => w !== eu.whats), eqPrefixo_(importante) + '✏️ Comunicado atualizado: ' + titulo, 'Mudou. Leia de novo e confirme.', { comunicado: String(id), nivel: String(importante) }, !!importante));
     return J({ ok: true, id, editado: conteudoMudou ? agoraIso : c.editado_em, reconfirmar: !!b.reconfirmar });
   }
   if (p === '/equipe/comunicado/versoes' && req.method === 'GET') {
