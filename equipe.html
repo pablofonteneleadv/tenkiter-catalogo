@@ -107,6 +107,16 @@
   .eq-mais { width:40px; height:40px; margin:-6px -6px 0 0; }
   .card.imp.urgente { background:#fff4e8; border-left-width:6px; }
   .card.imp.urgente .eq-cab { color:var(--laranja-txt); }
+  /* 30/11 (auditoria): reações, editada/apagada, ✓✓ no privado, "Novas mensagens", busca e edição de tarefa */
+  .eq-reac { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+  .eq-reac button { min-height:32px; min-width:44px; padding:0 8px; border:1px solid var(--borda, #ddd); border-radius:16px; background:var(--branco); font:inherit; font-size:.85rem; cursor:pointer; }
+  .eq-reac button.minha { border-color:var(--laranja, #E67E22); background:#fff1df; font-weight:700; }
+  .eq-emojis { display:flex; gap:4px; width:100%; } .eq-emojis button { flex:1; min-width:40px; min-height:44px; font-size:1.2rem; border:1px solid var(--borda, #ddd); border-radius:12px; background:var(--branco); cursor:pointer; }
+  .bal.apagada .t { font-style:italic; color:#777; }
+  .bal .h .vis { margin-left:4px; font-weight:800; } .bal .h .vis.lida { color:var(--verde, #2e7d32); }
+  .eq-novas { align-self:center; font-size:.75rem; font-weight:800; color:var(--laranja-txt); background:#fff1df; border-radius:10px; padding:2px 10px; margin:4px 0; }
+  .eq-busca { display:flex; gap:6px; align-items:center; margin:0 0 6px; } .eq-busca input { flex:1; min-height:44px; }
+  .bal.escondida { display:none; }
   .bal.destaque, .card.destaque-card { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
   .eq-duvida .eq-com-topo h3 { margin:0; }
   html.embed header, html.embed .nav-inferior { display:none; }
@@ -134,7 +144,7 @@
   const hora = (iso) => { try { const d = new Date(iso), hoje = new Date(); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' }); return d.toDateString() === hoje.toDateString() ? h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Fortaleza' }) + ' ' + h; } catch (e) { return ''; } };
   const iniciais = (n) => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
   let estado = null, aba = 'comunicados', salaAberta = null, salaMsgs = [], timerSala = 0, timerLista = 0, tarefas = null;
-  let editandoDuvida = 0;
+  let editandoDuvida = 0, editandoTarefa = 0;
   const expandidos = new Set(), abrirTudo = /[?&]aberto=1/.test(location.search);   // só em memória
   /** Recolhe um item: os `fixos` primeiros filhos ficam à vista (título, situação); o resto abre ao tocar. */
   function dobrar(k, chave, fixos, forcar) {
@@ -643,6 +653,7 @@
     const lista = tarefas.slice().sort((a, b) => (!!a.feita - !!b.feita) || (b.atrasada - a.atrasada) || (b.minha - a.minha) || (b.id - a.id));
     if (!lista.length) app.appendChild(el('p', 'vazio', 'Nenhuma tarefa por enquanto.'));
     lista.forEach((t) => {
+      if (editandoTarefa === t.id && estado.eu.gestao) { const ke = el('article', 'card tarefa'); ke.dataset.tarefa = t.id; ke.appendChild(el('h3', '', 'Editar tarefa')); ke.appendChild(formTarefa(t)); app.appendChild(ke); return; }
       const k = el('article', 'card tarefa' + (t.atrasada ? ' imp' : '')); k.dataset.tarefa = t.id;
       const lb = el('label', 'lista-pessoas'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!t.feita; cb.disabled = !t.minha && !estado.eu.gestao;
       cb.setAttribute('aria-label', (t.feita ? 'Desmarcar: ' : 'Marcar como feita: ') + t.titulo);
@@ -664,17 +675,20 @@
       if (t.feita) k.appendChild(el('div', 'lido', '✔ feita por ' + t.feita.por + ' · ' + hora(t.feita.em)));
       if (t.feita && t.feita.prova) { const ver = botao('Ver foto de prova', 'tk-btn-texto', () => { ver.replaceWith(midiaEl('tarefa=' + t.id + '&dia=' + encodeURIComponent(t.feita.dia), 'imagem', 'Foto de prova: ' + t.titulo)); }); k.appendChild(ver); }
       else if (t.atrasada) k.appendChild(el('div', 'meta', '⚠ atrasada'));
-      if (estado.eu.gestao) k.appendChild(botao('Excluir', 'tk-btn-texto', async () => {
-        if (!confirm('Excluir a tarefa "' + t.titulo + '"? Ela sai da lista de todas.')) return;
-        const r = await api('/equipe/tarefa/apagar', 'POST', { tarefa: t.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; }
-        TKAviso.ok('Tarefa excluída.'); await carregarTarefas();
-      }));
+      if (estado.eu.gestao) { const lg = el('div', 'linha');
+        lg.appendChild(botao('Editar', 'tk-btn-sec', () => { editandoTarefa = t.id; pintar(); const c = app.querySelector('form[data-eq-form="tarefa-' + t.id + '"] input[name=titulo]'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); } }));
+        lg.appendChild(botao('Excluir', 'tk-btn-texto', async () => {
+          if (!confirm('Excluir a tarefa "' + t.titulo + '"? Ela sai da lista de todas.')) return;
+          const antes = tarefas; tarefas = tarefas.filter((x) => x.id !== t.id); k.remove(); TKAviso.ok('Tarefa excluída.');
+          const r = await api('/equipe/tarefa/apagar', 'POST', { tarefa: t.id }); if (!r.ok) { tarefas = antes; pintar(); TKAviso.erro(r.erro || 'Não consegui excluir agora. A tarefa voltou para a lista.'); }
+        })); k.appendChild(lg); }
       app.appendChild(k);
     });
   }
-  function formTarefa() {
-    const d = el('details', 'card'); d.dataset.eqDetails = 'tarefa'; d.appendChild(el('summary', '', '+ Nova tarefa'));
-    const f = el('form'); f.noValidate = true; f.dataset.eqForm = 'tarefa';
+  /** Nova tarefa, ou (com `t0`) editar a tarefa existente no próprio cartão (30/11, auditoria da Equipe). */
+  function formTarefa(t0) {
+    const d = t0 ? el('div') : el('details', 'card'); if (!t0) { d.dataset.eqDetails = 'tarefa'; d.appendChild(el('summary', '', '+ Nova tarefa')); }
+    const f = el('form'); f.noValidate = true; f.dataset.eqForm = t0 ? 'tarefa-' + t0.id : 'tarefa';
     const t = el('input', 'tk-campo'); t.name = 'titulo'; t.maxLength = 120; t.placeholder = 'O que fazer'; t.setAttribute('aria-label', 'Tarefa');
     const x = el('textarea', 'tk-campo'); x.name = 'detalhe'; x.maxLength = 2000; x.rows = 2; x.placeholder = 'Detalhes (opcional)'; x.setAttribute('aria-label', 'Detalhes da tarefa');
     const para = el('select', 'tk-campo'); para.name = 'para'; para.setAttribute('aria-label', 'Para quem');
@@ -684,10 +698,15 @@
     const prazo = el('input', 'tk-campo'); prazo.type = 'date'; prazo.name = 'prazo'; prazo.setAttribute('aria-label', 'Prazo (opcional)');
     const linha = el('div', 'linha'); [para, rep, prazo].forEach((n) => linha.appendChild(n));
     const pv = el('label', 'lista-pessoas'); const cp = el('input'); cp.type = 'checkbox'; cp.name = 'prova'; pv.appendChild(cp); pv.appendChild(document.createTextNode(' Pedir foto de prova ao concluir'));
-    const enviar = el('button', 'tk-btn-prim', 'Criar tarefa'); enviar.type = 'submit';
-    [t, x, linha, pv, enviar].forEach((n) => { f.appendChild(n); if (n !== enviar) n.style.marginBottom = '8px'; });
+    const enviar = el('button', 'tk-btn-prim', t0 ? 'Salvar' : 'Criar tarefa'); enviar.type = 'submit';
+    if (t0) { t.value = t0.titulo; x.value = t0.detalhe || ''; para.value = t0.paraId || 'todos'; rep.value = t0.repete || ''; prazo.value = t0.prazo || ''; cp.checked = !!t0.prova; }
+    const fim = t0 ? (() => { const l = el('div', 'linha'); l.appendChild(enviar); l.appendChild(botao('Cancelar', 'tk-btn-sec', () => { editandoTarefa = 0; rascunhos.delete(f.dataset.eqForm); pintar(); })); return l; })() : enviar;
+    [t, x, linha, pv, fim].forEach((n) => { f.appendChild(n); if (n !== fim) n.style.marginBottom = '8px'; });
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); if (!t.value.trim()) { TKAviso.aviso('Escreva a tarefa.'); t.focus(); return; }
+      if (t0) { enviar.disabled = true; const r = await api('/equipe/tarefa/editar', 'POST', { tarefa: t0.id, titulo: t.value, detalhe: x.value, para: para.value, repete: rep.value, prazo: prazo.value, prova: cp.checked }); enviar.disabled = false;
+        if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar agora. O que você escreveu continua aqui.'); return; }
+        concluirFormulario(f); editandoTarefa = 0; TKAviso.ok('Tarefa atualizada.'); await carregarTarefas(); pintar(); return; }
       enviar.disabled = true; const r = await api('/equipe/tarefa', 'POST', { titulo: t.value, detalhe: x.value, para: para.value, repete: rep.value, prazo: prazo.value, prova: cp.checked }); enviar.disabled = false;
       if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui criar agora.'); return; }
       TKAviso.ok('Tarefa criada. Quem vai fazer recebe o aviso no celular da loja.'); t.value = ''; x.value = ''; await carregarTarefas();
@@ -717,7 +736,12 @@
     if (window.TKCamadas) TKCamadas.empilhar('eq-sala', fecharSala);
     app.replaceChildren();
     const topo = el('div', 'topo-sala'); topo.appendChild(botao('‹ Voltar', 'tk-btn-texto', () => { if (window.TKCamadas && TKCamadas.aberta('eq-sala')) TKCamadas.desempilhar('eq-sala'); else fecharSala(); }));
-    topo.appendChild(el('h2', '', s.nome)); app.appendChild(topo);
+    topo.appendChild(el('h2', '', s.nome));
+    const busca = el('div', 'eq-busca'); busca.hidden = true; const bi = el('input', 'tk-campo'); bi.type = 'search'; bi.placeholder = 'Buscar nesta conversa'; bi.setAttribute('aria-label', 'Buscar nesta conversa'); const bn = el('span', 'meta');
+    bi.addEventListener('input', () => { const q = bi.value.trim().toLowerCase(); let n = 0; document.querySelectorAll('#eq-chat .bal').forEach((b) => { const ok = !q || b.textContent.toLowerCase().includes(q); b.classList.toggle('escondida', !ok); if (q && ok) n++; }); bn.textContent = q ? n + (n === 1 ? ' mensagem' : ' mensagens') : ''; });
+    busca.appendChild(bi); busca.appendChild(bn);
+    const lupa = botao('🔍', 'tk-btn-texto', () => { busca.hidden = !busca.hidden; if (!busca.hidden) bi.focus(); else { bi.value = ''; bi.dispatchEvent(new Event('input')); } }); lupa.setAttribute('aria-label', 'Buscar nesta conversa');
+    topo.appendChild(lupa); app.appendChild(topo); app.appendChild(busca);
     if (s.duvida) {
       const contexto = el('details'); contexto.open = !s.destacar;   /* com a dúvida citada na conversa, o resumo fica recolhido */ contexto.appendChild(el('summary', '', 'Dúvida de ' + s.duvida.autor_nome + (s.duvida.sigilo ? ' · Sigilo' : '')));
       contexto.appendChild(el('div', 'txt', s.duvida.texto)); app.appendChild(contexto);
@@ -730,7 +754,11 @@
     const mostrarResposta = () => { resp.replaceChildren(); if (!s.cita) { resp.hidden = true; return; } resp.hidden = false;
       const q = el('div', 'eq-cita'); q.appendChild(el('b', '', s.cita.autor)); q.appendChild(el('span', '', ' ' + resumoMsg(s.cita))); resp.appendChild(q);
       const x = botao('✕', 'tk-btn-texto', () => { s.cita = null; mostrarResposta(); }); x.setAttribute('aria-label', 'Não responder a esta mensagem'); resp.appendChild(x); };
-    s.responder = (m) => { s.cita = { id: m.id, autor: m.autor, texto: m.texto, anexo: m.anexo }; mostrarResposta(); t.focus(); };
+    s.responder = (m) => { s.edita = null; s.cita = { id: m.id, autor: m.autor, texto: m.texto, anexo: m.anexo }; mostrarResposta(); t.focus(); };
+    // editar a própria mensagem (até 15 min): o texto volta para a caixa; Enviar vira Salvar
+    s.editar = (m) => { s.cita = null; s.edita = m; t.value = m.texto || ''; e.textContent = 'Salvar'; resp.replaceChildren(); resp.hidden = false;
+      const q = el('div', 'eq-cita'); q.appendChild(el('b', '', 'Editando a mensagem')); resp.appendChild(q);
+      const x = botao('✕', 'tk-btn-texto', () => { s.edita = null; t.value = ''; e.textContent = 'Enviar'; mostrarResposta(); }); x.setAttribute('aria-label', 'Cancelar a edição'); resp.appendChild(x); t.focus(); };
     const enviar = async (corpo) => {
       // a mensagem aparece na hora ("enviando…") e é trocada pela do servidor quando ele confirma
       const pend = el('div', 'bal minha pendente'); if (corpo.texto) pend.appendChild(el('div', 't', corpo.texto)); pend.appendChild(el('div', 'h', corpo.anexo ? 'enviando o arquivo…' : 'enviando…'));
@@ -754,51 +782,80 @@
     [bf, bv, ba, t, e].forEach((n) => f.appendChild(n)); app.appendChild(resp); app.appendChild(f); mostrarResposta();
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault(); const texto = t.value.trim(); if (!texto) return;
+      if (s.edita) { const m = s.edita; e.disabled = true; const r = await api('/equipe/mensagem/editar', 'POST', { msg: m.id, texto }); e.disabled = false;
+        if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar a edição.'); return; }
+        s.edita = null; t.value = ''; e.textContent = 'Enviar'; mostrarResposta(); await atualizarSala(); return; }
       t.value = ''; t.focus(); await enviar({ texto });
     });
     if (s.duvida && salaAberta === s) t.focus({ preventScroll: true });
     if (s.cita) t.focus({ preventScroll: true });
     await atualizarSala();
   }
+  const EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
+  async function reagir(id, emoji) { const r = await api('/equipe/mensagem/reagir', 'POST', { msg: id, emoji }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui reagir agora.'); return; } await atualizarSala(); }
+  /** Uma mensagem na conversa (também usada para trocar a mensagem que mudou: reação, edição, apagada). */
+  function bolha(m, s) {
+    const grupo = !String(s.id).startsWith('p:') && !s.com;
+    const b = el('div', 'bal' + (m.minha ? ' minha' : '') + (m.apagada ? ' apagada' : '')); if (!m.minha && grupo) b.appendChild(el('div', 'quem', m.autor));
+    b.dataset.msg = m.id;
+    if (m.apagada) { b.appendChild(el('div', 't', '🚫 Mensagem apagada')); b.appendChild(el('div', 'h', hora(m.em))); return b; }
+    if (m.encaminhada) b.appendChild(el('div', 'meta', '↪ Encaminhada'));
+    if (m.cita) { const q = el('div', 'eq-cita'); q.appendChild(el('b', '', m.cita.autor + (m.cita.de ? ' · ' + m.cita.de : ''))); q.appendChild(el('span', '', ' ' + resumoMsg(m.cita))); b.appendChild(q); }
+    if (m.anexo) b.appendChild(midiaEl('msg=' + m.id, m.anexo, (m.anexo === 'imagem' ? 'Foto' : m.anexo === 'vídeo' ? 'Vídeo' : 'Áudio') + ' de ' + m.autor));
+    if (m.texto) b.appendChild(el('div', 't', m.texto));
+    const h = el('div', 'h', hora(m.em) + (m.editada ? ' · editada' : ''));
+    if (m.minha && !grupo) { const v = el('span', 'vis', '✓'); v.dataset.vis = '1'; h.appendChild(v); }   // privado: ✓ enviada, ✓✓ lida
+    b.appendChild(h);
+    if ((m.reacoes || []).length) { const rc = el('div', 'eq-reac'); m.reacoes.forEach((x) => { const bt = botao(x.emoji + ' ' + x.n, x.minha ? 'minha' : '', (ev) => { ev.stopPropagation(); reagir(m.id, x.emoji); }); bt.setAttribute('aria-label', x.emoji + ' de ' + x.nomes.join(', ') + (x.minha ? '. Toque para tirar a sua' : '. Toque para reagir igual')); bt.title = x.nomes.join(', '); rc.appendChild(bt); }); b.appendChild(rc); }
+    // Tocar na mensagem: reações rápidas, Responder, Responder em privado, Encaminhar, Editar (15 min) e Apagar.
+    b.tabIndex = 0; b.setAttribute('role', 'button'); b.setAttribute('aria-label', 'Mensagem de ' + m.autor + ': opções');
+    const abrirAcoes = () => {
+      const ja = b.nextElementSibling && b.nextElementSibling.classList.contains('eq-acoes'); document.querySelectorAll('.eq-acoes').forEach((x) => x.remove()); if (ja) return;
+      const ac = el('div', 'eq-acoes' + (m.minha ? ' minha' : ''));
+      const em = el('div', 'eq-emojis'); EMOJIS.forEach((x) => { const be = botao(x, '', () => { ac.remove(); reagir(m.id, x); }); be.setAttribute('aria-label', 'Reagir com ' + x); em.appendChild(be); }); ac.appendChild(em);
+      ac.appendChild(botao('Responder', 'tk-btn-sec', () => { ac.remove(); s.responder(m); }));
+      if (grupo && !m.minha && m.de) ac.appendChild(botao('Responder em privado', 'tk-btn-sec', () => { ac.remove(); abrirSala({ com: m.de, nome: m.autor, cita: { id: m.id, autor: m.autor, texto: m.texto, anexo: m.anexo } }); }));
+      ac.appendChild(botao('Encaminhar', 'tk-btn-sec', () => { ac.remove(); encaminhar(m); }));
+      if (m.minha && m.texto && !m.encaminhada && Date.now() - Date.parse(m.em) < 15 * 60000) ac.appendChild(botao('Editar', 'tk-btn-sec', () => { ac.remove(); s.editar(m); }));
+      if (m.minha || (estado.eu.gestao && grupo)) ac.appendChild(botao('Excluir', 'tk-btn-texto', async () => {
+        ac.remove(); if (!confirm('Excluir esta mensagem para todos? No lugar dela aparece "Mensagem apagada". Não dá para desfazer.')) return;
+        const r = await api('/equipe/mensagem/apagar', 'POST', { msg: m.id }); if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui excluir agora.'); return; } await atualizarSala();
+      }));
+      b.after(ac);
+    };
+    b.addEventListener('click', (ev) => { if (ev.target.closest('audio, video, img, .eq-reac')) return; abrirAcoes(); });
+    b.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrirAcoes(); } });
+    return b;
+  }
+  function marcarLidas(s) { document.querySelectorAll('#eq-chat .bal.minha').forEach((b) => { const v = b.querySelector('[data-vis]'); if (!v) return; const lida = Number(b.dataset.msg) <= (s.lidoOutro || 0); v.textContent = lida ? '✓✓' : '✓'; v.classList.toggle('lida', lida); v.setAttribute('aria-label', lida ? 'lida' : 'enviada'); }); }
   async function atualizarSala() {
     clearTimeout(timerSala); const s = salaAberta; if (!s) return;
     const ult = salaMsgs.length ? salaMsgs[salaMsgs.length - 1].id : 0;
-    const r = await api('/equipe/sala?' + (s.com ? 'com=' + encodeURIComponent(s.com) : 'id=' + encodeURIComponent(s.id)) + '&depois=' + ult);
+    const r = await api('/equipe/sala?' + (s.com ? 'com=' + encodeURIComponent(s.com) : 'id=' + encodeURIComponent(s.id)) + '&depois=' + ult + (ult && s.alt ? '&alt=' + encodeURIComponent(s.alt) : ''));
     if (salaAberta !== s) return;
     if (r.ok) {
       if (r.sala && !s.com) s.id = r.sala;
       const chat = document.getElementById('eq-chat'); if (!chat) return;
+      const primeira = !s.carregou; s.carregou = true; if (r.agora) s.alt = r.agora; s.lidoOutro = r.lidoOutro || 0;
       if (!salaMsgs.length && !r.mensagens.length) chat.replaceChildren(el('p', 'vazio', 'Nenhuma mensagem ainda. Escreva a primeira.'));
       if (r.mensagens.length && !salaMsgs.length) chat.replaceChildren();
       // 29/11: o envio e a atualização automática podem buscar as novidades ao mesmo tempo; cada mensagem aparece uma vez só.
       const vistos = new Set(salaMsgs.map((x) => x.id));
       r.mensagens = r.mensagens.filter((m) => !vistos.has(m.id) && !chat.querySelector('.bal[data-msg="' + m.id + '"]'));
+      // 30/11: ao abrir, marca onde começam as mensagens que a pessoa ainda não tinha visto
+      let novasEl = null;
       r.mensagens.forEach((m) => {
-        const b = el('div', 'bal' + (m.minha ? ' minha' : '')); if (!m.minha && !String(s.id).startsWith('p:') && !s.com) b.appendChild(el('div', 'quem', m.autor));
-        b.dataset.msg = m.id;
-        if (m.encaminhada) b.appendChild(el('div', 'meta', '↪ Encaminhada'));
-        if (m.cita) { const q = el('div', 'eq-cita'); q.appendChild(el('b', '', m.cita.autor + (m.cita.de ? ' · ' + m.cita.de : ''))); q.appendChild(el('span', '', ' ' + resumoMsg(m.cita))); b.appendChild(q); }
-        if (m.anexo) b.appendChild(midiaEl('msg=' + m.id, m.anexo, (m.anexo === 'imagem' ? 'Foto' : m.anexo === 'vídeo' ? 'Vídeo' : 'Áudio') + ' de ' + m.autor));
-        if (m.texto) b.appendChild(el('div', 't', m.texto)); b.appendChild(el('div', 'h', hora(m.em)));
-        // Tocar na mensagem mostra Responder, Responder em privado (no grupo, mensagem de outra pessoa) e Encaminhar.
-        const grupo = !String(s.id).startsWith('p:') && !s.com;
-        b.tabIndex = 0; b.setAttribute('role', 'button'); b.setAttribute('aria-label', 'Mensagem de ' + m.autor + ': opções');
-        const abrirAcoes = () => {
-          const ja = b.nextElementSibling && b.nextElementSibling.classList.contains('eq-acoes'); document.querySelectorAll('.eq-acoes').forEach((x) => x.remove()); if (ja) return;
-          const ac = el('div', 'eq-acoes' + (m.minha ? ' minha' : ''));
-          ac.appendChild(botao('Responder', 'tk-btn-sec', () => { ac.remove(); s.responder(m); }));
-          if (grupo && !m.minha && m.de) ac.appendChild(botao('Responder em privado', 'tk-btn-sec', () => { ac.remove(); abrirSala({ com: m.de, nome: m.autor, cita: { id: m.id, autor: m.autor, texto: m.texto, anexo: m.anexo } }); }));
-          ac.appendChild(botao('Encaminhar', 'tk-btn-sec', () => { ac.remove(); encaminhar(m); }));
-          b.after(ac);
-        };
-        b.addEventListener('click', (ev) => { if (ev.target.closest('audio, video, img')) return; abrirAcoes(); });
-        b.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrirAcoes(); } });
-        chat.appendChild(b);
+        if (primeira && !novasEl && r.lidoAntes && m.id > r.lidoAntes && !m.minha) { novasEl = el('div', 'eq-novas', 'Novas mensagens'); chat.appendChild(novasEl); }
+        chat.appendChild(bolha(m, s));
       });
+      // mensagens já na tela que mudaram (reação, edição, apagada): troca no lugar, sem mexer na rolagem
+      (r.alteradas || []).forEach((m) => { const velho = chat.querySelector('.bal[data-msg="' + m.id + '"]'); if (velho) { const aberto = velho.nextElementSibling && velho.nextElementSibling.classList.contains('eq-acoes'); if (!aberto) velho.replaceWith(bolha(m, s)); } const k = salaMsgs.findIndex((x) => x.id === m.id); if (k >= 0) salaMsgs[k] = m; });
+      marcarLidas(s);
       if (r.mensagens.length) {
         salaMsgs = salaMsgs.concat(r.mensagens);
         const alvo = s.destacar ? chat.querySelector('.bal[data-msg="' + s.destacar + '"]') : null;
         if (alvo) { s.destacar = 0; alvo.classList.add('destaque'); alvo.scrollIntoView({ block: 'center' }); setTimeout(() => alvo.classList.remove('destaque'), 4000); }
+        else if (novasEl) novasEl.scrollIntoView({ block: 'start' });
         else window.scrollTo(0, document.body.scrollHeight);
       }
     } else if (r.semSessao || r.semPermissao) { falhaDeConta(r); if (!getSessao() || r.semPermissao || r.trocou) return; }

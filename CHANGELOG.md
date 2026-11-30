@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.6.0 — Equipe: auditoria e recursos que faltavam nas conversas e tarefas
+
+- **Pedido do Pablo (30/11):** auditoria do módulo Equipe inteiro e implementação do que faltava, comparando com apps de comunicação de equipes de loja (Connecteam, Beekeeper, Zenzap, WorkJam).
+- **Reações** nas mensagens (👍 ❤️ 😂 😮 🙏 ✅): tocar na mensagem mostra as reações rápidas; embaixo aparece "👍 2" (tocar de novo tira a sua; segurar o dedo/mouse mostra quem reagiu).
+- **Editar a própria mensagem** nos primeiros 15 minutos (aparece "editada") e **excluir** (a própria, ou a gestão nos grupos): fica "🚫 Mensagem apagada" para todos; a foto/vídeo/áudio deixa de ser servido.
+- **Mudanças chegam sozinhas:** reação, edição e exclusão numa mensagem antiga aparecem para quem está com a conversa aberta, sem recarregar.
+- **✓ / ✓✓ no privado:** a mensagem fica com ✓✓ verde quando a outra pessoa abriu a conversa.
+- **"Novas mensagens":** ao abrir uma conversa, a tela marca e leva até a primeira mensagem que a pessoa ainda não tinha visto.
+- **Buscar nesta conversa** (🔍 no topo).
+- **Tarefas:** a gestão **edita** a tarefa (título, detalhe, para quem, prazo, repetição, foto de prova) sem apagar e recriar; excluir tarefa some na hora, sem recarregar.
+- Testes: `worker_equipe.js` 169 ok; `equipe_ui.py` 229 ok; `equipe_sessao_ui.py` 5 ok.
+
 ## 8.5.7 — Equipe não se refaz sozinha: digitar, excluir e falha passageira
 
 - **Relato do Pablo (30/11):** ao excluir um comunicado a tela recarregava; ao começar um novo, ela se refazia várias vezes e o que estava sendo escrito sumia.
