@@ -48,6 +48,8 @@ function d1() {
   // cria as tabelas pelo webhook de inicializacao (mesmo caminho da producao)
   await w.fetch(new Request('https://ig.test/wh/wafly/1/inicial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), env, {});
 
+  // 8.6.3: "cache frio" = sem o cache da borda E sem a conferência guardada do Mensageiro no D1.
+  const frio = async () => { cacheMem.clear(); try { await DB.prepare('DELETE FROM sessao_cache').run(); } catch (e) { /* tabela ainda não criada */ } };
   const cfg = (k, v) => DB.prepare('INSERT OR REPLACE INTO cfg (chave, valor) VALUES (?, ?)').bind(k, v).run();
   // mesmas chaves/formatos que a tela de Conexões grava (JSON validado por validarWafly_)
   await cfg('wafly_1', JSON.stringify({ instance: 'inst001abc', token: 'token123456', clientToken: 'client123456' }));
@@ -72,7 +74,7 @@ function d1() {
   const B = async (m, p, corpo, sess, whats) => { const r = await w.fetch(ped2(m, p, corpo, sess, whats), env, {}); return { r, j: await r.json().catch(() => null) }; };
   const cx = await novaConv('whatsapp1', '5588911112222', 'Cliente Rápido');
   console.log('--- equipe (sem Admin total), cache frio: UMA conferência de sessão por envio ---');
-  cacheMem.clear(); sessaoChamadas = 0;
+  await frio(); sessaoChamadas = 0;
   let t0 = Date.now();
   const e1 = await B('POST', '/msg/enviar', { conversa: cx, texto: 'Oi, tudo bem?', idLocal: 'rapido-0001-20261108' }, 'tk2.equipe');
   const t1 = Date.now() - t0;
@@ -87,14 +89,14 @@ function d1() {
   chk('com o cache aquecido, 0 consultas de sessão', sessaoChamadas === 0, sessaoChamadas);
   chk('e fica mais rápido que o primeiro', t2 < t1, [t1, t2]);
   console.log('--- a leitura (GET) aquece o cache para o envio ---');
-  cacheMem.clear(); sessaoChamadas = 0;
+  await frio(); sessaoChamadas = 0;
   await B('GET', '/msg/contagem', null, 'tk2.equipe');
   const antes = sessaoChamadas; sessaoChamadas = 0;
   const e3 = await B('POST', '/msg/enviar', { conversa: cx, texto: 'Mais uma', idLocal: 'rapido-0003-20261108' }, 'tk2.equipe');
   chk('o GET aqueceu o cache (1 consulta)', antes === 1, antes);
   chk('o envio logo depois não consulta de novo', e3.r.status === 200 && sessaoChamadas === 0, sessaoChamadas);
   console.log('--- admin e sessões inválidas ---');
-  cacheMem.clear(); sessaoChamadas = 0;
+  await frio(); sessaoChamadas = 0;
   const e4 = await B('POST', '/msg/enviar', { conversa: cx, texto: 'Admin enviando', idLocal: 'rapido-0004-20261108' }, 'tk2.admin');
   chk('admin: envio funciona com 1 consulta', e4.r.status === 200 && e4.j && e4.j.ok && sessaoChamadas === 1, [e4.r.status, sessaoChamadas]);
   const e5 = await B('POST', '/msg/enviar', { conversa: cx, texto: 'x', idLocal: 'rapido-0005-20261108' }, 'tk2.invalida');
@@ -102,12 +104,12 @@ function d1() {
   const e6 = await B('POST', '/msg/enviar', { conversa: cx, texto: 'x', idLocal: 'rapido-0006-20261108' }, 'sem-prefixo');
   chk('sem sessão no formato continua barrado (401)', e6.r.status === 401, e6.r.status);
   console.log('--- ações de acesso NÃO usam o cache ---');
-  cacheMem.clear(); sessaoChamadas = 0;
+  await frio(); sessaoChamadas = 0;
   await B('GET', '/msg/contagem', null, 'tk2.equipe'); sessaoChamadas = 0;
   await B('POST', '/msg/config', { assinatura: false }, 'tk2.equipe');
   chk('/msg/config confere a sessão na hora (sem cache)', sessaoChamadas === 1, sessaoChamadas);
   console.log('--- Postagens (29/11): agendar e cancelar aproveitam a sessão conferida; regras conferem ao vivo ---');
-  cacheMem.clear(); sessaoChamadas = 0;
+  await frio(); sessaoChamadas = 0;
   await B('GET', '/posts', null, 'tk2.admin');
   await B('POST', '/post/previsao-ig', { n: 1, tipo: 'story', canal: 'instagram', quando: 'sequencia' }, 'tk2.admin');
   await B('POST', '/post/cancelar-lote', { ids: [999999] }, 'tk2.admin');

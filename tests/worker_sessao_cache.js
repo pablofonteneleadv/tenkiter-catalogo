@@ -182,10 +182,16 @@ const cenarios = String.raw`
   chk("SESSAO_CACHE='off' volta a conferir ao vivo em toda leitura e não grava", vivas === v1 + 2 && (await linhas()).length === n0, { vivas, v1 });
   delete env.SESSAO_CACHE;
 
-  // fora da Esteira nada muda (Mensageiro continua com o cache da borda)
+  // 8.6.3: Mensageiro e Equipe têm cada um a SUA linha (chave própria, nunca a da Esteira) e não esperam o Apps Script na rotina
   const antesMsg = (await linhas()).length;
   await Q(PABLO, '/msg/acesso'); await esperar();
-  chk('rotas fora da Esteira não passam pela linha do D1', (await linhas()).length === antesMsg);
+  chk('o Mensageiro grava a própria linha, separada da Esteira', (await linhas()).length === antesMsg + 1, { antes: antesMsg, depois: (await linhas()).length });
+  const vMsg = vivas; await Q(PABLO, '/msg/acesso'); await Q(PABLO, '/msg/acesso');
+  chk('leituras seguintes do Mensageiro não esperam o Apps Script', vivas === vMsg, { vivas, vMsg });
+  const xe = await Q(PABLO, '/equipe/inicio'); await esperar(); chk('a Equipe responde normalmente', xe.status === 200 && xe.j && xe.j.ok);
+  chk('a Equipe grava a própria linha, separada do Mensageiro e da Esteira', (await linhas()).length === antesMsg + 2);
+  const vEq = vivas; await Q(PABLO, '/equipe/inicio');
+  chk('leituras seguintes da Equipe não esperam o Apps Script', vivas === vEq, { vivas, vEq });
   console.log(ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });
 `;

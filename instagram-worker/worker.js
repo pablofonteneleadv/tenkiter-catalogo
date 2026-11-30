@@ -276,7 +276,8 @@ const RH_TOKEN_ = 'tenkiter2026';   // token compartilhado já público no site 
 /* 29/11/2026 (pedido do Pablo): ações do dia a dia das Postagens aproveitam a sessão conferida nos últimos 2 min (como as leituras e as Mensagens).
  * Antes cada toque (agendar, cancelar, mover) esperava ~3 s do Apps Script. Regras e retomar o Instagram continuam conferindo ao vivo. */
 const POST_ROTINA_ = new Set(['/post', '/post/cancelar', '/post/cancelar-lote', '/post/previsao-ig', '/post/reagendar', '/post/reagendar-lote', '/post/proximo', '/post/mover', '/post/feito', '/post/consultar', '/post/repostar', '/fotos/acao']);
-const MSG_ROTINA_POST_ = new Set(['/equipe/mensagem', '/equipe/mensagem/reagir', '/equipe/mensagem/editar', '/equipe/mensagem/apagar', '/equipe/lido', '/equipe/anexo', '/equipe/tarefa/feita', '/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
+/* 8.6.3: lista SÓ do Mensageiro. A Equipe tem regra própria (EQ_SEMPRE_AO_VIVO_) e nunca entra aqui: um módulo não depende da lista do outro. */
+const MSG_ROTINA_POST_ = new Set(['/msg/enviar', '/msg/lida', '/msg/encerrar', '/msg/dono', '/msg/presenca', '/msg/iniciar', '/msg/rotular', '/msg/notas', '/msg/ficha', '/msg/pessoa', '/msg/contexto', '/msg/anexo', '/msg/agendar', '/msg/acompanhamento']);
 function permissoes(env, req, medir, ctx) {
   let m = PERMS_MEMO_.get(req);
   if (!m) { m = permissoesConferir_(env, req, medir, ctx); PERMS_MEMO_.set(req, m); }
@@ -292,8 +293,20 @@ function permissoes(env, req, medir, ctx) {
  *  - toda conferência ao vivo da Esteira (inclusive a de sincronizar, a cada 30 s no app) renova ou apaga a linha;
  *  - a chave é um hash de WhatsApp+sessão: outra sessão, outro WhatsApp ou sessão inválida nunca acertam a linha, e o token não é guardado. */
 /* 29/11/2026 (pedido do Pablo): abrir a Equipe era lento porque cada abertura conferia a sessão no Apps Script (~3 s).
- * As leituras da Equipe usam a mesma conferência guardada da Esteira (até 10 min, revalidada em segundo plano a cada 30 s). */
-const EQ_LEITURAS_RAPIDAS_ = new Set(['/equipe/inicio', '/equipe/tarefas', '/equipe/duvidas', '/equipe/contagem', '/equipe/sala']);
+ * Desde 8.6.3 a Equipe tem a SUA conferência guardada (chave própria, leituras e escritas do dia a dia; ver SESSAO_MODULOS_). */
+/* 8.6.3 (auditoria 30/11, solução definitiva): Mensageiro e Equipe usam a conferência guardada no D1 em TODA rotina (leituras e escritas do dia a dia),
+ * cada módulo com a SUA chave (nunca a da Esteira nem a do outro). O Apps Script sai do caminho da tela: a conferência ao vivo corre em segundo plano
+ * (mesmas regras da Esteira: até 10 min, revalidada a cada 30 s; sessão ou acesso que caiu invalida a linha e o pedido seguinte é recusado).
+ * Só a configuração da Equipe confere sempre ao vivo. */
+const EQ_SEMPRE_AO_VIVO_ = new Set(['/equipe/config']);
+const SESSAO_MODULOS_ = { est: 'est-sessao-v1', eq: 'eq-sessao-v1', msg: 'msg-sessao-v1' };
+function sessaoModulo_(caminho) { return caminho.startsWith('/esteira/') ? 'est' : caminho.startsWith('/equipe/') ? 'eq' : caminho.startsWith('/msg/') ? 'msg' : ''; }
+function sessaoRotinaRapida_(modulo, metodo, caminho) {
+  if (modulo === 'est') return (metodo === 'GET' && EST_LEITURAS_RAPIDAS_.has(caminho)) || (metodo === 'POST' && caminho === '/esteira/medida');
+  if (modulo === 'eq') return metodo === 'GET' || (metodo === 'POST' && !EQ_SEMPRE_AO_VIVO_.has(caminho));
+  if (modulo === 'msg') return metodo === 'GET' || (metodo === 'POST' && MSG_ROTINA_POST_.has(caminho));
+  return false;
+}
 const EST_LEITURAS_RAPIDAS_ = new Set(['/esteira/aquecer', '/esteira/hoje', '/esteira/hoje/primeiros', '/esteira/hoje/tarefas', '/esteira/fotos', '/esteira/caixa', '/esteira/preparacao']);
 const SESSAO_FRESCA_MS_ = 600000, SESSAO_REVALIDA_MS_ = 30000, SESSAO_REVALIDA_RESERVA_MS_ = 20000;
 const SESSAO_ESQUEMAS_ = new WeakSet();
@@ -365,9 +378,9 @@ async function permissoesConferir_(env, req, medir = (_, executar) => executar()
   let caminho = ''; try { caminho = new URL(req.url).pathname; } catch (e) { /* sem caminho: confere na hora */ }
   const esteira = caminho.startsWith('/esteira/');
   // SESSAO_CACHE='off' (variável do Worker) desliga o aproveitamento e volta a conferir ao vivo em toda requisição.
-  const equipeLeitura = req.method === 'GET' && EQ_LEITURAS_RAPIDAS_.has(caminho);
-  const chaveD1 = (esteira || equipeLeitura) && env.DB && env.SESSAO_CACHE !== 'off' ? await sha('est-sessao-v1|' + whats + '|' + sessao) : null;
-  if (chaveD1 && ((req.method === 'GET' && (EST_LEITURAS_RAPIDAS_.has(caminho) || equipeLeitura)) || (req.method === 'POST' && caminho === '/esteira/medida'))) {
+  const modulo = sessaoModulo_(caminho);
+  const chaveD1 = modulo && env.DB && env.SESSAO_CACHE !== 'off' ? await sha(SESSAO_MODULOS_[modulo] + '|' + whats + '|' + sessao) : null;
+  if (chaveD1 && sessaoRotinaRapida_(modulo, req.method, caminho)) {
     try {
       await sessaoCacheEsquema_(env);
       const linha = await medir('sessao_cache_leitura', () => env.DB.prepare('SELECT dados, em FROM sessao_cache WHERE chave=?').bind(chaveD1).first());
@@ -388,7 +401,8 @@ async function permissoesConferir_(env, req, medir = (_, executar) => executar()
     } catch (e) { /* cache é conforto: segue para a conferência ao vivo */ }
   }
   const chave = esteira ? null : new Request('https://sessao.invalid/v4/' + (await sha(whats + '|' + sessao)));
-  const podeCache = !esteira && !req.url.includes('/esteira/') && (req.method === 'GET' || (req.method === 'POST' && (MSG_ROTINA_POST_.has(caminho) || POST_ROTINA_.has(caminho))));
+  // 8.6.3: com a linha própria do módulo no D1, o cache da borda (compartilhado entre módulos pela mesma chave) não é usado.
+  const podeCache = !chaveD1 && !esteira && !req.url.includes('/esteira/') && (req.method === 'GET' || (req.method === 'POST' && (MSG_ROTINA_POST_.has(caminho) || POST_ROTINA_.has(caminho))));
   const cache = chave ? caches.default : null, g = podeCache ? await cache.match(chave) : null;
   if (g) { const v = await g.json(); v.permissoes.msgPerfis = v.perfis; v.permissoes.msgNome = v.nome || ''; v.permissoes.acessosConfiguraveis = v.configuraveis === true;v.permissoes.msgModelos=v.msgModelos||{}; return v.permissoes; }
   const inicioVivo = sessaoRelogio_();

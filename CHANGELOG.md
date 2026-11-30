@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.6.3 — Sessão estável: Mensageiro e Equipe sem esperar o Apps Script (fase 1 da auditoria de 30/11)
+
+- **Causa de fundo (auditoria 30/11):** cada conferência de sessão no Apps Script devolve um código novo (prazo de 30 dias contado daquele segundo) e as telas gravavam esse código. O servidor guarda a conferência pelo código: código novo = nova ida ao Apps Script (~3 s), Mensageiro reiniciando e o app recarregando.
+- **Site (`common.js`):** regra única `sessaoPrecisaTrocar` — depois de uma conferência, o código guardado só é trocado quando o atual está a menos de 7 dias de vencer (ou não é tk3). Login e troca de conta continuam gravando direto. `treinamentos.html` segue a mesma regra.
+- **Worker:** Mensageiro e Equipe usam a conferência guardada no D1 em toda rotina (leituras e escritas), cada módulo com a SUA chave (`eq-sessao-v1`, `msg-sessao-v1`; Esteira continua `est-sessao-v1`). A lista de rotas do Mensageiro não tem mais rotas da Equipe. Só `/equipe/config` e as ações de configuração do Mensageiro conferem sempre ao vivo. Sessão ou acesso que caiu continua invalidando a linha (revalidação em segundo plano a cada 30 s).
+- **Apps Script (Cofre, publicação manual):** catálogo 4.35 e RH 3.43 devolvem o MESMO código enquanto faltarem 7 dias ou mais (`acSessaoEstavel_`, bandeira `sessaoEstavel`).
+- Testes: novo `tests/sessao_estavel.js` (simula o Apps Script real trocando o código: falha na 8.6.2, passa agora); `worker_sessao_cache` com Mensageiro e Equipe em linhas próprias; `worker_mensagens_rapido` com "cache frio" incluindo o D1.
+
 ## 8.6.2 — App 2.6.8: enviar mensagem não recarrega mais o Mensageiro
 
 - **Relato do Pablo (30/11):** ao enviar uma mensagem, a tela ficava cinza, recarregava e aparecia "Uma mensagem guardada neste aparelho não foi enviada" (a mensagem tinha saído).

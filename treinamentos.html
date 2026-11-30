@@ -740,8 +740,11 @@ async function restaurarSessaoServidor(respPronta){
   }
   var entry = entryFromServerUser(resp.usuario, resp.sessao);
   state.user = userFromRosterEntry(entry);
-  ls_set('tm_session', { whatsapp: entry.whatsapp, sessao: resp.sessao });
-  try { window.dispatchEvent(new Event('tk:sessao')); } catch (e) {}   // v4.10: avisa a barra inferior/menus (sessão compartilhada)
+  // 8.6.3: só grava (e avisa as outras telas) se o código precisa mesmo trocar; senão Mensagens e Equipe perdiam o que já tinham conferido.
+  if (typeof sessaoPrecisaTrocar !== 'function' || sessaoPrecisaTrocar(sess.sessao, resp.sessao) || normWhats(sess.whatsapp) !== normWhats(entry.whatsapp)) {
+    ls_set('tm_session', { whatsapp: entry.whatsapp, sessao: resp.sessao });
+    try { window.dispatchEvent(new Event('tk:sessao')); } catch (e) {}
+  }   // v4.10: avisa a barra inferior/menus (sessão compartilhada)
   return true;
 }
 
@@ -3589,7 +3592,7 @@ function telaSemConexao_(){
 
 })();
 </script>
-<script src="common.js?v=7.97.0"></script>
+<script src="common.js?v=8.6.3"></script>
 <script src="medida-abertura.js?v=7.96.14" defer></script>
 <script src="padrao-dados.js?v=7.57.0"></script>
 <script src="icones.js?v=7.17.0"></script>
