@@ -55,7 +55,9 @@ class MainActivity:Activity(),InboxView.Events {
                     scope.launch(Dispatchers.IO){runCatching{repo.presence(id,state,peek,sequence){activityVisible&&nativeVisible&&repo.store.generation==generation}}}}};handler.postDelayed(this,4000)}}
     private val changes=object:BroadcastReceiver(){override fun onReceive(c:Context?,i:Intent?){render()}}
     /** 2.6.0: trocou a pessoa do celular — o site desta tela recarrega com a pessoa nova; as conversas nativas seguem a sessão nova. */
-    private val pessoaMudou=object:BroadcastReceiver(){override fun onReceive(c:Context?,i:Intent?){seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();web?.let{w->if(trusted(w.url))w.reload()};render()}}
+    private var donoTela:String?=null
+    private val pessoaMudou=object:BroadcastReceiver(){override fun onReceive(c:Context?,i:Intent?){val atual=Pessoas.ativa(this@MainActivity);if(atual!=null&&atual.owner==donoTela&&(atual.adminTotal||atual.mensagens!=false)){render();return};donoTela=atual?.owner;   // 2.6.8: mesma pessoa e com acesso: não recarrega (antes, enviar uma mensagem podia deixar a tela cinza e recarregar)
+seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();web?.let{w->if(trusted(w.url))w.reload()};render()}}
     private val clicks=object:INotificationClickListener{override fun onClick(event:INotificationClickEvent){runOnUiThread{pendingClick=event.notification.additionalData?.optLong("conversa",0)?:0;pendingPeek=event.result.actionId!="abrir";openGeneration++;if(::inbox.isInitialized){peeking=pendingPeek;conversation=pendingClick;pendingClick=0;if(setup==null)full(conversation);sync()}}}}
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun trusted(url:String?)=try{val u=Uri.parse(url);u.scheme=="https"&&u.host=="tenkitermodas.com.br"&&u.path=="/admin.html"}catch(_:Exception){false}
@@ -71,6 +73,7 @@ class MainActivity:Activity(),InboxView.Events {
         }
         inbox=InboxView(this,this);administration=NativeAdministration(this,scope,repo,{select(it)},{render()});tools=NativeTools(this,scope,repo,{conversation},{online&&!peeking},{inbox.insert(it)},{render()},{select(it)},{full(it)},{ids,action->inbox.selectionDone();if(conversation in ids&&action in listOf("nao_lidas","encerrar"))back()},{action,id->when(action){"pessoa"->administration.person(id);"settings"->administration.settings();"copy"->administration.copyConversation(id);"export"->administration.exportForm(id,inbox.channelCode())}});root.addView(inbox,FrameLayout.LayoutParams(-1,-1));setContentView(root)
         ContextCompat.registerReceiver(this,changes,IntentFilter(NativeRepository.CHANGED),ContextCompat.RECEIVER_NOT_EXPORTED)
+        donoTela=Pessoas.ativa(this)?.owner
         ContextCompat.registerReceiver(this,pessoaMudou,IntentFilter(Pessoas.MUDOU),ContextCompat.RECEIVER_NOT_EXPORTED)
         OneSignal.Notifications.addClickListener(clicks)
         intent?.getLongExtra(EXTRA_CONVERSA,0L)?.takeIf{it>0&&pendingClick<=0}?.let{pendingClick=it;pendingPeek=intent.getBooleanExtra(EXTRA_ESPIAR,false)}   // 2.5.5: veio do toque na notificação

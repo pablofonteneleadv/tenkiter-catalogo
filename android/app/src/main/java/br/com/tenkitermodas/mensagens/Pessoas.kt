@@ -222,7 +222,10 @@ object Pessoas {
     @Synchronized fun guardarAcessoMensagens(c: Context, a: NativeAuth, permitido: Boolean): Boolean {
         val l = lista(c).toMutableList(); val i = l.indexOfFirst { it.owner == a.owner && it.session == a.session }
         if (i < 0 || l[i].mensagens == permitido) return false
-        l[i] = l[i].copy(mensagens = permitido); gravarLista(c, l); avisar(c); return true
+        val antes = l[i].mensagens
+        l[i] = l[i].copy(mensagens = permitido); gravarLista(c, l)
+        if (!permitido || antes == false) avisar(c)   // 2.6.8: confirmar um acesso que já se supunha não recarrega as telas
+        return true
     }
 
     @Synchronized fun renovarSessaoMensagens(c: Context, anterior: NativeAuth, nova: NativeAuth) {
