@@ -436,6 +436,10 @@
       "esteira",
       "mensagens"
     ],
+    "tests/fronteiras_mensageiro_equipe.py": [
+      "mensagens",
+      "infra"
+    ],
     "tests/sessao_estavel.js": [
       "mensagens",
       "treinamentos",

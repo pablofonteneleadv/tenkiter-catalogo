@@ -121,6 +121,20 @@ with sync_playwright() as p:
         pg.evaluate("(x)=>new Promise(ok=>{const r=indexedDB.open('tk_mensagens_fila_v1');r.onsuccess=()=>{const t=r.result.transaction('itens','readwrite');t.objectStore('itens').put(x);t.oncomplete=ok}})", antigo)
         antes = len(saidas(s)); pg.goto(BASE + 'admin.html'); pg.wait_for_timeout(2000)
         chk('mensagem guardada há mais de 30 min não sai sozinha', 'velha demais' not in saidas(s))
+        # ---- F2) 8.7.1 (relato do Pablo, 30/11): erro de SESSÃO guardado (a conta "mudou" no meio do envio) não é "não foi enviada":
+        # depois de recarregar, a mensagem sai sozinha, uma vez, e o aviso falso não aparece.
+        dono_ = pg.evaluate("(getSessao().whatsapp||'').replace(/\D/g,'')")
+        sess_err = {'id': 'lsessao00000000bb', 'dono': dono_, 'conversa': cid, 'seq': 2, 'criado': pg.evaluate('Date.now()') - 60000, 'estado': 'erro', 'erro': 'A conta mudou. Abra de novo as mensagens.', 'dados': {'texto': 'presa pela sessao'}}
+        pg.evaluate("(x)=>new Promise(ok=>{const r=indexedDB.open('tk_mensagens_fila_v1');r.onsuccess=()=>{const t=r.result.transaction('itens','readwrite');t.objectStore('itens').put(x);t.oncomplete=ok}})", sess_err)
+        s['msgs'][:] = [m for m in s['msgs'] if 'velha demais' not in m['texto']]
+        pg.evaluate("(()=>new Promise(ok=>{const r=indexedDB.open('tk_mensagens_fila_v1');r.onsuccess=()=>{const t=r.result.transaction('itens','readwrite');t.objectStore('itens').delete('lvelha0000000000aa');t.oncomplete=ok}}))()")
+        antes = len(saidas(s)); pg.goto(BASE + 'admin.html')
+        for _ in range(40):
+            if 'presa pela sessao' in saidas(s)[antes:]: break
+            pg.wait_for_timeout(250)
+        pg.wait_for_timeout(800)
+        chk('erro de sessão guardado: a mensagem sai sozinha depois de recarregar, uma vez', saidas(s)[antes:].count('presa pela sessao') == 1, saidas(s)[antes:])
+        chk('sem o aviso falso "mensagem guardada não foi enviada"', 'não foi enviada' not in (pg.locator('#ms-aviso').inner_text() if pg.locator('#ms-aviso').count() else ''))
         if w == 1440:
             # ---- G) outra conversa DURANTE o envio: as duas saem ao mesmo tempo; falha numa não trava a outra
             s['msgs'][:] = [m for m in s['msgs'] if m['texto'] != 'velha demais']

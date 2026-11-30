@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.7.1 — Mensageiro e Equipe separados de vez; fila do Mensageiro sem aviso falso (fases 2 e 4 da auditoria de 30/11)
+
+- **Fronteira travada no CI:** `docs/ia/fronteiras-mensageiro-equipe.md` (quem é dono de quê) e `tests/fronteiras_mensageiro_equipe.py`, que reprova se a Equipe gravar a sessão, chamar rotas do Mensageiro (ou vice-versa), misturar as listas de rotas rápidas ou usar a conferência guardada do outro módulo.
+- **Fila do Mensageiro (relato do Pablo, 30/11: "Uma mensagem guardada neste aparelho não foi enviada" depois de recarregar, e a mensagem tinha saído):** falha passageira (sem rede, conta trocando de código) não marca mais "não enviada": a mensagem volta para a fila e sai sozinha (o servidor não duplica pelo `idLocal`). Erros desse tipo já guardados no aparelho também voltam a tentar.
+- Testes: `mensagens_fila_ui` com o caso do erro de sessão guardado (sai sozinha uma vez, sem aviso falso); novo teste de fronteira.
+
 ## 8.7.0 — Comunicado IMPORTANTE e URGENTE; publicar sem esperar; app 2.6.9 (fase 3 da auditoria de 30/11)
 
 - **Decisão do Pablo (30/11):** dois níveis além do normal. **Importante** não trava: fica em destaque (laranja) no painel do app e no topo da Equipe. **Urgente** trava o app até a pessoa confirmar que leu (ou registrar uma dúvida); escolher Urgente pede uma segunda confirmação de quem publica.
