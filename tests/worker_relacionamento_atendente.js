@@ -31,10 +31,10 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { assert(x.le
   enc(a,'vendeu',at(120*86400000));enc(outro,'vendeu',at(10000));
   const pessoa=(await chamar('/msg/pessoa?conversa='+a)).j;assert.equal(pessoa.conversa.relacionamento.pontos,35);assert(pessoa.canais.every(c=>c.relacionamento.pontos===35),'Editar vínculo não perde resumo no cache nativo');
   // 8.2.0 (pedido do Pablo): trabalhar no catálogo (inclusive "catálogo 1") não dá acesso às conversas de clientes.
-  cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples']}});
+  cache.clear();kv.clear();try{sqlite.prepare('DELETE FROM sessao_cache').run()}catch(e){/* 8.6.3: conferência guardada do Mensageiro também expira */}global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples']}});
   assert.equal((await chamar('/msg/relacionamento?conversa='+a)).status,403,'Só catálogo não abre o contexto do cliente');
   // Conta comum com acesso ao Mensageiro, sem métricas ou gestão, pode consultar o contexto do cliente.
-  cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples','msg_acessar']}});
+  cache.clear();kv.clear();try{sqlite.prepare('DELETE FROM sessao_cache').run()}catch(e){/* 8.6.3: conferência guardada do Mensageiro também expira */}global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples','msg_acessar']}});
   const r=await chamar('/msg/relacionamento?conversa='+a);assert.equal(r.status,200);const h=r.j.relacionamento;
   assert.equal(h.pontos,35);assert.equal(h.historico.find(x=>x.motivo==='sem_resposta').total,15,'Quinze ocorrências não são escondidas pelo limite de cinco pontos');
   assert.equal(h.totalEventos,16,'Venda antiga continua no histórico, mesmo fora da pontuação');assert.equal(h.motivos[0].ocorrencias,15);assert.equal(h.motivos[0].eventos,5);assert.equal(h.motivos[0].pontos,-15);
@@ -50,6 +50,6 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { assert(x.le
   // O vínculo atual resolve também aliases, sem reunir clientes pelo nome.
   cache.clear();sqlite.prepare("INSERT INTO msg_pessoa_alias(canal,contato,pessoa) VALUES('whatsapp1','5588999000011','cliente-alias')").run();assert.equal((await chamar('/msg/relacionamento?conversa='+a)).j.relacionamento.historico.find(x=>x.motivo==='sem_resposta').total,15);
   const semSessao=await W.default.fetch(new Request('https://worker.test/msg/relacionamento?conversa='+a),env,{});assert.equal(semSessao.status,401);
-  cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Sem acesso',permissoes:[]}});assert.equal((await chamar('/msg/relacionamento?conversa='+a)).status,403);assert.equal(envios.length,0);
+  cache.clear();kv.clear();try{sqlite.prepare('DELETE FROM sessao_cache').run()}catch(e){/* 8.6.3: conferência guardada do Mensageiro também expira */}global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Sem acesso',permissoes:[]}});assert.equal((await chamar('/msg/relacionamento?conversa='+a)).status,403);assert.equal(envios.length,0);
   console.log('OK: relacionamento para atendente, quinze ocorrências sem duplicar, expiração/pontos, escopo, ACL, leitura e ordem preservadas.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

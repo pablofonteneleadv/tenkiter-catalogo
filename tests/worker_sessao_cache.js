@@ -192,6 +192,15 @@ const cenarios = String.raw`
   chk('a Equipe grava a própria linha, separada do Mensageiro e da Esteira', (await linhas()).length === antesMsg + 2);
   const vEq = vivas; await Q(PABLO, '/equipe/inicio');
   chk('leituras seguintes da Equipe não esperam o Apps Script', vivas === vEq, { vivas, vEq });
+  // revogação no Mensageiro e na Equipe: guardado vencido (>30 s) faz no máximo UMA requisição de atraso; a seguinte é recusada
+  const ppRev = usuarios[PABLO].permissoes.slice(); usuarios[PABLO].permissoes = [];
+  await env.DB.prepare("UPDATE sessao_cache SET em=?, reval=0 WHERE dados<>''").bind(Date.now() - 40000).run();
+  await Q(PABLO, '/msg/conversas?canal=todos'); await Q(PABLO, '/equipe/inicio'); await esperar();
+  x = await Q(PABLO, '/msg/conversas?canal=todos');
+  chk('Mensageiro: acesso retirado é recusado logo depois da conferência em segundo plano', x.status === 403 || x.status === 401, { s: x.status });
+  x = await Q(PABLO, '/equipe/inicio');
+  chk('Equipe: acesso retirado é recusado logo depois da conferência em segundo plano', x.status === 403 || x.status === 401, { s: x.status });
+  usuarios[PABLO].permissoes = ppRev;
   console.log(ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });
 `;
