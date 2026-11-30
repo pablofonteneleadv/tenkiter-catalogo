@@ -11,7 +11,7 @@ object Sessoes {
     /** Dias que faltam para um tk3 vencer; -1 se não for tk3 válido. */
     fun diasRestantes(tok: String?, agora: Long = System.currentTimeMillis()): Double {
         val p = (tok ?: "").split('.')
-        if (p.size != 4 || p[0] != "tk3" || !Regex("^\d{10}$").matches(p[2])) return -1.0
+        if (p.size != 4 || p[0] != "tk3" || !(p[2].length == 10 && p[2].all { it.isDigit() })) return -1.0
         return (p[2].toLong() * 1000 - agora) / 86_400_000.0
     }
 
@@ -19,7 +19,7 @@ object Sessoes {
     fun estavel(atual: String, nova: String?, agora: Long = System.currentTimeMillis()): String {
         if (nova.isNullOrBlank() || nova == atual) return atual
         val p = atual.split('.')
-        val ainda = p.size == 4 && p[0] == "tk3" && Regex("^\d{10}$").matches(p[2]) && p[2].toLong() * 1000 - agora >= SETE_DIAS_MS
+        val ainda = p.size == 4 && p[0] == "tk3" && (p[2].length == 10 && p[2].all { it.isDigit() }) && p[2].toLong() * 1000 - agora >= SETE_DIAS_MS
         return if (ainda) atual else nova
     }
 }
