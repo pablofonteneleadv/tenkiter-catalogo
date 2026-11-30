@@ -29,6 +29,7 @@ def instalar(ctx, st):
         corpo = json.loads(req.post_data or '{}') if req.method == 'POST' and p != '/equipe/anexo' else {}
         st['chamadas'].append((req.method, p, corpo))
         J = lambda d, s=200: route.fulfill(status=s, content_type='application/json', body=json.dumps(d))
+        if p == '/equipe/inicio' and st.get('falhar_sessao'): return J({'ok': False, 'erro': 'Entre na sua conta de administrador.'}, 401)
         if p == '/equipe/inicio':
             coms = [dict(c, meu=(c['autor'] == 'Pablo'), podeEditar=st['publica'], editado=c.get('editado', ''), lido=(c['id'] in st['lidos']), confirmado=(c['id'] in st['assinados']), assinaturas=1 + int(c['id'] in st['assinados']), duvidaPendente=any(d['minha'] and d['comunicado'] == c['id'] and d['estado'] != 'resolvida' for d in st['duvidas'])) for c in st['coms']]
             salas = ([{'id': 'gestao', 'tipo': 'grupo', 'nome': 'Gestão', 'ultima': None, 'naoLidas': 0}] if st['publica'] else []) + [{'id': 'geral', 'tipo': 'grupo', 'nome': 'Geral (toda a equipe)', 'ultima': {'autor': 'Iara', 'texto': 'Bom dia, equipe!', 'em': '2026-11-27T12:00:00Z'}, 'naoLidas': 1}]
@@ -368,6 +369,21 @@ with sync_playwright() as pw:
     chk('link ?comunicado= abre aquele comunicado já expandido', pg.locator('[data-comunicado="6"] .eq-corpo').is_visible())
     chk('comunicado importante ainda não confirmado vem aberto e em destaque', 'urgente' in (pg.get_attribute('[data-comunicado="7"]', 'class') or '') and pg.locator('[data-comunicado="7"] button', has_text='Entendi e não tenho dúvidas').is_visible())
     pg.screenshot(path=os.path.join(AQUI, 'saida', 'equipe_urgente_390.png'), full_page=True)
+    ctx.close()
+    print('== Sem recarregar: digitar, excluir e falha passageira (relato do Pablo, 30/11) ==')
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); ctx.add_init_script(SESSION); st = estado_novo(True); instalar(ctx, st)
+    pg = ctx.new_page(); pg.goto(BASE + 'equipe.html'); pg.wait_for_selector('[data-comunicado="7"]')
+    pg.locator('[data-eq-details="comunicado"] > summary').click(); pg.fill('form[data-eq-form="comunicado"] input[name=titulo]', 'Reunião de sábado')
+    st['coms'].append({'id': 9, 'autor': 'Karla', 'titulo': 'Chegou novidade', 'texto': 'x', 'importante': False, 'em': '2026-11-30T10:00:00Z', 'lidos': 0, 'total': 4})
+    pg.evaluate('TKEquipe.recarregar()'); pg.wait_for_timeout(500)
+    chk('enquanto digita, a atualização não redesenha: campo continua focado, com o texto e o formulário aberto', pg.evaluate("document.activeElement && document.activeElement.name") == 'titulo' and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado' and pg.locator('[data-comunicado="9"]').count() == 0)
+    pg.locator('.eq-sec h2', has_text='Comunicados').click(); pg.wait_for_timeout(800)
+    chk('ao sair do campo, a novidade aparece e o rascunho continua', pg.locator('[data-comunicado="9"]').count() == 1 and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado')
+    n0 = sum(1 for c in st['chamadas'] if c[1] == '/equipe/inicio')
+    pg.once('dialog', lambda d: d.accept()); pg.click('[data-comunicado="6"] .eq-mais'); pg.locator('.eq-menu [role=menuitem]', has_text='Excluir').click(); pg.wait_for_timeout(600)
+    chk('excluir tira o comunicado na hora, sem recarregar a tela', pg.locator('[data-comunicado="6"]').count() == 0 and sum(1 for c in st['chamadas'] if c[1] == '/equipe/inicio') == n0 and any(c[1] == '/equipe/comunicado/apagar' for c in st['chamadas']) and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado')
+    st['falhar_sessao'] = True; pg.evaluate('TKEquipe.recarregar()'); pg.wait_for_timeout(800)
+    chk('falha passageira de sessão (mesma conta) não apaga a tela nem o rascunho', pg.locator('[data-comunicado="7"]').count() == 1 and 'Entre na sua conta' not in pg.inner_text('main') and pg.input_value('form[data-eq-form="comunicado"] input[name=titulo]') == 'Reunião de sábado')
     ctx.close()
     print('== Sem conta ==')
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); pg = ctx.new_page(); pg.goto(BASE + 'equipe.html?aberto=1'); pg.wait_for_selector('main .card')
