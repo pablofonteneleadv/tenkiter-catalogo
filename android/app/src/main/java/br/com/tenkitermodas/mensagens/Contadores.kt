@@ -18,6 +18,10 @@ object Contadores {
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("contadores", Context.MODE_PRIVATE)
     private fun chave(c: Context) = "c_" + (Pessoas.ativa(c)?.owner ?: NativeRepository.get(c).store.auth()?.owner ?: "")
 
+    private fun chaveAvisos(c: Context) = "a_" + (Pessoas.ativa(c)?.owner ?: NativeRepository.get(c).store.auth()?.owner ?: "")
+    /** 2.6.7: avisos da Equipe guardados desta pessoa (pinta na hora; troca só se mudou). */
+    fun avisos(c: Context): org.json.JSONArray = runCatching { org.json.JSONArray(prefs(c).getString(chaveAvisos(c), null) ?: "[]") }.getOrDefault(org.json.JSONArray())
+
     fun guardados(c: Context): Map<Modulo, Int> = runCatching {
         val j = JSONObject(prefs(c).getString(chave(c), null) ?: return emptyMap())
         Modulo.values().mapNotNull { m -> j.optInt(m.id, 0).takeIf { it > 0 }?.let { m to it } }.toMap()
@@ -44,8 +48,11 @@ object Contadores {
             }
         }
         if (auth != null && Pessoas.podeArea(p, Modulo.EQUIPE)) runCatching {   // 2.6.4: comunicados sem ler + conversas novas
-            val n = NativeApi().call("/equipe/contagem", auth, null, "GET").optInt("total")
+            val j = NativeApi().call("/equipe/contagem", auth, null, "GET")
+            val n = j.optInt("total")
             if (n > 0) out[Modulo.EQUIPE] = n
+            // 2.6.7: o que espera pela pessoa (comunicado importante, conversa nova) aparece escrito no painel.
+            runCatching { prefs(c).edit().putString(chaveAvisos(c), (j.optJSONArray("avisos") ?: org.json.JSONArray()).toString()).apply() }
         }
         if (auth != null && p?.pode("catalogo_admin") != false) runCatching {
             val erros = NativeApi().call("/posts?limite=1", auth, null, "GET").optJSONObject("contagens")?.optInt("erro") ?: 0

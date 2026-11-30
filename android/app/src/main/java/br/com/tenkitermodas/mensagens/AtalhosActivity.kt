@@ -64,6 +64,9 @@ class AtalhosActivity : Activity() {
             text = "TENKiTER Gestão"; setTextColor(Color.parseColor("#E67E22")); textSize = 18f; typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(6), 0, 0, dp(10))
         }) else caixa.addView(quemUsa(ativa))
+        // 2.6.7 (pedido do Pablo, 29/11): comunicado e mensagem da equipe aparecem ESCRITOS aqui, em destaque, para ninguém
+        // dizer que não viu por não ter entrado na Equipe. Toque abre direto o comunicado ou a conversa.
+        if (Pessoas.podeArea(ativa, Modulo.EQUIPE)) { caixa.addView(avisosBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); pintarAvisos(Contadores.avisos(this)) }
         // Fase 2: "Continuar" leva para a última coisa que a pessoa estava fazendo (nas últimas 12 h).
         Ultima.ler(this)?.takeIf { Pessoas.podeArea(ativa, it.first) }?.let { (m, url, titulo) ->
             caixa.addView(TextView(this).apply {
@@ -109,10 +112,42 @@ class AtalhosActivity : Activity() {
         Contadores.publicarAtalhos(this)
         // 2.6.4: liga os avisos da Equipe para quem está usando (uma vez por dia por pessoa; também quem não usa as Mensagens)
         ativa?.let { pa -> val pr = getSharedPreferences("contadores", MODE_PRIVATE); val hoje = java.time.LocalDate.now().toString(); if (pr.getString("eq_aviso_" + pa.owner, "") != hoje) { pr.edit().putString("eq_aviso_" + pa.owner, hoje).apply(); ligarAvisosEquipe(applicationContext, pa.auth) } }
+        val avisosAntes = Contadores.avisos(this).toString()
         Thread {
             val novos = runCatching { Contadores.atualizar(this) }.getOrNull() ?: return@Thread
-            runOnUiThread { if (!isFinishing) selos.keys.forEach { m -> if ((novos[m] ?: 0) != (guardados[m] ?: 0)) pintarSelo(m, novos[m] ?: 0) } }
+            val avisosNovos = Contadores.avisos(this)
+            runOnUiThread { if (!isFinishing) { selos.keys.forEach { m -> if ((novos[m] ?: 0) != (guardados[m] ?: 0)) pintarSelo(m, novos[m] ?: 0) }; if (avisosNovos.toString() != avisosAntes) pintarAvisos(avisosNovos) } }
         }.start()
+    }
+
+    private val avisosBox by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+    /** Avisos da Equipe: comunicado importante em laranja, demais comunicados e conversas novas em faixas escuras (no máximo 4). */
+    private fun pintarAvisos(lista: org.json.JSONArray) {
+        avisosBox.removeAllViews()
+        val n = lista.length(); if (n == 0) return
+        val mostrar = minOf(n, 4)
+        for (i in 0 until mostrar) {
+            val a = lista.optJSONObject(i) ?: continue
+            val comunicado = a.optString("tipo") == "comunicado"; val importante = comunicado && a.optBoolean("importante")
+            val titulo = if (comunicado) (if (importante) "📌 IMPORTANTE · " else "📢 Comunicado · ") + a.optString("titulo")
+                else "💬 " + a.optString("nome") + " · " + a.optInt("n") + (if (a.optInt("n") == 1) " mensagem nova" else " mensagens novas")
+            val sub = if (comunicado) "Toque para ler e confirmar" else if (a.optBoolean("privada")) "Conversa privada" else "Grupo da equipe"
+            val linha = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)); minimumHeight = dp(52); gravity = Gravity.CENTER_VERTICAL
+                isClickable = true; isFocusable = true; contentDescription = titulo + ". " + sub
+                background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(if (importante) "#E67E22" else "#2B2A27")) }
+                val destino = if (comunicado) Modulo.EQUIPE.url + "?comunicado=" + a.optLong("id") else Modulo.EQUIPE.url + "?sala=" + android.net.Uri.encode(a.optString("sala"))
+                setOnClickListener { Modulo.abrir(this@AtalhosActivity, Modulo.EQUIPE, destino); finish(); overridePendingTransition(0, 0) }
+            }
+            linha.addView(TextView(this).apply { text = titulo; setTextColor(if (importante) Color.parseColor("#0D0D0D") else Color.WHITE); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            linha.addView(TextView(this).apply { text = sub; setTextColor(if (importante) Color.parseColor("#2B2A27") else Color.parseColor("#C9C2B4")); textSize = 12f })
+            avisosBox.addView(linha, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        if (n > mostrar) avisosBox.addView(TextView(this).apply {
+            text = "+ " + (n - mostrar) + " na Equipe"; setTextColor(Color.parseColor("#E67E22")); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(6), 0, 0, dp(10)); minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+            setOnClickListener { Modulo.abrir(this@AtalhosActivity, Modulo.EQUIPE); finish(); overridePendingTransition(0, 0) }
+        })
     }
 
     private val selos = mutableMapOf<Modulo, Pair<TextView, LinearLayout>>()

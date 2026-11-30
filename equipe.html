@@ -105,6 +105,8 @@
   .eq-duvida { padding:8px 0; }
   .eq-duvida .eq-com-topo h3, .card .eq-com-topo h3 { font-size:.95rem; }
   .eq-mais { width:40px; height:40px; margin:-6px -6px 0 0; }
+  .card.imp.urgente { background:#fff4e8; border-left-width:6px; }
+  .card.imp.urgente .eq-cab { color:#8a3d00; }
   .bal.destaque, .card.destaque-card { outline:3px solid var(--laranja, #E67E22); outline-offset:2px; }
   .eq-duvida .eq-com-topo h3 { margin:0; }
   html.embed header, html.embed .nav-inferior { display:none; }
@@ -311,7 +313,9 @@
     // recolhido: título + quem/quando + situação; o texto e as ações abrem ao tocar
     if (c.meu || estado.eu.publica) meta.appendChild(chip((c.assinaturas || 0) + '/' + Math.max(c.total - 1, c.assinaturas || 0) + ' confirmaram', (c.assinaturas || 0) >= Math.max(c.total - 1, 1) ? 'verde' : ''));
     if (!c.meu) meta.appendChild(c.confirmado ? chip('✔ Confirmado', 'verde') : c.duvidaPendente ? chip('Dúvida aberta') : chip('Confirmar', 'laranja'));
-    dobrar(k, 'c' + c.id, 2, quemAberto.has(c.id) || versoesAbertas.has(c.id));
+    const urgente = c.importante && !c.meu && !c.confirmado;   // 29/11: importante ainda não confirmado já vem aberto e em destaque
+    if (urgente) k.classList.add('urgente');
+    dobrar(k, 'c' + c.id, 2, quemAberto.has(c.id) || versoesAbertas.has(c.id) || urgente);
     return k;
   }
   function botaoMenu(c, k) {
@@ -807,6 +811,9 @@
   atualizarEquipe();
   const ciclo = () => { clearTimeout(timerLista); timerLista = setTimeout(async () => { if (!document.hidden && !salaAberta) await atualizarEquipe(); ciclo(); }, 20000); }; ciclo();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !salaAberta) atualizarEquipe(); });
+  const irCom = /[?&]comunicado=(\d+)/.exec(location.search);
+  if (irCom) { expandidos.add('c' + irCom[1]); const mostrar = () => { const c = app.querySelector('[data-comunicado="' + irCom[1] + '"]'); if (!c) return false; c.scrollIntoView({ block: 'center' }); c.classList.add('destaque-card'); setTimeout(() => c.classList.remove('destaque-card'), 3000); return true; };
+    if (!mostrar()) { let n = 0; const t = setInterval(() => { if (mostrar() || ++n > 40) clearInterval(t); }, 250); } }
   const ir = /[?&]sala=([^&]+)/.exec(location.search); if (ir) { const id = decodeURIComponent(ir[1]); setTimeout(() => abrirSala({ id, nome: id === 'gestao' ? 'Gestão' : id === 'geral' ? 'Geral (toda a equipe)' : 'Conversa' }), 0); }
   try { if (window.TKSessao) TKSessao.aoMudar((s) => { if (s) atualizarEquipe(); else { limparPrivado(); pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); } }); } catch (e) { /* segue */ }
   window.TKEquipe = { recarregar: atualizarEquipe };
