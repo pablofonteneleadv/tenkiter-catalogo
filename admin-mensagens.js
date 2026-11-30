@@ -136,6 +136,8 @@
   function conferirContaAtual_(){
     const nova=contaSessao_(getSessao());
     const token=getSessao()?.sessao || '';
+    // 30/11 URGENTE: sessão renovada da MESMA pessoa não reinicia a tela (antes reiniciava tudo e, com outra tela trocando o token, entrava em ciclo).
+    if(nova===contaAtual_ && token!==tokenAtual_){tokenAtual_=token;return nova;}
     if(nova!==contaAtual_ || token!==tokenAtual_){
       tokenAtual_=token; acessoRetirado_=false; conferirAcessoVisivel_(true);
       contaAtual_=nova;epocaConta_++;filaAtendimento_='esperando';escopoAtendimento_='todos';cfgLeitura=null;acompanhamento_=null;agendaAnexo_=null;agendaPedido_=null;agendaPainelFiltros_={busca:'',status:'pendentes',canal:'todos',tipo:'todos',minhas:false,de:'',ate:''};fecharGaveta_();atualizarIdentidade_();pintarRegistros_();

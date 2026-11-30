@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.6.1 — URGENTE: Mensageiro reiniciando em ciclo
+
+- **Relato do Pablo (30/11, horário de pico):** o Mensageiro ficava reiniciando ("Atualizando acesso…", "Carregando…", "Seu acesso não permite esta ação") para atendentes e para a gestão.
+- Causa (introduzida na 8.5.4): a Equipe, ao tentar renovar a sessão, regravava no aparelho a sessão guardada pelo app (às vezes antiga) mesmo havendo uma sessão válida; o Mensageiro, ao ver o token mudar, reiniciava tudo e renovava de novo — as duas telas trocavam a sessão em ciclo.
+- Correção: a Equipe só usa a sessão do app quando não há nenhuma sessão no aparelho; e o Mensageiro não reinicia mais quando só o token da MESMA pessoa muda (troca de pessoa continua reiniciando).
+- Testes: `equipe_sessao_ui.py`, `mensagens_revogacao_ui.py`, `mensagens_acesso_equipe.py`, `app_mensagens_acesso_lento.py` ok.
+
 ## 8.6.0 — Equipe: auditoria e recursos que faltavam nas conversas e tarefas
 
 - **Pedido do Pablo (30/11):** auditoria do módulo Equipe inteiro e implementação do que faltava, comparando com apps de comunicação de equipes de loja (Connecteam, Beekeeper, Zenzap, WorkJam).

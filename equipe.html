@@ -188,7 +188,7 @@
     if (!renovando) renovando = (async () => {
       try {
         const ap = window.TKAndroid, atual = typeof getSessao === 'function' ? getSessao() : null;
-        if (ap && typeof ap.pessoaAtiva === 'function') { const a = JSON.parse(String(ap.pessoaAtiva() || 'null') || 'null'); if (a && a.w && a.s && (!atual || atual.whatsapp !== String(a.w) || atual.sessao !== String(a.s))) { localStorage.setItem('tm_session', JSON.stringify({ whatsapp: String(a.w), sessao: String(a.s) })); return true; } }
+        if (ap && typeof ap.pessoaAtiva === 'function') { const a = JSON.parse(String(ap.pessoaAtiva() || 'null') || 'null'); if (a && a.w && a.s && !atual) {   /* 30/11 URGENTE: só usa a sessão do app quando NÃO há sessão no aparelho; trocar uma sessão existente pela do app (às vezes antiga) fazia o Mensageiro reiniciar em ciclo */ localStorage.setItem('tm_session', JSON.stringify({ whatsapp: String(a.w), sessao: String(a.s) })); return true; } }
       } catch (e) { /* sem app: segue para o servidor */ }
       if (typeof conferirSessao !== 'function') return false;
       const u = await conferirSessao().catch(() => null);
