@@ -4517,6 +4517,44 @@ export async function eqAvisar_(env, para, titulo, texto, dados, importante) {
     return r.ok ? subs.length : 0;
   } catch (e) { return 0; }
 }
+/* 8.8.0 (auditoria 30/11, fase C): Equipe ao vivo. Canal próprio (EQ_EVENTOS / EquipeAoVivo), segredo próprio e protocolo próprio
+ * (tk-eq): nada compartilhado com o canal das Mensagens. O socket só diz "atualizar"; a tela busca o que mudou pelas rotas normais. */
+async function eqSegredoAoVivo_(env) {
+  await iniciar(env);   // garante a tabela cfg num banco novo
+  let v = await cfgGet(env, 'eq_eventos_segredo');
+  if (!v) { v = hex(32); await cfgSet(env, 'eq_eventos_segredo', v); }
+  return v;
+}
+async function eqTicketAoVivo_(env, req) {
+  if (!env.EQ_EVENTOS) return { ok: false, erro: 'Atualização automática usa sincronização periódica.' };
+  if (!origemEventos_(env, req)) return { ok: false, erro: 'Abra a Equipe pelo site da loja.' };
+  const em = Date.now(), corpo = btoa(JSON.stringify({ canal: 'equipe', nonce: hex(24), conectar: em + 30000, exp: em + 300000 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const url = new URL('/equipe-tempo-real', req.url); url.protocol = 'wss:';
+  return { ok: true, token: corpo + '.' + await hmacHex_(await eqSegredoAoVivo_(env), 'equipe-eventos-v1:' + corpo), socketUrl: url.href, renovarEm: 240000 };
+}
+async function eqConectarAoVivo_(env, req) {
+  const negar = (s) => new Response(null, { status: s, headers: { 'Cache-Control': 'no-store' } });
+  if (req.method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return negar(426);
+  if (!env.EQ_EVENTOS) return negar(503);
+  if (!origemEventos_(env, req) || new URL(req.url).search) return negar(403);
+  const protocolos = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
+  if (protocolos.length !== 2 || !protocolos.includes('tk-eq')) return negar(401);
+  const token = protocolos.find((x) => x.startsWith('tk-ticket.'))?.slice(10) || '';
+  const [corpo, assinatura, ...resto] = token.split('.');
+  if (resto.length || !corpo || corpo.length > 400 || !/^[A-Za-z0-9_-]+$/.test(corpo) || !/^[a-f0-9]{64}$/.test(assinatura || '')) return negar(401);
+  const segredo = await cfgGet(env, 'eq_eventos_segredo');
+  if (!segredo || !igualConst_(assinatura, await hmacHex_(segredo, 'equipe-eventos-v1:' + corpo))) return negar(401);
+  let d; try { d = JSON.parse(atob(corpo.replace(/-/g, '+').replace(/_/g, '/'))); } catch (_) { return negar(401); }
+  const now = Date.now();
+  if (d.canal !== 'equipe' || !/^[a-f0-9]{48}$/.test(d.nonce) || !Number.isSafeInteger(d.conectar) || !Number.isSafeInteger(d.exp) || d.conectar < now || d.conectar > now + 30000 || d.exp <= now || d.exp > now + 300000) return negar(401);
+  const interno = new Request('https://equipe-eventos.internal/', { headers: { Upgrade: 'websocket', 'X-TK-Evento-Nonce': d.nonce, 'X-TK-Evento-Exp': String(d.exp) } });
+  return env.EQ_EVENTOS.get(env.EQ_EVENTOS.idFromName('equipe')).fetch(interno);
+}
+/** Depois de qualquer mudança na Equipe: avisa quem está com a Equipe aberta (falha não derruba nada; a consulta periódica reconcilia). */
+async function eqAvisarAoVivo_(env) {
+  if (!env.EQ_EVENTOS) return;
+  try { await env.EQ_EVENTOS.get(env.EQ_EVENTOS.idFromName('equipe')).avisar(); } catch (_) { /* a consulta periódica continua valendo */ }
+}
 let eqPronto_ = null;
 export async function rotasEquipe_(env, req, url, J, perms, ctx) {
   if (!EQ_CHAVES_.some((k) => perms.includes(k))) return J({ ok: false, erro: 'A área Equipe é só para a equipe da loja.' }, 403);
@@ -4563,6 +4601,7 @@ export async function rotasEquipe_(env, req, url, J, perms, ctx) {
     h2.set('Content-Type', mimeLimpo_((obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream')); h2.set('Cache-Control', 'private, no-store'); h2.set('X-Content-Type-Options', 'nosniff');
     return new Response(obj.body, { status: 200, headers: h2 });
   }
+  if (p === '/equipe/tempo-real/ticket' && req.method === 'POST') return J(await eqTicketAoVivo_(env, req));
   let b = {}; if (req.method === 'POST') { try { b = JSON.parse((await req.text()).slice(0, 12000)); } catch (e) { return J({ ok: false, erro: 'Pedido inválido.' }, 400); } }
   const depois = (fn) => { if (ctx && ctx.waitUntil) ctx.waitUntil(fn().catch(() => {})); };
   /** Anexo já enviado por esta mesma pessoa (ninguém usa o arquivo de outra). */
@@ -7732,6 +7771,7 @@ export default {
     if (req.method === 'OPTIONS') { h.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS'); h.set('Access-Control-Allow-Headers', 'Content-Type, X-TK-Whats, X-TK-Sessao, X-TK-Operacao, X-TK-Esteira-Revisao'); h.set('Access-Control-Max-Age', '86400'); return new Response(null, { status: 204, headers: h }); }
     if(url.pathname==='/internal/video'){try{return await videoRunner_(env,req,url,J);}catch(_){return J({ok:false,erro:'Processador indisponível.'},503);}}
     if(url.pathname==='/msg/tempo-real'){try{return await conectarEventos_(env,req);}catch(_){return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});}}
+    if(url.pathname==='/equipe-tempo-real'){try{return await eqConectarAoVivo_(env,req);}catch(_){return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});}}   // 8.8.0: Equipe ao vivo (canal próprio)
     if(url.pathname==='/catalogo/tecidos'){try{return await rotaTecidos_(env,req,J);}catch(_){return J({ok:false,erro:'Não foi possível atualizar os tecidos. Tente de novo.'},503);}}
     if (url.pathname === '/catalogo/fotos-novas') { try { return await rotaFotosNovasPublica_(env, req, h, ctx); } catch (e) { return J({ ok: false, erro: 'As fotos novas não responderam agora.' }, 503); } }   // v7.49.0: pública, sem sessão
     if (url.pathname === '/catalogo/composicoes' && req.method === 'GET') { try { return J({ ok: true, composicoes: await composicoesFotoIA_(env) }); } catch (e) { return J({ ok: false, erro: 'As composições não responderam agora.' }, 503); } }
@@ -7754,7 +7794,12 @@ export default {
     if (perms === 'sem_sessao') return J({ ok: false, erro: 'Entre na sua conta de administrador.' }, 401);
     if (perms === 'indisponivel') return J({ ok: false, erro: 'Nao consegui confirmar sua sessao agora. Tente de novo.' }, 503);
     if (url.pathname === '/app/pin' || url.pathname === '/app/pin/tentativa') { try { return await appPin_(env, req, url, J, perms); } catch (e) { return J({ ok: false, erro: 'Não consegui falar com o servidor do PIN agora. Tente de novo.' }, 500); } }   // app 2.6
-    if (url.pathname.startsWith('/equipe/')) { try { return await rotasEquipe_(env, req, url, J, perms, ctx); } catch (e) { return J({ ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' }, 500); } }   // área Equipe (27/11/2026)
+    if (url.pathname.startsWith('/equipe/')) { try {
+      const r = await rotasEquipe_(env, req, url, J, perms, ctx);
+      // 8.8.0: escrita que deu certo (menos anexo solto e o próprio ticket) avisa na hora quem está com a Equipe aberta
+      if (req.method === 'POST' && r.status < 300 && !/^\/equipe\/(anexo|tempo-real\/ticket)$/.test(url.pathname)) { if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(eqAvisarAoVivo_(env)); else await eqAvisarAoVivo_(env); }
+      return r;
+    } catch (e) { return J({ ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' }, 500); } }   // área Equipe (27/11/2026)
     if (url.pathname === '/app/aparelho' && req.method === 'POST') { try { return J(await eqAparelho_(env, req, perms)); } catch (e) { return J({ ok: false, erro: 'Não consegui ligar os avisos agora.' }, 500); } }
     if (url.pathname === '/app/medida' && req.method === 'POST') { try { return await appMedida_(env, req, J); } catch (e) { return J({ ok: false, erro: 'Medida não gravada.' }, 500); } }   // 7.96.14
     if (url.pathname.startsWith('/familias/')) { try { return await rotasFamilias_(env, req, url, J, perms); } catch (e) { return J({ ok: false, erro: 'Não consegui salvar a família agora. Tente de novo.' }, 500); } }   // v7.44.0
@@ -8166,7 +8211,9 @@ export default {
         try{await relacionamentosAtendimento_(env,cs.results);}catch(_){/* Campo opcional, sem impedir recebimento. */}
         let mensagens = [];
         if (conv) mensagens = (await env.DB.prepare('SELECT ' + MSG_COLS_MSG_ + ' FROM msg_mensagem WHERE conversa_id=? AND (id>? OR status_em>=?) ORDER BY enviada_em, id LIMIT 200').bind(conv, depois, st).all()).results;
-        const saude = url.searchParams.get('cont') === '1' ? await saudeAvisos_(env) : undefined;
+        let saude = url.searchParams.get('cont') === '1' ? await saudeAvisos_(env) : undefined;
+        // 8.8.0 (auditoria 30/11): "Anexos aguardando" (mídia de cliente que a origem ainda não entregou; o servidor repete sozinho) é assunto da gestão: só quem configura as Mensagens vê.
+        if (saude && saude.tipo === 'anexos' && !(direitos && direitos.configuracoes)) saude = { alerta: false };
         let notas;if(conv){const c=await env.DB.prepare('SELECT id,'+MSG_IDENTIDADE_SQL_+' AS pessoa FROM msg_conversa WHERE id=?').bind(conv).first();if(c)notas=(await env.DB.prepare("SELECT id,texto,autor,em FROM msg_nota WHERE alvo=? AND length(excluida_em)=0 ORDER BY em,id LIMIT 200").bind(c.pessoa?String(c.pessoa):'c:'+conv).all()).results;}
         const agendadas=conv&&direitos.agenda&&(cs.results.some(c=>c.id===conv)||url.searchParams.get('cont')==='1')?(await agendasDaConversa_(env,conv)).pendentes:undefined;
         return J({ ok: true, cursor: cursorConsulta, saude: saude, notas:notas,agendadas, acompanhamento:conv&&direitos.agenda?await acompanhamentoDaConversa_(env,conv):undefined, conversas: cs.results, mensagens: mensagens, contagens: (cs.results.length || url.searchParams.get('cont') === '1') ? await msgContagens_(env) : undefined });

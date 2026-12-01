@@ -47,6 +47,8 @@
         </activity>
         <!-- 2.6.0: "Quem vai usar?" e o PIN de 4 dígitos (troca de pessoa no celular da loja). -->
         <activity android:name=".PessoasActivity" android:exported="false" android:theme="@style/AppTheme" android:excludeFromRecents="true" android:screenOrientation="portrait" android:windowSoftInputMode="stateAlwaysHidden"/>
+        <!-- 2.7.0: tela da atualização do app (aberta pelo aviso do painel). -->
+        <activity android:name=".AtualizarActivity" android:exported="false" android:theme="@style/AppTheme" android:excludeFromRecents="true" android:screenOrientation="portrait"/>
         <!-- 2.6.9: leitura obrigatória do comunicado URGENTE (trava o app até confirmar). -->
         <activity android:name=".UrgenteActivity" android:exported="false" android:theme="@style/AppTheme" android:excludeFromRecents="true" android:launchMode="singleTop" android:screenOrientation="portrait"/>
         <!-- 2.5.5 (pedido do Pablo): um ícone só. Toque = janelinha de áreas; segurar = menu do Android. -->

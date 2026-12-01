@@ -64,6 +64,9 @@ class AtalhosActivity : Activity() {
             text = "TENKiTER Gestão"; setTextColor(Color.parseColor("#E67E22")); textSize = 18f; typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(6), 0, 0, dp(10))
         }) else caixa.addView(quemUsa(ativa))
+        // 2.7.0 (fase F): app desatualizado aparece no painel (vermelho se a loja exige a versão nova).
+        caixa.addView(faixaAtualizacao, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pintarAtualizacao(Atualizacao.guardado(this))
         // 2.6.7 (pedido do Pablo, 29/11): comunicado e mensagem da equipe aparecem ESCRITOS aqui, em destaque, para ninguém
         // dizer que não viu por não ter entrado na Equipe. Toque abre direto o comunicado ou a conversa.
         if (Pessoas.podeArea(ativa, Modulo.EQUIPE)) { caixa.addView(avisosBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); pintarAvisos(Contadores.avisos(this)) }
@@ -116,6 +119,8 @@ class AtalhosActivity : Activity() {
         // 2.6.4: liga os avisos da Equipe para quem está usando (uma vez por dia por pessoa; também quem não usa as Mensagens)
         ativa?.let { pa -> val pr = getSharedPreferences("contadores", MODE_PRIVATE); val hoje = java.time.LocalDate.now().toString(); if (pr.getString("eq_aviso_" + pa.owner, "") != hoje) { pr.edit().putString("eq_aviso_" + pa.owner, hoje).apply(); ligarAvisosEquipe(applicationContext, pa.auth) } }
         val avisosAntes = Contadores.avisos(this).toString()
+        val atualizacaoAntes = Atualizacao.guardado(this)
+        Thread { val est = runCatching { Atualizacao.conferir(applicationContext) }.getOrNull() ?: return@Thread; if (est != atualizacaoAntes) runOnUiThread { if (!isFinishing) pintarAtualizacao(est) } }.start()
         Thread {
             val novos = runCatching { Contadores.atualizar(this) }.getOrNull() ?: return@Thread
             val avisosNovos = Contadores.avisos(this)
@@ -127,6 +132,24 @@ class AtalhosActivity : Activity() {
         }.start()
     }
 
+    private val faixaAtualizacao by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+    private fun pintarAtualizacao(est: Atualizacao.Estado) {
+        faixaAtualizacao.removeAllViews()
+        if (est == Atualizacao.Estado.EM_DIA) return
+        val obrigatoria = est == Atualizacao.Estado.OBRIGATORIA
+        val nova = Atualizacao.versaoUltima(this).takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
+        val titulo = if (obrigatoria) "⚠️ Atualize o app (obrigatório)" else "⬆️ Nova versão do app$nova"
+        val sub = if (obrigatoria) "Esta versão (" + BuildConfig.VERSION_NAME + ") não é mais aceita. Toque para atualizar." else "Toque para baixar e instalar."
+        val linha = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)); minimumHeight = dp(52); gravity = Gravity.CENTER_VERTICAL
+            isClickable = true; isFocusable = true; contentDescription = titulo + ". " + sub
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(if (obrigatoria) "#C62828" else "#2B2A27")) }
+            setOnClickListener { AtualizarActivity.abrir(this@AtalhosActivity); finish(); overridePendingTransition(0, 0) }
+        }
+        linha.addView(TextView(this).apply { text = titulo; setTextColor(if (obrigatoria) Color.WHITE else Color.parseColor("#E67E22")); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; maxLines = 2 })
+        linha.addView(TextView(this).apply { text = sub; setTextColor(if (obrigatoria) Color.parseColor("#FFE3E0") else Color.parseColor("#C9C2B4")); textSize = 12f })
+        faixaAtualizacao.addView(linha, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
     private val avisosBox by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
     /** Avisos da Equipe: comunicado importante em laranja, demais comunicados e conversas novas em faixas escuras (no máximo 4). */
     private fun pintarAvisos(lista: org.json.JSONArray) {

@@ -488,6 +488,14 @@
     "tests/worker_esteira_fotos.js": [
       "esteira"
     ],
+    "tests/worker_equipe_aovivo_runtime.cjs": [
+      "infra",
+      "mensagens"
+    ],
+    "tests/equipe_aovivo_ui.py": [
+      "mensagens",
+      "infra"
+    ],
     "tests/worker_eventos_runtime.cjs": [
       "infra",
       "mensagens",

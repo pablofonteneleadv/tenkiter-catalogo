@@ -42,6 +42,16 @@ chaves = re.findall(r"'([a-z-]+-sessao-v\d+)'", mm.group(1)) if mm else []
 chk('cada módulo tem a sua chave de conferência guardada (Esteira, Equipe, Mensageiro)', len(chaves) == 3 and len(set(chaves)) == 3, chaves)
 chk('configuração da Equipe confere sempre ao vivo', "EQ_SEMPRE_AO_VIVO_ = new Set(['/equipe/config'" in worker)
 
+# 3b) Canal ao vivo: a Equipe tem o seu (classe, binding, segredo e protocolo próprios); nada do canal das Mensagens
+aovivo = (RAIZ / 'instagram-worker' / 'equipe-aovivo.js').read_text(encoding='utf-8') if (RAIZ / 'instagram-worker' / 'equipe-aovivo.js').exists() else ''
+wr = ler('instagram-worker/wrangler.toml')
+chk('Equipe ao vivo tem classe própria (EquipeAoVivo) e binding próprio (EQ_EVENTOS)', 'class EquipeAoVivo' in aovivo and 'name = "EQ_EVENTOS"' in wr and 'class_name = "EquipeAoVivo"' in wr)
+chk('canal da Equipe usa protocolo próprio (tk-eq)', "'tk-eq'" in aovivo and "'tk-eq'" in equipe and "'tk-msg'" not in equipe)
+m3 = re.search(r'async function eqTicketAoVivo_[\s\S]*?\n}', worker); m4 = re.search(r'async function eqConectarAoVivo_[\s\S]*?\n}', worker)
+corpo_eq = (m3.group(0) if m3 else '') + (m4.group(0) if m4 else '')
+chk('canal da Equipe não usa o segredo nem o binding das Mensagens', corpo_eq and 'msg_wh_segredo' not in corpo_eq and 'MSG_EVENTOS' not in corpo_eq and 'eq_eventos_segredo' in worker, corpo_eq[:120])
+chk('Equipe não usa o canal das Mensagens (/msg/tempo-real)', '/msg/tempo-real' not in equipe)
+
 # 4) Regra única da sessão no common.js
 chk('common.js tem a regra única sessaoPrecisaTrocar', 'function sessaoPrecisaTrocar(' in common)
 chk('conferirSessao usa a regra (não grava código novo a cada conferência)', 'sessaoPrecisaTrocar(s.sessao,r.sessao)&&salvarSessao' in common)

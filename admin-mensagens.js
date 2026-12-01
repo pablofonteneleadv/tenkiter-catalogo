@@ -3458,7 +3458,9 @@
   /* v7.40.2: faixa vermelha quando o servidor está recusando os avisos (ex.: limite do banco) */
   function pintarSaude_(sd) {
     const e = $('ms-saude'); if (!e) return;
-    e.hidden = !sd.alerta; if (!sd.alerta) { e.textContent = ''; return; }
+    // 8.8.0: anexos aguardando é aviso da gestão (o servidor já filtra; aqui também, para servidor antigo)
+    const mostrar = sd.alerta && !(sd.tipo === 'anexos' && !podeFerramenta_('configuracoes'));
+    e.hidden = !mostrar; if (!mostrar) { e.textContent = ''; return; }
     const hora = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
     const guardada=sd.tipo==='entrada'||sd.tipo==='anexos';
     const b=el('b','',guardada?(sd.tipo==='entrada'?'Mensagens guardadas':'Anexos aguardando'):'Falha no recebimento');

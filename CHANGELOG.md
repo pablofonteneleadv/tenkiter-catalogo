@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.8.0 — Equipe ao vivo, aviso de atualização do app (2.7.0) e "Anexos aguardando" só para a gestão (fases C, F e E da auditoria de 30/11)
+
+- **Equipe ao vivo:** canal próprio da Equipe na Cloudflare (Durable Object `EquipeAoVivo`, binding `EQ_EVENTOS`, protocolo `tk-eq`, segredo `eq_eventos_segredo`), separado do canal das Mensagens. Toda escrita da Equipe que deu certo avisa na hora quem está com a Equipe aberta; o socket só leva `{tipo, seq}` e a tela busca o que mudou pelas rotas normais (com a permissão de cada pessoa). Ticket assinado, de uso único, 5 min, só com acesso à Equipe. Com o canal ligado, a consulta periódica vira reconciliação (lista 90 s, conversa 15 s); sem ele, tudo como antes. Tela escondida fecha o canal; canal caído reconecta sozinho.
+- **App 2.7.0:** aviso de atualização no painel — vermelho e obrigatório abaixo da versão mínima (`android/minimo.json`, publicado pelo site), convite discreto quando há versão nova; tela própria de atualização (baixa, confere e instala como antes).
+- **Mensageiro:** "Anexos aguardando" (mídia de cliente que a origem ainda não entregou; o servidor repete sozinho e arquiva) só aparece para quem configura as Mensagens. "Mensagens guardadas" continua para todos.
+- Fronteira: teste e documento cobrem também o canal ao vivo (classe, binding, segredo e protocolo de cada módulo).
+- Testes: novo `worker_equipe_aovivo_runtime.cjs` (Worker real + Durable Object no Miniflare: permissão, origem, assinatura, replay, protocolo, canal separado, aviso sem conteúdo, escrita avisando); novo `equipe_aovivo_ui.py` (aviso atualiza lista e conversa na hora, reconexão, tela escondida); `mensagens_saude_entrada.py` com o caso da atendente; `AtualizacaoTest` (app).
+
 ## 8.7.1 — Mensageiro e Equipe separados de vez; fila do Mensageiro sem aviso falso (fases 2 e 4 da auditoria de 30/11)
 
 - **Fronteira travada no CI:** `docs/ia/fronteiras-mensageiro-equipe.md` (quem é dono de quê) e `tests/fronteiras_mensageiro_equipe.py`, que reprova se a Equipe gravar a sessão, chamar rotas do Mensageiro (ou vice-versa), misturar as listas de rotas rápidas ou usar a conferência guardada do outro módulo.
