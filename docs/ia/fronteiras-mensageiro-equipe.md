@@ -11,6 +11,7 @@ Decisão do Pablo (30/11/2026, auditoria): Mensageiro (atendimento de clientes) 
 | Rotas `/msg/*` | `admin-mensagens.js`, `mensagens-*.js`, app (Mensagens) | A Equipe não chama. |
 | Rotas `/equipe/*` | `equipe.html`, app (painel e trava do urgente: `/equipe/contagem`, `/equipe/lido`) | O Mensageiro não chama. |
 | Conferência guardada no Worker | `SESSAO_MODULOS_`: `est-sessao-v1` (Esteira), `eq-sessao-v1` (Equipe), `msg-sessao-v1` (Mensageiro) | Nenhum módulo usa a chave do outro. |
+| Canal ao vivo | Mensagens: `MSG_EVENTOS`/`MensagensAoVivo`, protocolo `tk-msg`, segredo `msg_wh_segredo`, `/msg/tempo-real`. Equipe: `EQ_EVENTOS`/`EquipeAoVivo`, protocolo `tk-eq`, segredo `eq_eventos_segredo`, `/equipe-tempo-real` | Nenhum módulo abre o canal do outro; o socket só leva `{tipo, seq}`. |
 | Rotas rápidas de escrita | Mensageiro: `MSG_ROTINA_POST_` (só `/msg/`). Equipe: tudo menos `EQ_SEMPRE_AO_VIVO_` (`/equipe/config`) | Não misturar as listas. |
 
 ## Regras

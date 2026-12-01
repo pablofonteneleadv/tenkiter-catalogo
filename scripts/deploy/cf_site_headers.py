@@ -9,6 +9,7 @@ HEADERS = [
     {'path': '/*', 'name': 'Strict-Transport-Security', 'value': 'max-age=31536000'},
     {'path': '/version.json', 'name': 'Cache-Control', 'value': 'no-store'},
     {'path': '/android/latest.json', 'name': 'Cache-Control', 'value': 'no-store, max-age=0'},
+    {'path': '/android/minimo.json', 'name': 'Cache-Control', 'value': 'no-store, max-age=0'},   # 8.8.0: versão mínima do app (painel avisa)
 ]
 
 RAIZ = Path(os.environ.get('TK_BUILD_ROOT') or Path(__file__).resolve().parents[2] / '.public-site')

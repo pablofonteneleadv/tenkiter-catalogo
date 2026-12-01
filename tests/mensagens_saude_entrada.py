@@ -45,5 +45,16 @@ with sync_playwright() as pw:
    pg.screenshot(path=str(OUT/f'{tipo}-{w}-{h}.png'))
   assert not errors,errors
   ctx.close()
+ # 8.8.0 (auditoria 30/11): "Anexos aguardando" é aviso da gestão; quem só atende não vê (mensagens guardadas continuam para todos).
+ ctx=b.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,service_workers='block');ctx.add_init_script(SESSION)
+ atend=['catalogo_admin','msg_acessar','msg_responder','msg_produtos','msg_arquivos','msg_contatos','msg_notas','msg_respostas']
+ st=install(ctx,versao='4.28',perms=atend);s=st['ig'].setdefault('msg',mock_msg.novo_estado());s['saude']={'alerta':True,'tipo':'anexos','desde':mock_msg.iso(3),'anexos':3}
+ pg=ctx.new_page();errors=[];pg.on('pageerror',lambda e:errors.append(str(e)));pg.goto(BASE+'admin.html?app=mensagens');pg.wait_for_selector('#ms-lista .ms-conv',timeout=20000);pg.wait_for_timeout(1500)
+ assert pg.locator('#ms-saude').is_hidden(),'Atendente não vê Anexos aguardando: '+pg.locator('#ms-saude').inner_text()
+ s['saude']={'alerta':True,'tipo':'entrada','pendentes':2,'desde':mock_msg.iso(3)};pg.evaluate("window.dispatchEvent(new Event('focus'))")
+ pg.wait_for_function('()=>document.getElementById("ms-saude").textContent.includes("Mensagens guardadas")',timeout=15000)
+ assert pg.locator('[data-ms=entrada-reprocessar]').count()==0,'Atendente não tem o botão Tentar (é da gestão)'
+ assert not errors,errors
+ ctx.close()
  b.close()
 print('Saúde da entrada: aviso compacto, toque44, navegação, reprocessar/erro, busca e axe em cinco telas × texto100/130%.')

@@ -53,3 +53,14 @@ class UrgenteTest {
         assertEquals(-1.0, Sessoes.diasRestantes("tk2.x.y", agora), 0.0)
     }
 }
+
+/** 2.7.0 — aviso de atualização no painel: obrigatória abaixo da mínima, convite abaixo da última. */
+class AtualizacaoTest {
+    @org.junit.Test fun regra() {
+        org.junit.Assert.assertEquals(Atualizacao.Estado.OBRIGATORIA, Atualizacao.estado(46, 47, 48))
+        org.junit.Assert.assertEquals(Atualizacao.Estado.DISPONIVEL, Atualizacao.estado(47, 47, 48))
+        org.junit.Assert.assertEquals(Atualizacao.Estado.EM_DIA, Atualizacao.estado(48, 47, 48))
+        org.junit.Assert.assertEquals("sem manifesto (0) nunca obriga", Atualizacao.Estado.EM_DIA, Atualizacao.estado(48, 0, 0))
+        org.junit.Assert.assertEquals("versão de teste mais nova que a publicada", Atualizacao.Estado.EM_DIA, Atualizacao.estado(50, 47, 48))
+    }
+}

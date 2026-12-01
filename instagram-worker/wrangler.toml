@@ -85,3 +85,12 @@ class_name = "PostagensSequenciais"
 [[migrations]]
 tag = "postagens-sequenciais-v1"
 new_sqlite_classes = ["PostagensSequenciais"]
+
+# 8.8.0: Equipe ao vivo — canal próprio, separado do das Mensagens (docs/ia/fronteiras-mensageiro-equipe.md).
+[[durable_objects.bindings]]
+name = "EQ_EVENTOS"
+class_name = "EquipeAoVivo"
+
+[[migrations]]
+tag = "equipe-eventos-v1"
+new_sqlite_classes = ["EquipeAoVivo"]

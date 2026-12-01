@@ -150,6 +150,7 @@
   const hora = (iso) => { try { const d = new Date(iso), hoje = new Date(); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Fortaleza' }); return d.toDateString() === hoje.toDateString() ? h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Fortaleza' }) + ' ' + h; } catch (e) { return ''; } };
   const iniciais = (n) => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
   let estado = null, aba = 'comunicados', salaAberta = null, salaMsgs = [], timerSala = 0, timerLista = 0, tarefas = null;
+  let aoVivoLigado = () => false;   // 8.8.0: com o canal ao vivo ligado, a consulta periódica vira só reconciliação
   let editandoDuvida = 0, editandoTarefa = 0;
   const expandidos = new Set(), abrirTudo = /[?&]aberto=1/.test(location.search);   // só em memória
   /** Recolhe um item: os `fixos` primeiros filhos ficam à vista (título, situação); o resto abre ao tocar. */
@@ -895,7 +896,7 @@
       }
     } else if (r.semSessao || r.semPermissao) { falhaDeConta(r); if (!getSessao() || r.semPermissao || r.trocou) return; }
     else if (r.ok === false && !r.semRede) TKAviso.erro(r.erro || 'Não consegui abrir a conversa.');
-    timerSala = setTimeout(atualizarSala, document.hidden ? 20000 : 2500);
+    timerSala = setTimeout(atualizarSala, document.hidden ? 20000 : aoVivoLigado() ? 15000 : 2500);
   }
   function resumoMsg(m) { const t = String(m.texto || '').trim(); return t ? (t.length > 90 ? t.slice(0, 90) + '…' : t) : m.anexo === 'imagem' ? '📷 Foto' : m.anexo === 'vídeo' ? '🎥 Vídeo' : m.anexo ? '🎤 Áudio' : ''; }
   /** Encaminhar: escolhe o grupo ou a pessoa; a cópia sai marcada "Encaminhada". */
@@ -919,7 +920,34 @@
   try { tarefas = JSON.parse(localStorage.getItem(chaveT()) || 'null'); } catch (e) { tarefas = null; }
   estado = guardado(); if (estado) pintar(); else app.replaceChildren();
   atualizarEquipe();
-  const ciclo = () => { clearTimeout(timerLista); timerLista = setTimeout(async () => { if (!document.hidden && !salaAberta) await atualizarEquipe(); ciclo(); }, 20000); }; ciclo();
+  /* 8.8.0 (auditoria 30/11, fase C): Equipe AO VIVO. Canal próprio da Equipe (não é o das Mensagens): o servidor só avisa
+   * "atualizar" e a tela busca o que mudou pelas rotas normais. Mensagem, comunicado, reação e dúvida aparecem em instantes.
+   * Sem o canal (rede ruim, navegador antigo), a consulta periódica continua valendo como antes. */
+  const aoVivo = (() => {
+    let ws = null, seq = -1, timerRenova = 0, timerVolta = 0, espera = 1000, pendente = 0, ligado = false;
+    function cutucar() { clearTimeout(pendente); pendente = setTimeout(() => { if (document.hidden) return; if (salaAberta) atualizarSala(); else atualizarEquipe(); }, 250); }
+    function tentarDepois() { clearTimeout(timerVolta); timerVolta = setTimeout(conectar, espera); espera = Math.min(espera * 2, 60000); }
+    async function conectar() {
+      clearTimeout(timerVolta); clearTimeout(timerRenova);
+      if (typeof WebSocket !== 'function' || document.hidden || !(typeof getSessao === 'function' && getSessao())) return;
+      const t = await api('/equipe/tempo-real/ticket', 'POST', {});
+      if (!t || !t.ok || !t.token || !t.socketUrl) { tentarDepois(); return; }
+      let s; try { s = new WebSocket(t.socketUrl, ['tk-eq', 'tk-ticket.' + t.token]); } catch (e) { tentarDepois(); return; }
+      const anterior = ws; ws = s;
+      // a espera só volta a 1 s depois de 30 s de conexão estável (servidor que aceita e fecha na hora não vira laço)
+      s.onopen = () => { ligado = true; setTimeout(() => { if (ws === s && ligado) espera = 1000; }, 30000); try { if (anterior) anterior.close(); } catch (e) { /* já fechado */ } };
+      s.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (!m || m.tipo !== 'atualizar') return; if (seq >= 0 && m.seq !== seq) cutucar(); seq = m.seq; };
+      s.onclose = () => { if (ws === s) { ws = null; ligado = false; tentarDepois(); } };
+      s.onerror = () => { try { s.close(); } catch (e) { /* já fechado */ } };
+      timerRenova = setTimeout(conectar, Math.max(60000, Number(t.renovarEm) || 240000));   // ticket novo antes de vencer
+    }
+    function parar() { clearTimeout(timerVolta); clearTimeout(timerRenova); clearTimeout(pendente); const s = ws; ws = null; ligado = false; try { if (s) s.close(); } catch (e) { /* já fechado */ } }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) parar(); else conectar(); });
+    return { conectar, parar, ligado: () => ligado };
+  })();
+  aoVivoLigado = aoVivo.ligado;
+  aoVivo.conectar();
+  const ciclo = () => { clearTimeout(timerLista); timerLista = setTimeout(async () => { if (!document.hidden && !salaAberta) await atualizarEquipe(); ciclo(); }, aoVivo.ligado() ? 90000 : 20000); }; ciclo();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !salaAberta) atualizarEquipe(); });
   const irCom = /[?&]comunicado=(\d+)/.exec(location.search);
   if (irCom) { expandidos.add('c' + irCom[1]); const mostrar = () => { const c = app.querySelector('[data-comunicado="' + irCom[1] + '"]'); if (!c) return false; c.scrollIntoView({ block: 'center' }); c.classList.add('destaque-card'); setTimeout(() => c.classList.remove('destaque-card'), 3000);
@@ -928,8 +956,8 @@
     return true; };
     if (!mostrar()) { let n = 0; const t = setInterval(() => { if (mostrar() || ++n > 40) clearInterval(t); }, 250); } }
   const ir = /[?&]sala=([^&]+)/.exec(location.search); if (ir) { const id = decodeURIComponent(ir[1]); setTimeout(() => abrirSala({ id, nome: id === 'gestao' ? 'Gestão' : id === 'geral' ? 'Geral (toda a equipe)' : 'Conversa' }), 0); }
-  try { if (window.TKSessao) TKSessao.aoMudar((s) => { if (s) atualizarEquipe(); else { limparPrivado(); pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); } }); } catch (e) { /* segue */ }
-  window.TKEquipe = { recarregar: atualizarEquipe };
+  try { if (window.TKSessao) TKSessao.aoMudar((s) => { if (s) { atualizarEquipe(); if (!aoVivo.ligado()) aoVivo.conectar(); } else { aoVivo.parar(); limparPrivado(); pintarErro({ semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' }); } }); } catch (e) { /* segue */ }
+  window.TKEquipe = { recarregar: atualizarEquipe, aoVivo: () => aoVivo.ligado() };
 })();
 </script>
 <script src="icones.js?v=7.17.0"></script>
