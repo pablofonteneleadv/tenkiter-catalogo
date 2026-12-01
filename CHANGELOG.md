@@ -1,5 +1,27 @@
 # Changelog
 
+## 8.7.1 — Mensageiro e Equipe separados de vez; fila do Mensageiro sem aviso falso (fases 2 e 4 da auditoria de 30/11)
+
+- **Fronteira travada no CI:** `docs/ia/fronteiras-mensageiro-equipe.md` (quem é dono de quê) e `tests/fronteiras_mensageiro_equipe.py`, que reprova se a Equipe gravar a sessão, chamar rotas do Mensageiro (ou vice-versa), misturar as listas de rotas rápidas ou usar a conferência guardada do outro módulo.
+- **Fila do Mensageiro (relato do Pablo, 30/11: "Uma mensagem guardada neste aparelho não foi enviada" depois de recarregar, e a mensagem tinha saído):** falha passageira (sem rede, conta trocando de código) não marca mais "não enviada": a mensagem volta para a fila e sai sozinha (o servidor não duplica pelo `idLocal`). Erros desse tipo já guardados no aparelho também voltam a tentar.
+- Testes: `mensagens_fila_ui` com o caso do erro de sessão guardado (sai sozinha uma vez, sem aviso falso); novo teste de fronteira.
+
+## 8.7.0 — Comunicado IMPORTANTE e URGENTE; publicar sem esperar; app 2.6.9 (fase 3 da auditoria de 30/11)
+
+- **Decisão do Pablo (30/11):** dois níveis além do normal. **Importante** não trava: fica em destaque (laranja) no painel do app e no topo da Equipe. **Urgente** trava o app até a pessoa confirmar que leu (ou registrar uma dúvida); escolher Urgente pede uma segunda confirmação de quem publica.
+- **Worker:** nível na coluna `importante` (0 normal, 1 importante, 2 urgente; antigos continuam valendo). `/equipe/contagem` traz o urgente primeiro, com texto, autor e se a pessoa já registrou dúvida. Aviso no celular com "🚨 URGENTE" (toca mesmo fora do horário). Publicar aceita `idLocal`: repetir o envio devolve o mesmo comunicado (nunca duplica).
+- **Equipe (site):** seletor Normal / Importante / Urgente (com confirmação); **publicar em segundo plano** — a tela libera na hora com o cartão "Publicando…", repete sozinha em falha de rede e, se não der, o texto volta ao formulário. Cartão urgente em vermelho. "Tenho uma dúvida" vindo do app abre o campo da dúvida.
+- **App 2.6.9:** tela nativa de leitura obrigatória do URGENTE (abre no painel e antes de qualquer área; Voltar não sai; "Li e entendi" ou "Tenho uma dúvida"); painel com o urgente em vermelho; a contagem da Equipe vem primeiro (não espera a Esteira) e é renovada quando chega notificação da Equipe; rodapé do painel mostra a versão do app; o código da sessão só troca perto de vencer (mesma regra do site).
+- Testes: `worker_equipe` 180 ok (níveis, idLocal, dúvida libera a trava, rebaixar); `equipe_ui` 244 ok (segunda confirmação, "Publicando…" com servidor lento, cartão vermelho); novo `UrgenteTest` (app).
+
+## 8.6.3 — Sessão estável: Mensageiro e Equipe sem esperar o Apps Script (fase 1 da auditoria de 30/11)
+
+- **Causa de fundo (auditoria 30/11):** cada conferência de sessão no Apps Script devolve um código novo (prazo de 30 dias contado daquele segundo) e as telas gravavam esse código. O servidor guarda a conferência pelo código: código novo = nova ida ao Apps Script (~3 s), Mensageiro reiniciando e o app recarregando.
+- **Site (`common.js`):** regra única `sessaoPrecisaTrocar` — depois de uma conferência, o código guardado só é trocado quando o atual está a menos de 7 dias de vencer (ou não é tk3). Login e troca de conta continuam gravando direto. `treinamentos.html` segue a mesma regra.
+- **Worker:** Mensageiro e Equipe usam a conferência guardada no D1 em toda rotina (leituras e escritas), cada módulo com a SUA chave (`eq-sessao-v1`, `msg-sessao-v1`; Esteira continua `est-sessao-v1`). A lista de rotas do Mensageiro não tem mais rotas da Equipe. Só `/equipe/config` e as ações de configuração do Mensageiro conferem sempre ao vivo. Sessão ou acesso que caiu continua invalidando a linha (revalidação em segundo plano a cada 30 s).
+- **Apps Script (Cofre, publicação manual):** catálogo 4.35 e RH 3.43 devolvem o MESMO código enquanto faltarem 7 dias ou mais (`acSessaoEstavel_`, bandeira `sessaoEstavel`).
+- Testes: novo `tests/sessao_estavel.js` (simula o Apps Script real trocando o código: falha na 8.6.2, passa agora); `worker_sessao_cache` com Mensageiro e Equipe em linhas próprias; `worker_mensagens_rapido` com "cache frio" incluindo o D1.
+
 ## 8.6.2 — App 2.6.8: enviar mensagem não recarrega mais o Mensageiro
 
 - **Relato do Pablo (30/11):** ao enviar uma mensagem, a tela ficava cinza, recarregava e aparecia "Uma mensagem guardada neste aparelho não foi enviada" (a mensagem tinha saído).

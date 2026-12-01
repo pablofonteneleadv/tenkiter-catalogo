@@ -18,7 +18,7 @@
     const dono = () => String(cfg.dono() || '');
     const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
     function db() { return dbp || (dbp = new Promise((ok, no) => { try { const r = indexedDB.open(NOME, 1); r.onupgradeneeded = () => { r.result.createObjectStore('itens', { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => { dbp = null; no(Error('Não consegui guardar a mensagem neste aparelho.')); }; } catch (e) { dbp = null; no(e); } })); }
-    const gravavel = (i) => ({ id: i.id, dono: i.dono, conversa: i.conversa, seq: i.seq, criado: i.criado, estado: i.estado, erro: i.erro || '', dados: i.dados, lease: { aba, ate: Date.now() + LEASE } });
+    const gravavel = (i) => ({ id: i.id, dono: i.dono, conversa: i.conversa, seq: i.seq, criado: i.criado, estado: i.estado, erro: i.erro || '', transitorio: !!i.transitorio, dados: i.dados, lease: { aba, ate: Date.now() + LEASE } });
     async function gravar(i) { if (i.memoria) return; try { const b = await db(); await new Promise((ok, no) => { const t = b.transaction('itens', 'readwrite'); t.objectStore('itens').put(gravavel(i)); t.oncomplete = ok; t.onerror = t.onabort = () => no(); }); } catch (_) { /* sem armazenamento: segue só na memória */ } }
     async function apagar(id) { try { const b = await db(); await new Promise((ok) => { const t = b.transaction('itens', 'readwrite'); t.objectStore('itens').delete(id); t.oncomplete = ok; t.onerror = t.onabort = ok; }); } catch (_) { /* nada a apagar */ } }
     async function lerTodos() { const b = await db(); return new Promise((ok) => { const r = b.transaction('itens').objectStore('itens').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }); }
@@ -51,8 +51,13 @@
           if (r && (r.ok || (r.incerto && r.mensagem))) {
             itens.delete(cab.id); await apagar(cab.id);
             try { cfg.concluiu && cfg.concluiu(cab, r); } catch (_) { /* idem */ }
+          } else if (cfg.transitorio && cfg.transitorio(r || {})) {
+            /* 8.7.1 (auditoria 30/11): falha passageira (sem rede, sessão trocando) não é "não foi enviada". A mensagem volta para a
+             * fila e sai sozinha na próxima rodada (a mesma chave nunca duplica no servidor). Só vira erro se passar de 30 min. */
+            cab.estado = 'fila'; cab.transitorio = true; await gravar(cab); avisar(cab);
+            break;
           } else {
-            cab.estado = 'erro'; cab.resultado = r || {}; cab.erro = String((cfg.textoErro ? cfg.textoErro(cab, r || {}) : (r && r.erro)) || 'Não foi possível enviar agora.');
+            cab.estado = 'erro'; cab.transitorio = false; cab.resultado = r || {}; cab.erro = String((cfg.textoErro ? cfg.textoErro(cab, r || {}) : (r && r.erro)) || 'Não foi possível enviar agora.');
             await gravar(cab); avisar(cab);
             try { cfg.falhou && cfg.falhou(cab, r || {}); } catch (_) { /* idem */ }
             break;
@@ -81,7 +86,8 @@
         if (agora - x.criado > 3 * 86400000) { void apagar(x.id); continue; }       // varrida de lixo antigo, de qualquer conta
         if (x.dono !== conta || itens.has(x.id)) continue;
         if (x.lease && x.lease.aba !== aba && vivaAinda(x.lease, vivas)) continue;       // outra aba viva cuida dele
-        const i = { id: x.id, dono: x.dono, conversa: x.conversa, seq: x.seq, criado: x.criado, estado: x.estado === 'erro' ? 'erro' : 'fila', erro: x.erro || '', dados: x.dados, memoria: false };
+        const passageiro = x.transitorio || (x.estado === 'erro' && cfg.transitorio && cfg.transitorio({ erro: x.erro || '' }));   // 8.7.1: erro de sessão/rede guardado antes desta versão também volta a tentar
+        const i = { id: x.id, dono: x.dono, conversa: x.conversa, seq: x.seq, criado: x.criado, estado: x.estado === 'erro' && !passageiro ? 'erro' : 'fila', erro: passageiro ? '' : (x.erro || ''), transitorio: !!passageiro, dados: x.dados, memoria: false };
         if (i.estado === 'fila' && agora - i.criado > MAX_IDADE) { i.estado = 'erro'; i.erro = 'Esta mensagem ficou guardada há mais de 30 minutos e não foi enviada sozinha. Confira a conversa e toque em Tentar de novo.'; }
         itens.set(i.id, i); await gravar(i); novos.push(i);
       }

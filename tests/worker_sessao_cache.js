@@ -182,10 +182,25 @@ const cenarios = String.raw`
   chk("SESSAO_CACHE='off' volta a conferir ao vivo em toda leitura e não grava", vivas === v1 + 2 && (await linhas()).length === n0, { vivas, v1 });
   delete env.SESSAO_CACHE;
 
-  // fora da Esteira nada muda (Mensageiro continua com o cache da borda)
+  // 8.6.3: Mensageiro e Equipe têm cada um a SUA linha (chave própria, nunca a da Esteira) e não esperam o Apps Script na rotina
   const antesMsg = (await linhas()).length;
   await Q(PABLO, '/msg/acesso'); await esperar();
-  chk('rotas fora da Esteira não passam pela linha do D1', (await linhas()).length === antesMsg);
+  chk('o Mensageiro grava a própria linha, separada da Esteira', (await linhas()).length === antesMsg + 1, { antes: antesMsg, depois: (await linhas()).length });
+  const vMsg = vivas; await Q(PABLO, '/msg/acesso'); await Q(PABLO, '/msg/acesso');
+  chk('leituras seguintes do Mensageiro não esperam o Apps Script', vivas === vMsg, { vivas, vMsg });
+  const xe = await Q(PABLO, '/equipe/inicio'); await esperar(); chk('a Equipe responde normalmente', xe.status === 200 && xe.j && xe.j.ok);
+  chk('a Equipe grava a própria linha, separada do Mensageiro e da Esteira', (await linhas()).length === antesMsg + 2);
+  const vEq = vivas; await Q(PABLO, '/equipe/inicio');
+  chk('leituras seguintes da Equipe não esperam o Apps Script', vivas === vEq, { vivas, vEq });
+  // revogação no Mensageiro e na Equipe: guardado vencido (>30 s) faz no máximo UMA requisição de atraso; a seguinte é recusada
+  const ppRev = usuarios[PABLO].permissoes.slice(); usuarios[PABLO].permissoes = [];
+  await env.DB.prepare("UPDATE sessao_cache SET em=?, reval=0 WHERE dados<>''").bind(Date.now() - 40000).run();
+  await Q(PABLO, '/msg/conversas?canal=todos'); await Q(PABLO, '/equipe/inicio'); await esperar();
+  x = await Q(PABLO, '/msg/conversas?canal=todos');
+  chk('Mensageiro: acesso retirado é recusado logo depois da conferência em segundo plano', x.status === 403 || x.status === 401, { s: x.status });
+  x = await Q(PABLO, '/equipe/inicio');
+  chk('Equipe: acesso retirado é recusado logo depois da conferência em segundo plano', x.status === 403 || x.status === 401, { s: x.status });
+  usuarios[PABLO].permissoes = ppRev;
   console.log(ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });
 `;

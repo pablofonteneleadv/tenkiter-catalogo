@@ -42,6 +42,6 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { args = x; r
   assert.equal((await chamar('/msg/gestor/prioridade','POST',{...saved.j.config,regras:{...saved.j.config.regras,vendeu:{pontos:999,dias:90}}})).status,400);
   g=(await chamar('/msg/gestor')).j;assert.equal(g.fila.find(x=>x.id===novo).pontuacao.pontos,67,'Regras novas recalculam o histórico sem o alterar');
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM msg_encerramento').get().n,3);assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM msg_gestor_log WHERE acao='prioridade'").get().n,1);
-  cache.clear();kv.clear();global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples']}});assert.equal((await chamar('/msg/gestor/prioridade')).status,403);
+  cache.clear();kv.clear();try{sqlite.prepare('DELETE FROM sessao_cache').run()}catch(e){/* 8.6.3: conferência guardada do Mensageiro também expira */}global.fetch=async()=>Response.json({ok:true,usuario:{nome:'Equipe',permissoes:['catalogo_admin','painel_simples']}});assert.equal((await chamar('/msg/gestor/prioridade')).status,403);
   console.log('OK: prioridade explicável, eventos únicos, validade, limites, retomada sem conversa aberta, urgência preservada, regras auditadas e ACL.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

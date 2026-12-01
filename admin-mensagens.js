@@ -164,7 +164,7 @@
       const r = await fetch(INSTAGRAM_URL + caminho, { method: metodo, headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao, 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined, signal: sinal });
       const dados = await r.json();
       const mesmaSessao=()=>{conferirContaAtual_();return epoca===epocaConta_&&contaSessao_(getSessao())===conta;};
-      if(!mesmaSessao())return {ok:false,erro:'A conta mudou. Abra de novo as mensagens.'};
+      if(!mesmaSessao())return {ok:false,contaMudou:true,erro:'A conta mudou. Abra de novo as mensagens.'};
       if (APP_RECENTES && !repetiu && (r.status===401||r.status===403)) {
         let atual=getSessao();
         if(r.status===401 && atual && atual.sessao===s.sessao){await renovarAcesso_(s,epoca);atual=getSessao();}
@@ -177,7 +177,7 @@
       }
       if (!APP_RECENTES && (r.status===401 || (r.status===403 && /^\/msg\/(conversas|mensagens|novidades|resumo|contagem)(\?|$)/.test(caminho)))) limparRecentes_();
       if (dados.ok && (!metodo || metodo==='GET')) await recentes_(caminho,dados);
-      if(!mesmaSessao() || !podeGerir())return {ok:false,erro:'Seu acesso a Mensagens mudou. Entre com uma conta autorizada.'};
+      if(!mesmaSessao() || !podeGerir())return {ok:false,contaMudou:true,erro:'Seu acesso a Mensagens mudou. Entre com uma conta autorizada.'};
       return dados;
     } catch (e) { return { ok: false, erro: 'Sem conexão. Verifique a internet e tente de novo.', semRede: true }; }
   }
@@ -3332,7 +3332,9 @@
   }
   /* v7.70.0: fila de envio (mensagens-fila.js). Escrever e enviar nunca espera a anterior: a bolha aparece na hora com ⏳ e sai na ordem;
    * texto fica guardado no aparelho (sobrevive a recarregar), arquivo fica na ordem mas só na memória. */
-  const fila = window.TKFilaEnvio ? window.TKFilaEnvio({ dono: () => contaSessao_(getSessao()), executar: executarFila_, mudou: aoMudarFila_, concluiu: aoConcluirFila_, falhou: aoFalharFila_, restaurou: aoRestaurarFila_, textoErro: textoErroFila_ }) : null;
+  const fila = window.TKFilaEnvio ? window.TKFilaEnvio({ dono: () => contaSessao_(getSessao()), executar: executarFila_, mudou: aoMudarFila_, concluiu: aoConcluirFila_, falhou: aoFalharFila_, restaurou: aoRestaurarFila_, transitorio: falhaPassageira_, textoErro: textoErroFila_ }) : null;
+  /** 8.7.1: falhas passageiras não marcam a mensagem como "não enviada": a fila tenta de novo sozinha (o servidor não duplica pelo idLocal). */
+  function falhaPassageira_(r) { return !!(r && (r.contaMudou || (r.semRede && !r.semEnvio) || /^(A conta mudou|Seu acesso a Mensagens mudou|Sem resposta do servidor)/.test(String(r.erro || '')))); }
   function textoErroFila_(it, r) {
     let e = TKAviso.textoErro(r, 'Não foi possível enviar agora.');
     if (r.semRede && !r.semEnvio) e = 'Sem resposta do servidor. A mensagem pode ter saído: confira antes de tentar de novo (tentar de novo não duplica).';

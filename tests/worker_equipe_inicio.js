@@ -141,7 +141,8 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { args = x; r
   assert.equal(velha.j.presencas.find(p => p.usuario === dono).online, false, 'Presença vence em 2 minutos');
 
   // ---- acesso ----
-  cache.clear();
+  // 8.6.3: o tempo passou para as duas conferências guardadas (a da borda e a do Mensageiro no D1); a seguinte é ao vivo.
+  cache.clear(); try { sqlite.prepare('DELETE FROM sessao_cache').run(); } catch (e) { /* tabela ainda não criada */ }
   global.fetch = async (u) => String(u) === 'https://backend.test' ? Response.json({ ok: true, sessao: 'tk3.5588999999999.' + Math.floor(Date.now() / 1000 + 30 * 86400) + '.simulada', usuario: { nome: 'Sem acesso', permissoes: [] } }) : Response.json({ messageId: 'x' });
   assert.equal((await chamar('/msg/presenca', 'POST', { conversa: conv })).status, 403, 'Sem acesso à ferramenta não bate presença');
 

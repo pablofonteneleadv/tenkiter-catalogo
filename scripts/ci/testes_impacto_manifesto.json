@@ -433,7 +433,18 @@
       "esteira"
     ],
     "tests/worker_sessao_cache.js": [
-      "esteira"
+      "esteira",
+      "mensagens"
+    ],
+    "tests/fronteiras_mensageiro_equipe.py": [
+      "mensagens",
+      "infra"
+    ],
+    "tests/sessao_estavel.js": [
+      "mensagens",
+      "treinamentos",
+      "catalogo",
+      "infra"
     ],
     "tests/worker_app_medida.js": [
       "mensagens",

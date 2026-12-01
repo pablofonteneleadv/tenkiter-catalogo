@@ -67,6 +67,8 @@ class AtalhosActivity : Activity() {
         // 2.6.7 (pedido do Pablo, 29/11): comunicado e mensagem da equipe aparecem ESCRITOS aqui, em destaque, para ninguém
         // dizer que não viu por não ter entrado na Equipe. Toque abre direto o comunicado ou a conversa.
         if (Pessoas.podeArea(ativa, Modulo.EQUIPE)) { caixa.addView(avisosBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); pintarAvisos(Contadores.avisos(this)) }
+        // 2.6.9: comunicado URGENTE guardado e não confirmado abre a leitura obrigatória na hora (sem esperar o servidor).
+        if (Pessoas.podeArea(ativa, Modulo.EQUIPE) && Urgente.pendente(this) != null) { UrgenteActivity.abrir(this, painel = true); finish(); overridePendingTransition(0, 0); return }
         // Fase 2: "Continuar" leva para a última coisa que a pessoa estava fazendo (nas últimas 12 h).
         Ultima.ler(this)?.takeIf { Pessoas.podeArea(ativa, it.first) }?.let { (m, url, titulo) ->
             caixa.addView(TextView(this).apply {
@@ -108,6 +110,7 @@ class AtalhosActivity : Activity() {
             grade.addView(item, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0; height = ViewGroup.LayoutParams.WRAP_CONTENT })
         }
         caixa.addView(grade)
+        caixa.addView(TextView(this).apply { text = "App " + BuildConfig.VERSION_NAME; setTextColor(Color.parseColor("#8C8578")); textSize = 11f; gravity = Gravity.END; setPadding(0, dp(6), dp(4), 0) })   // 2.6.9
         setContentView(caixa)
         Contadores.publicarAtalhos(this)
         // 2.6.4: liga os avisos da Equipe para quem está usando (uma vez por dia por pessoa; também quem não usa as Mensagens)
@@ -116,7 +119,11 @@ class AtalhosActivity : Activity() {
         Thread {
             val novos = runCatching { Contadores.atualizar(this) }.getOrNull() ?: return@Thread
             val avisosNovos = Contadores.avisos(this)
-            runOnUiThread { if (!isFinishing) { selos.keys.forEach { m -> if ((novos[m] ?: 0) != (guardados[m] ?: 0)) pintarSelo(m, novos[m] ?: 0) }; if (avisosNovos.toString() != avisosAntes) pintarAvisos(avisosNovos) } }
+            runOnUiThread { if (!isFinishing) {
+                selos.keys.forEach { m -> if ((novos[m] ?: 0) != (guardados[m] ?: 0)) pintarSelo(m, novos[m] ?: 0) }
+                if (avisosNovos.toString() != avisosAntes) pintarAvisos(avisosNovos)
+                if (Pessoas.podeArea(Pessoas.ativa(this), Modulo.EQUIPE) && Urgente.pendente(avisosNovos) != null) { UrgenteActivity.abrir(this, painel = true); finish(); overridePendingTransition(0, 0) }   // 2.6.9
+            } }
         }.start()
     }
 
@@ -128,19 +135,19 @@ class AtalhosActivity : Activity() {
         val mostrar = minOf(n, 4)
         for (i in 0 until mostrar) {
             val a = lista.optJSONObject(i) ?: continue
-            val comunicado = a.optString("tipo") == "comunicado"; val importante = comunicado && a.optBoolean("importante")
-            val titulo = if (comunicado) (if (importante) "📌 IMPORTANTE · " else "📢 Comunicado · ") + a.optString("titulo")
+            val comunicado = a.optString("tipo") == "comunicado"; val importante = comunicado && a.optBoolean("importante"); val urgente = comunicado && a.optBoolean("urgente")
+            val titulo = if (comunicado) (if (urgente) "🚨 URGENTE · " else if (importante) "📌 IMPORTANTE · " else "📢 Comunicado · ") + a.optString("titulo")
                 else "💬 " + a.optString("nome") + " · " + a.optInt("n") + (if (a.optInt("n") == 1) " mensagem nova" else " mensagens novas")
             val sub = if (comunicado) "Toque para ler e confirmar" else if (a.optBoolean("privada")) "Conversa privada" else "Grupo da equipe"
             val linha = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)); minimumHeight = dp(52); gravity = Gravity.CENTER_VERTICAL
                 isClickable = true; isFocusable = true; contentDescription = titulo + ". " + sub
-                background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(if (importante) "#E67E22" else "#2B2A27")) }
+                background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(if (urgente) "#C62828" else if (importante) "#E67E22" else "#2B2A27")) }
                 val destino = if (comunicado) Modulo.EQUIPE.url + "?comunicado=" + a.optLong("id") else Modulo.EQUIPE.url + "?sala=" + android.net.Uri.encode(a.optString("sala"))
                 setOnClickListener { Modulo.abrir(this@AtalhosActivity, Modulo.EQUIPE, destino); finish(); overridePendingTransition(0, 0) }
             }
-            linha.addView(TextView(this).apply { text = titulo; setTextColor(if (importante) Color.parseColor("#0D0D0D") else Color.WHITE); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-            linha.addView(TextView(this).apply { text = sub; setTextColor(if (importante) Color.parseColor("#2B2A27") else Color.parseColor("#C9C2B4")); textSize = 12f })
+            linha.addView(TextView(this).apply { text = titulo; setTextColor(if (importante && !urgente) Color.parseColor("#0D0D0D") else Color.WHITE); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            linha.addView(TextView(this).apply { text = sub; setTextColor(if (urgente) Color.parseColor("#FFE3E0") else if (importante) Color.parseColor("#2B2A27") else Color.parseColor("#C9C2B4")); textSize = 12f })
             avisosBox.addView(linha, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
         if (n > mostrar) avisosBox.addView(TextView(this).apply {

@@ -103,6 +103,8 @@ enum class Modulo(val id: String, val rotulo: String, val caminho: String) {
         /** Abre a janela da área (ou traz para a frente, como estava). */
         fun abrir(c: Context, m: Modulo, endereco: String? = null, origem: Origem? = null) {
             if (m == MENSAGENS && Pessoas.gerenciado(c) && !Pessoas.podeArea(Pessoas.ativa(c), m)) return
+            // 2.6.9: comunicado URGENTE não confirmado: nenhuma área abre antes da leitura (a Equipe abre só para perguntar sobre ele).
+            if (Urgente.pendente(c) != null && Urgente.bloqueia(m, endereco)) { UrgenteActivity.abrir(c, m, endereco); return }
             Contadores.usou(c, m)   // fase 3: as áreas mais usadas pela pessoa aparecem primeiro ao segurar o ícone
             val i = Intent(c, m.classe).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (m != MENSAGENS && pedeCarga(m, endereco)) i.putExtra(EXTRA_URL, endereco)
