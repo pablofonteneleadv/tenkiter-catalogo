@@ -154,11 +154,12 @@ class AuditTests(unittest.TestCase):
         module = load('cf_site_headers')
         with tempfile.TemporaryDirectory() as tmp:
             module.RAIZ = Path(tmp)
-            self.assertEqual(module.gerar(), 6)
+            self.assertEqual(module.gerar(), 7)   # 8.8.0: + /android/minimo.json (no-store)
             texto = (Path(tmp) / '_headers').read_text(encoding='utf-8')
         self.assertIn('/*\n  X-Content-Type-Options: nosniff', texto)
         self.assertIn('/version.json\n  Cache-Control: no-store', texto)
         self.assertIn('/android/latest.json\n  Cache-Control: no-store, max-age=0', texto)
+        self.assertIn('/android/minimo.json\n  Cache-Control: no-store, max-age=0', texto)
         self.assertNotIn('Permissions-Policy', texto)
 
     def test_python_only_preflight_does_not_require_or_execute_node(self):
