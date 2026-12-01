@@ -934,7 +934,8 @@
       if (!t || !t.ok || !t.token || !t.socketUrl) { tentarDepois(); return; }
       let s; try { s = new WebSocket(t.socketUrl, ['tk-eq', 'tk-ticket.' + t.token]); } catch (e) { tentarDepois(); return; }
       const anterior = ws; ws = s;
-      s.onopen = () => { ligado = true; espera = 1000; try { if (anterior) anterior.close(); } catch (e) { /* já fechado */ } };
+      // a espera só volta a 1 s depois de 30 s de conexão estável (servidor que aceita e fecha na hora não vira laço)
+      s.onopen = () => { ligado = true; setTimeout(() => { if (ws === s && ligado) espera = 1000; }, 30000); try { if (anterior) anterior.close(); } catch (e) { /* já fechado */ } };
       s.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (!m || m.tipo !== 'atualizar') return; if (seq >= 0 && m.seq !== seq) cutucar(); seq = m.seq; };
       s.onclose = () => { if (ws === s) { ws = null; ligado = false; tentarDepois(); } };
       s.onerror = () => { try { s.close(); } catch (e) { /* já fechado */ } };

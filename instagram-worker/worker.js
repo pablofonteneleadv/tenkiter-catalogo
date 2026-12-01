@@ -4521,9 +4521,11 @@ export async function eqAvisar_(env, para, titulo, texto, dados, importante) {
  * (tk-eq): nada compartilhado com o canal das Mensagens. O socket só diz "atualizar"; a tela busca o que mudou pelas rotas normais. */
 async function eqSegredoAoVivo_(env) {
   await iniciar(env);   // garante a tabela cfg num banco novo
-  let v = await cfgGet(env, 'eq_eventos_segredo');
-  if (!v) { v = hex(32); await cfgSet(env, 'eq_eventos_segredo', v); }
-  return v;
+  const v = await cfgGet(env, 'eq_eventos_segredo');
+  if (v) return v;
+  // primeiro uso: dois pedidos juntos não podem gravar segredos diferentes (fica o primeiro; os outros releem)
+  await env.DB.prepare('INSERT OR IGNORE INTO cfg (chave, valor) VALUES (?, ?)').bind('eq_eventos_segredo', hex(32)).run();
+  return cfgGet(env, 'eq_eventos_segredo');
 }
 async function eqTicketAoVivo_(env, req) {
   if (!env.EQ_EVENTOS) return { ok: false, erro: 'Atualização automática usa sincronização periódica.' };
@@ -7797,7 +7799,8 @@ export default {
     if (url.pathname.startsWith('/equipe/')) { try {
       const r = await rotasEquipe_(env, req, url, J, perms, ctx);
       // 8.8.0: escrita que deu certo (menos anexo solto e o próprio ticket) avisa na hora quem está com a Equipe aberta
-      if (req.method === 'POST' && r.status < 300 && !/^\/equipe\/(anexo|tempo-real\/ticket)$/.test(url.pathname)) { if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(eqAvisarAoVivo_(env)); else await eqAvisarAoVivo_(env); }
+      // Só avisa quando a escrita deu certo de verdade (ok:true); recusas não acordam a equipe (revisão de segurança, 01/12).
+      if (req.method === 'POST' && r.status < 300 && !/^\/equipe\/(anexo|tempo-real\/ticket)$/.test(url.pathname) && (await r.clone().json().catch(() => null))?.ok === true) { if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(eqAvisarAoVivo_(env)); else await eqAvisarAoVivo_(env); }
       return r;
     } catch (e) { return J({ ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' }, 500); } }   // área Equipe (27/11/2026)
     if (url.pathname === '/app/aparelho' && req.method === 'POST') { try { return J(await eqAparelho_(env, req, perms)); } catch (e) { return J({ ok: false, erro: 'Não consegui ligar os avisos agora.' }, 500); } }

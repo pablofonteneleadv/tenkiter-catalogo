@@ -48,6 +48,10 @@ const { Miniflare } = require('../instagram-worker/node_modules/miniflare');
     // leitura não avisa ninguém (só escrita)
     await mf.dispatchFetch('https://worker.test/equipe/inicio', { headers: H() }); await new Promise((ok) => setTimeout(ok, 60));
     assert.equal(recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq, seq, 'Leitura não gera aviso');
+    // escrita recusada (texto vazio) não acorda ninguém
+    r = await mf.dispatchFetch('https://worker.test/equipe/mensagem', { method: 'POST', headers: H(), body: JSON.stringify({ sala: 'geral', texto: '' }) }); await new Promise((ok) => setTimeout(ok, 60));
+    assert.notEqual((await r.json()).ok, true, 'Mensagem vazia é recusada');
+    assert.equal(recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq, seq, 'Escrita recusada não gera aviso');
     // sem a permissão da Equipe não há ticket
     permissoes = []; assert.equal((await ticket(H('tk3.sem-equipe'))).status, 403, 'Sem acesso à Equipe não recebe ticket');
     sock.close();
