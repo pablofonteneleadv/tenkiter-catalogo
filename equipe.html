@@ -794,6 +794,11 @@
     const chat = el('div', 'chat'); chat.id = 'eq-chat'; app.appendChild(chat);
     const f = el('form', 'escrever'); const t = el('textarea', 'tk-campo'); t.maxLength = 2000; t.rows = 1; t.placeholder = 'Mensagem'; t.setAttribute('aria-label', 'Mensagem para ' + s.nome);
     const e = el('button', 'tk-btn-prim', 'Enviar'); e.type = 'submit';
+    // Rascunho da conversa (só em memória, como os demais rascunhos da Equipe; some ao trocar de pessoa): voltar para a lista não apaga o que estava sendo escrito.
+    const chaveRascunho = 'sala-' + (s.id || ('com-' + (s.com || '')));
+    const guardarRascunho = () => { if (s.edita) return; const v = t.value; if (v.trim()) rascunhos.set(chaveRascunho, { texto: v }); else rascunhos.delete(chaveRascunho); };
+    const salvoRascunho = rascunhos.get(chaveRascunho); if (salvoRascunho && typeof salvoRascunho.texto === 'string') t.value = salvoRascunho.texto;
+    t.addEventListener('input', guardarRascunho);
     // Responder: a mensagem original aparece acima da caixa e vai junto (s.cita vem do "Responder em privado").
     const resp = el('div', 'eq-resp'); resp.hidden = true;
     const mostrarResposta = () => { resp.replaceChildren(); if (!s.cita) { resp.hidden = true; return; } resp.hidden = false;
@@ -819,7 +824,7 @@
       const arq = await escolherArquivo(acc); if (!arq) return;
       e.disabled = true; const up = await subirArquivo(tipo, arq); e.disabled = false;
       if (!up.ok) { TKAviso.erro(up.erro || 'Não consegui enviar o arquivo.'); return; }
-      const texto = t.value.trim(); t.value = ''; await enviar({ texto, anexo: up.anexo });
+      const texto = t.value.trim(); t.value = ''; rascunhos.delete(chaveRascunho); await enviar({ texto, anexo: up.anexo });
     };
     const bf = botao('📷', 'tk-btn-sec', () => enviarArquivo('imagem', 'image/*')); bf.setAttribute('aria-label', 'Enviar foto');
     const bv = botao('🎥', 'tk-btn-sec', () => enviarArquivo('vídeo', 'video/mp4,video/*')); bv.setAttribute('aria-label', 'Enviar vídeo');
@@ -830,7 +835,7 @@
       if (s.edita) { const m = s.edita; e.disabled = true; const r = await api('/equipe/mensagem/editar', 'POST', { msg: m.id, texto }); e.disabled = false;
         if (!r.ok) { TKAviso.erro(r.erro || 'Não consegui salvar a edição.'); return; }
         s.edita = null; t.value = ''; e.textContent = 'Enviar'; mostrarResposta(); await atualizarSala(); return; }
-      t.value = ''; t.focus(); await enviar({ texto });
+      t.value = ''; rascunhos.delete(chaveRascunho); t.focus(); await enviar({ texto });
     });
     if (s.duvida && salaAberta === s) t.focus({ preventScroll: true });
     if (s.cita) t.focus({ preventScroll: true });
