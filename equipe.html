@@ -213,7 +213,8 @@
       const atual = typeof getSessao === 'function' ? getSessao() : null;
       if (!atual) return { ok: false, semSessao: true, erro: 'Entre na sua conta para ver a Equipe.' };
       if (atual.whatsapp !== s.whatsapp) return { ok: false, semSessao: true, trocou: true, erro: 'Entre na sua conta para ver a Equipe.' };   // outra pessoa entrou: nada do pedido antigo aparece
-      if (atual.sessao !== s.sessao) return tentativa ? { ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' } : api(caminho, metodo, corpo, 1);   // mesma pessoa, sessão renovada: repete com a nova
+      // Auditoria 06/12: mesma pessoa com a sessão renovada no meio do pedido. Resposta válida vale (repetir um envio criava mensagem/tarefa em dobro); só repete se a antiga foi recusada.
+      if (atual.sessao !== s.sessao && (!j || r.status === 401)) return tentativa ? { ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' } : api(caminho, metodo, corpo, 1);
       if (!j) return { ok: false, erro: 'A Equipe não respondeu agora. Tente de novo.' };
       if (r.status === 401) { if (!tentativa && await renovarSessao()) return api(caminho, metodo, corpo, 1); j.semSessao = true; }
       if (r.status === 403) j.semPermissao = true;
@@ -235,11 +236,19 @@
       return (await r.json().catch(() => null)) || { ok: false, erro: 'Não consegui enviar o arquivo agora. Tente de novo.' };
     } catch (e) { return { ok: false, erro: 'Sem conexão. Verifique a internet e tente de novo.' }; } finally { if (fim) fim(); }
   }
+  const midiasAbertas = new Map();
   function midiaEl(consulta, tipo, rotulo) {
     const caixa = el('div', 'eq-midia'); const s = typeof getSessao === 'function' ? getSessao() : null; if (!s) return caixa;
-    fetch(INSTAGRAM_URL + '/equipe/midia?' + consulta, { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } }).then((r) => r.ok ? r.blob() : null).then((bl) => {
-      if (!bl) { caixa.appendChild(el('span', 'meta', 'Arquivo indisponível.')); return; }
-      const u = URL.createObjectURL(bl);
+    // Auditoria 06/12: o mesmo anexo reaberto reaproveita o arquivo já baixado (antes cada abertura baixava de novo e criava outra cópia na memória).
+    const k = s.whatsapp + '|' + consulta;
+    if (midiasAbertas.dono !== s.whatsapp) { midiasAbertas.forEach((p) => p.then((x) => { if (x) URL.revokeObjectURL(x); })); midiasAbertas.clear(); midiasAbertas.dono = s.whatsapp; }
+    if (!midiasAbertas.has(k)) {
+      const p = fetch(INSTAGRAM_URL + '/equipe/midia?' + consulta, { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } }).then((r) => r.ok ? r.blob() : null).then((bl) => bl ? URL.createObjectURL(bl) : null);
+      p.then((x) => { if (!x) midiasAbertas.delete(k); }, () => midiasAbertas.delete(k));
+      midiasAbertas.set(k, p);
+    }
+    midiasAbertas.get(k).then((u) => {
+      if (!u) { caixa.appendChild(el('span', 'meta', 'Arquivo indisponível.')); return; }
       if (tipo === 'imagem') { const im = el('img'); im.alt = rotulo || 'Foto'; im.loading = 'lazy'; im.decoding = 'async'; im.src = u; im.addEventListener('click', () => { if (window.TKFotoGrande) TKFotoGrande.abrir({ itens: [{ url: u }] }); }); caixa.appendChild(im); }
       else if (tipo === 'vídeo') { const v = el('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = u; v.setAttribute('aria-label', rotulo || 'Vídeo'); caixa.appendChild(v); }
       else { const a = el('audio'); a.controls = true; a.preload = 'metadata'; a.src = u; a.setAttribute('aria-label', rotulo || 'Áudio'); caixa.appendChild(a); }

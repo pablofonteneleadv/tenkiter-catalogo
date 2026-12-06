@@ -52,6 +52,8 @@ def main():
      if not r.get('ok'):raise ValueError('Resultado não aceito')
    print('Vídeo preparado; aguardando conferência e envio manual.')
   except Exception:
-   failed=True;api('falha',job,method='POST');print('Falha de preparação registrada; nenhum envio realizado.')
+   failed=True
+   try:api('falha',job,method='POST');print('Falha de preparação registrada; nenhum envio realizado.')
+   except Exception:print('Não consegui registrar a falha agora; o servidor recupera o trabalho quando a reserva expirar. Seguindo para o próximo.')
  if failed:raise SystemExit(1)
 if __name__=='__main__':main()

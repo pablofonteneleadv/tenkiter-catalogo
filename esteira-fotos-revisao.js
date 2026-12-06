@@ -65,6 +65,9 @@
 
         async function adicionar(arquivos) {
           var repetidas = 0, fora = 0, ruins = 0;
+          // Auditoria 06/12: enquanto as fotos novas são conferidas, "Adicionar fotos" espera; sem isso parte da seleção ficava de fora.
+          ocupado++; pintar();
+          try {
           for (var k = 0; k < arquivos.length; k++) {
             var f = arquivos[k];
             if (!/^image\//.test(f.type)) { ruins++; continue; }
@@ -72,8 +75,11 @@
             var hash = '';
             try { hash = (await api.impressao(f)) || ''; } catch (e) { hash = ''; }
             if (hash && itens.some(function (x) { return x.hash === hash; })) { repetidas++; continue; }
+            if (fim) return;   // janela fechada no meio: nada é acrescentado depois
             itens.push({ id: ++seq, file: f, blob: null, rot: 0, hash: hash, url: URL.createObjectURL(f) });
           }
+          } finally { ocupado--; }
+          if (fim) return;
           dizer([
             repetidas ? (repetidas === 1 ? '1 foto repetida ficou de fora.' : repetidas + ' fotos repetidas ficaram de fora.') : '',
             fora ? (caixa ? 'Cada envio leva no máximo ' + max + ' fotos; envie as outras depois.' : 'Este produto aceita no máximo ' + max + ' fotos; algumas ficaram de fora.') : '',

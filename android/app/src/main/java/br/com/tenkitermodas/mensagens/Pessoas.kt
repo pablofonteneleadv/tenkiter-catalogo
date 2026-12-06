@@ -195,13 +195,14 @@ object Pessoas {
 
     /** Só o Admin total que está usando o celular remove alguém (nunca a si mesmo). */
     @Synchronized fun remover(c: Context, owner: String): Boolean {
+        if (travado(c)) return false   // auditoria 06/12: celular bloqueado não remove ninguém sem o PIN
         val quem = ativa(c) ?: return false; if (!quem.adminTotal || quem.owner == owner) return false
         val l = lista(c).filter { it.owner != owner }; gravarLista(c, l); avisar(c); return true
     }
 
     fun bloqueioMin(c: Context) = estado(c).optInt("bloqueio", 0)
     @Synchronized fun definirBloqueio(c: Context, min: Int): Boolean {
-        if (min !in BLOQUEIOS || ativa(c)?.adminTotal != true) return false
+        if (min !in BLOQUEIOS || ativa(c)?.adminTotal != true || travado(c)) return false
         gravar(c, JSONObject(estado(c).toString()).put("bloqueio", min)); return true
     }
     /** Uso do celular (toda tela que sai da frente marca). Não destrava: só o PIN destrava. */
