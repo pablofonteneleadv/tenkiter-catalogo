@@ -10,7 +10,12 @@
   "type": "module",
   "devDependencies": {
     "miniflare": "4.20260730.0",
-    "wrangler": "4.156.0"
+    "wrangler": "4.171.0"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "undici": "7.30.5",
+    "ws": "8.23.1",
+    "sharp": "0.35.6"
+  }
 }
