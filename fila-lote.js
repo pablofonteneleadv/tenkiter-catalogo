@@ -202,21 +202,33 @@
     const trabalho = async () => {
       await carregar(true);   // outra aba pode ter terminado algo enquanto esperávamos a vez
       let j;
-      while ((j = jobs.find((x) => x.estado === 'fila'))) await executar(j);
+      while ((j = jobs.find((x) => x.estado === 'fila' && meu(x)))) await executar(j);   // auditoria 06/12: só roda o que foi pedido por quem está logado
     };
     try {
       if (navigator.locks && typeof navigator.locks.request === 'function') await navigator.locks.request('tk-fila-lote', trabalho);
       else await trabalho();
     } catch (e) {} finally { rodando = false; desenhar(); }
   }
+  // Quem pediu o trabalho: em celular compartilhado, outra pessoa não executa o lote da colega com a própria conta.
+  // Guarda só uma impressão do número (nunca o telefone nem a sessão).
+  function quem() {
+    try {
+      const s = typeof getSessao === 'function' ? getSessao() : null, w = String((s && s.whatsapp) || '');
+      if (!w) return '';
+      let h = 2166136261; for (let i = 0; i < w.length; i++) { h ^= w.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return 'p' + (h >>> 0).toString(36);
+    } catch (e) { return ''; }
+  }
+  function meu(j) { return !j.dono || j.dono === quem(); }
   async function adicionar(j) {
-    j.k = j.k || novoK(); j.criadoEm = Date.now(); j.estado = 'fila';
+    j.k = j.k || novoK(); j.criadoEm = Date.now(); j.estado = 'fila'; j.dono = quem();
     jobs.push(j); await guardar(j); desenhar(); rodar();
     return j;
   }
   function tentarDeNovo(k) { const j = jobs.find((x) => x.k === k); if (!j) return; j.estado = 'fila'; j.msg = ''; guardar(j).then(() => { desenhar(); rodar(); }); }
   function descartar(k) { jobs = jobs.filter((x) => x.k !== k); apagar(k); desenhar(); }
-  window.addEventListener('online', () => { jobs.filter((j) => j.estado === 'erro' && j.semRede).forEach((j) => { j.estado = 'fila'; }); rodar(); });
+  // Auditoria 06/12: grava a retomada antes de rodar; sem isso a leitura do banco local trazia o 'erro' de volta e nada era retomado.
+  window.addEventListener('online', async () => { for (const j of jobs.filter((x) => x.estado === 'erro' && x.semRede)) { j.estado = 'fila'; j.msg = ''; await guardar(j); } rodar(); });
 
   window.TKFilaLote = {
     /** A página informa como falar com o servidor (com a sessão de quem está logado) e o que fazer quando um trabalho termina. */

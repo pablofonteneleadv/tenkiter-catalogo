@@ -132,6 +132,7 @@ class PessoasActivity : Activity() {
     private fun removerPessoa(p: Pessoa) {
         val quem = Pessoas.ativa(this)
         if (quem?.adminTotal != true) { aviso("Só o Admin total remove uma pessoa deste celular."); return }
+        if (Pessoas.travado(this)) { aviso("O celular está bloqueado. Destrave com o PIN do Admin total para remover alguém."); return }
         if (quem.owner == p.owner) { aviso("Você está usando o celular agora. Para remover você, outra pessoa Admin total faz isso."); return }
         AlertDialog.Builder(this).setTitle("Remover " + p.primeiroNome + " deste celular?")
             .setMessage("Ela sai da lista e o PIN dela é apagado. Para voltar, entra com a senha de novo.")

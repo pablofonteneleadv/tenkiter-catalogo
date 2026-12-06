@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.8.2 — Auditoria de domingo, lote 2: Equipe sem envio em dobro, fila de lotes por pessoa, fotos da Esteira completas, app 2.7.1
+
+- **Equipe:** quando a sessão era renovada no meio de um envio, a mensagem/tarefa podia ser criada **duas vezes**. Agora uma resposta válida vale e só repete se a antiga foi recusada. Anexos reabertos reaproveitam o arquivo já baixado (menos dados e memória).
+- **Fila de lotes (juntar/separar):** em celular compartilhado, o lote pendente de uma pessoa não roda mais com a conta de outra (guarda só uma impressão do número, nunca o telefone). Voltar a internet agora retoma de verdade os lotes que pararam sem rede.
+- **Esteira — revisão de fotos:** "Adicionar fotos" espera terminar de conferir as fotos recém-escolhidas; antes parte da seleção podia ficar de fora.
+- **Processador de vídeos:** se não conseguir registrar uma falha, segue para o próximo vídeo em vez de parar a fila.
+- **App 2.7.1:** com o celular bloqueado por PIN, ninguém remove pessoas nem muda o tempo de bloqueio sem destravar.
+
 ## 8.8.1 — Auditoria de domingo (06/12): dependências sem alerta, vídeos e conversão sem corrida, diagnóstico de falhas
 
 - **Dependências do Worker de Mensagens:** wrangler 4.156.0 → 4.171.0 e versões corrigidas de undici, ws e sharp (via `overrides`); `npm audit` passou de 5 alertas altos para 0. O miniflare 5 (beta) foi descartado porque muda a API usada pelo teste de tempo real.
