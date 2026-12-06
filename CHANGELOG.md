@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.8.3 — Rascunho da conversa da Equipe e app 2.7.2 mais leve (pendências da auditoria de 06/12)
+
+- **Equipe:** o texto que estava sendo escrito numa conversa não some mais ao voltar para a lista e reabrir. Fica só na memória da tela (como os outros rascunhos da Equipe), some ao enviar e ao trocar de pessoa.
+- **App 2.7.2:** ao fechar a tela do Mensageiro, a página guardada não segura mais a tela antiga na memória do celular; os controles da tela são reinstalados ao abrir de novo.
+- Testes: `equipe_ui.py` ganhou o caso do rascunho (falha no código antigo, passa no novo).
+
 ## 8.8.2 — Auditoria de domingo, lote 2: Equipe sem envio em dobro, fila de lotes por pessoa, fotos da Esteira completas, app 2.7.1
 
 - **Equipe:** quando a sessão era renovada no meio de um envio, a mensagem/tarefa podia ser criada **duas vezes**. Agora uma resposta válida vale e só repete se a antiga foi recusada. Anexos reabertos reaproveitam o arquivo já baixado (menos dados e memória).
