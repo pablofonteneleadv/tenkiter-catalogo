@@ -247,6 +247,13 @@ function classeFalhaHTTP_(mensagem) {
   if (/(network|fetch failed|upstream|gateway|502|503|connection|conex[aã]o|indispon[ií]vel)/.test(s)) return 'externo';
   return 'indeterminado';
 }
+// Auditoria 06/12: causa da falha interna sem dados pessoais (números longos, chaves e tokens mascarados).
+function diagnosticarFalha_(pathname, e) {
+  try {
+    const trecho=String(e?.message||'').replace(/(bearer\s+|(?:token|key|chave|secret|senha|access_token|sig)=)[^\s&"']+/gi,'$1***').replace(/[0-9]{6,}/g,'#').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,'@').slice(0,140);
+    console.error(JSON.stringify({evento:'tk_falha_interna',rota:rotaErroHTTP_(pathname),nome:String(e?.name||'').replace(/[^\w]/g,'').slice(0,40),tipo:classeFalhaHTTP_(e?.message),trecho}));
+  } catch (_) { /* diagnóstico nunca interfere no atendimento */ }
+}
 function rotaErroHTTP_(pathname) {
   const p=String(pathname||'');
   for (const rota of [...EST_ROTAS_MEDIDAS_, '/esteira/conferir', '/msg/acesso', '/msg/tempo-real', '/msg/mobile']) {
@@ -3768,6 +3775,10 @@ async function freeconvertRota_(env, req, url, J, h) {
         return J({ok:false,erro:'Já existe uma conversão iniciada nesta sessão. Aguarde ou substitua o vídeo.'},409);
       const formato=String(b.formato||'mp4').toLowerCase();
       if(!['mp4','mov','webm'].includes(formato))return J({ok:false,erro:'Formato de entrada não aceito.'},400);
+      // Reserva atômica no D1: duas abas da mesma sessão não geram duas cobranças no FreeConvert.
+      const trava='fc_trava_'+owner,agoraMs=Date.now();await env.DB.prepare("INSERT OR IGNORE INTO cfg(chave,valor) VALUES(?,'0')").bind(trava).run();
+      const reservou=await env.DB.prepare('UPDATE cfg SET valor=? WHERE chave=? AND CAST(valor AS INTEGER)<=?').bind(String(agoraMs+15*60*1000),trava,agoraMs).run();
+      if(!reservou.meta.changes)return J({ok:false,erro:'Já existe uma conversão iniciada nesta sessão. Aguarde ou substitua o vídeo.'},409);
       const job=await api('/process/jobs','POST',{
         tag:'tenkiter-grupo',
         tasks:{
@@ -3775,7 +3786,7 @@ async function freeconvertRota_(env, req, url, J, h) {
           converter:{operation:'convert',input:'importar',input_format:formato,output_format:'mp4',options:{video_codec:'h264',audio_codec:'aac'}},
           exportar:{operation:'export/url',input:'converter',filename:'tenkiter-convertido.mp4'}
         }
-      });
+      }).catch(async e=>{await env.DB.prepare("UPDATE cfg SET valor='0' WHERE chave=?").bind(trava).run();throw e;});
       const id=String(job.id||job.job?.id||'');
       if(!/^[a-zA-Z0-9_-]{10,80}$/.test(id))throw new Error('FreeConvert não retornou um identificador válido.');
       await env.CACHE.put(key,JSON.stringify({id,criado:Date.now()}),{expirationTtl:3600});
@@ -7620,8 +7631,9 @@ async function videoRunner_(env,req,url,J){
   return J({ok:false},404);
 }
 async function limparVideoPreparo_(env){
-  try{const rows=(await env.DB.prepare('SELECT id,origem,resultado FROM video_preparo WHERE criado<? LIMIT 10').bind(Date.now()-86400000).all()).results;
-    for(const row of rows){if(!/^[a-f0-9-]{36}$/.test(row.id))continue;const l=await env.MIDIA.list({prefix:'video-preparo/'+row.id+'/',limit:100});for(const o of l.objects)await env.MIDIA.delete(o.key);if(l.truncated)continue;await env.DB.prepare('DELETE FROM video_parte WHERE preparo=?').bind(row.id).run();await env.DB.prepare('DELETE FROM video_preparo WHERE id=? AND criado<?').bind(row.id,Date.now()-86400000).run();}
+  try{const ativo="NOT (estado IN ('processando','limpando') AND ate>?)";// não apaga vídeo com processamento em andamento
+    const rows=(await env.DB.prepare('SELECT id,origem,resultado FROM video_preparo WHERE criado<? AND '+ativo+' LIMIT 10').bind(Date.now()-86400000,Date.now()).all()).results;
+    for(const row of rows){if(!/^[a-f0-9-]{36}$/.test(row.id))continue;const l=await env.MIDIA.list({prefix:'video-preparo/'+row.id+'/',limit:100});for(const o of l.objects)await env.MIDIA.delete(o.key);if(l.truncated)continue;await env.DB.prepare('DELETE FROM video_parte WHERE preparo=?').bind(row.id).run();await env.DB.prepare('DELETE FROM video_preparo WHERE id=? AND criado<? AND '+ativo).bind(row.id,Date.now()-86400000,Date.now()).run();}
   }catch(e){if(!/no such table/.test(String(e)))throw e;}
 }
 async function acordarVideoPreparo_(env){
@@ -7678,7 +7690,14 @@ async function videoUsuario_(env,req,url,J){
     let existente=await env.DB.prepare('SELECT estado,origem FROM video_preparo WHERE id=? AND dono=?').bind(id,dono).first();
     if(existente?.origem===''){id=crypto.randomUUID();existente=null;}
     if(existente&&existente.estado!=='erro'){if(existente.estado==='fila')await acordarVideoPreparo_(env);return J({ok:true,id,estado:existente.estado});}
-    if(existente){const antigos=await env.MIDIA.list({prefix:'video-preparo/'+id+'/',limit:100});for(const o of antigos.objects)if(o.key!=='video-preparo/'+id+'/original')await env.MIDIA.delete(o.key);if(antigos.truncated)return J({ok:false,erro:'Limpando resultados da tentativa anterior. Tente novamente em instantes; o original foi preservado.'},409);await env.DB.prepare('DELETE FROM video_parte WHERE preparo=?').bind(id).run();await env.DB.prepare("UPDATE video_preparo SET estado='fila',erro='',lease='',ate=0 WHERE id=? AND estado='erro'").bind(id).run();return J({ok:true,id,estado:'fila'});}
+    if(existente){
+      // Reserva antes de apagar: dois reenvios simultâneos não apagam as partes da nova tentativa.
+      const lease=crypto.randomUUID(),claim=await env.DB.prepare("UPDATE video_preparo SET estado='limpando',lease=?,ate=? WHERE id=? AND dono=? AND estado='erro'").bind(lease,Date.now()+120000,id,dono).run();
+      if(!claim.meta.changes)return J({ok:false,erro:'Limpando resultados da tentativa anterior. Tente novamente em instantes; o original foi preservado.'},409);
+      const antigos=await env.MIDIA.list({prefix:'video-preparo/'+id+'/',limit:100});for(const o of antigos.objects)if(o.key!=='video-preparo/'+id+'/original')await env.MIDIA.delete(o.key);
+      if(antigos.truncated){await env.DB.prepare("UPDATE video_preparo SET estado='erro',lease='',ate=0 WHERE id=? AND estado='limpando' AND lease=?").bind(id,lease).run();return J({ok:false,erro:'Limpando resultados da tentativa anterior. Tente novamente em instantes; o original foi preservado.'},409);}
+      await env.DB.batch([env.DB.prepare("DELETE FROM video_parte WHERE preparo=? AND EXISTS(SELECT 1 FROM video_preparo WHERE id=? AND estado='limpando' AND lease=?)").bind(id,id,lease),env.DB.prepare("UPDATE video_preparo SET estado='fila',erro='',lease='',ate=0 WHERE id=? AND estado='limpando' AND lease=?").bind(id,lease)]);
+      await acordarVideoPreparo_(env);return J({ok:true,id,estado:'fila'});}
     // Reserva atômica: limita temporários e respeita o orçamento de armazenamento existente.
     const uso=await lerUso(env),reserva=buf.byteLength+(perfil==='postagens-partes'?(duracao>0?Math.min(256*1048576,planoPartes(duracao,inicio).length*9961472):256*1048576):VIDEO_PERFIS_[perfil].bytes);
     const teto=Math.min(512*1048576,Math.max(0,limite(env)-uso.bytes));
@@ -8624,7 +8643,8 @@ export default {
         console.error(JSON.stringify({ evento:'fotoia_falha', rota:url.pathname, referencia, tipo:estrutura?'estrutura':'interno' }));
         return J({ ok:false, codigo:estrutura?'fotoia_estrutura':'fotoia_confirmacao', referencia, erro:estrutura?'A estrutura de Fotos com IA precisa ser atualizada. Seu lote foi mantido; tente novamente em instantes.':'Não consegui confirmar o recebimento da foto. Seu lote foi mantido; tente novamente.' },estrutura?503:500);
       }
-      return J({ ok: false, erro: e && e.codigo ? e.message : 'Algo deu errado. Tente de novo.' }, e && e.codigo ? e.codigo : 500);
+      if (!(e && e.codigo)) diagnosticarFalha_(url.pathname, e);
+      return J({ ok: false, erro: e && e.codigo ? e.message : 'Algo deu errado. Tente de novo.' }, e && e.codigo ? e.codigo : 500, e && e.codigo ? undefined : classeFalhaHTTP_(e?.message));
     }
   }
 };

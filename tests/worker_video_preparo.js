@@ -7,7 +7,7 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { args = x; r
 
 (async () => {
   const tmp = path.join(os.tmpdir(), 'tk-video-preparo.mjs');
-  fs.writeFileSync(tmp, fs.readFileSync(path.join(__dirname, '../instagram-worker/worker.js')) + '\nexport {videoClaims_,videoUsuario_,videoRunner_,autorizarVideoRunner_};');
+  fs.writeFileSync(tmp, fs.readFileSync(path.join(__dirname, '../instagram-worker/worker.js')) + '\nexport {videoClaims_,videoUsuario_,videoRunner_,autorizarVideoRunner_,limparVideoPreparo_};');
   const W = await import(require('node:url').pathToFileURL(tmp).href);
   const cache = new Map(), kv = new Map();
   global.caches = { default: { async match(r) { return cache.has(r.url) ? Response.json(cache.get(r.url)) : undefined; }, async put(r, v) { cache.set(r.url, await v.json()); } } };
@@ -81,5 +81,12 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { args = x; r
   DB.prepare=function(sql){if(sql.startsWith('SELECT m.conversa_id'))leiturasHistorico++;return prepareOriginal.call(DB,sql);};
   sqlite.prepare("INSERT INTO msg_conversa(canal,contato,grupo,total,ult_dir,ult_entrada_em) VALUES('instagram','fila-nova',0,1,'entrada',?)").run(new Date().toISOString());
   const live=await (await call('/msg/metricas?canal=todos&cache=1')).json();assert.equal(leiturasHistorico,0,'Reconciliação ao vivo não pode reler 30 mil mensagens');assert.equal(live.aguardando.total,capped.aguardando.total+1,'Fila permanece atual mesmo com indicadores em cache');
+  // Auditoria 06/12: a limpeza por idade não apaga vídeo com processamento em andamento.
+  const velho=Date.now()-90000000,ida='00000000-0000-4000-8000-00000000a001',idb='00000000-0000-4000-8000-00000000a002';
+  sqlite.prepare("INSERT INTO video_preparo(id,dono,perfil,estado,origem,lease,ate,criado) VALUES(?,'d','postagens','processando','video-preparo/'||?||'/original','l',?,?)").run(ida,ida,Date.now()+600000,velho);
+  sqlite.prepare("INSERT INTO video_preparo(id,dono,perfil,estado,origem,criado) VALUES(?,'d','postagens','pronto','video-preparo/'||?||'/original',?)").run(idb,idb,velho);
+  await W.limparVideoPreparo_(env);
+  assert.ok(sqlite.prepare('SELECT 1 FROM video_preparo WHERE id=?').get(ida),'Processamento em andamento não pode ser apagado pela limpeza');
+  assert.equal(sqlite.prepare('SELECT 1 FROM video_preparo WHERE id=?').get(idb),undefined,'Vídeo pronto antigo continua sendo limpo');
   console.log('OK: ACL/isolamento, OIDC assinado e claims, lease, recuperação, sem envio e métricas Todos.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

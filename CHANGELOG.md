@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.8.1 — Auditoria de domingo (06/12): dependências sem alerta, vídeos e conversão sem corrida, diagnóstico de falhas
+
+- **Dependências do Worker de Mensagens:** wrangler 4.156.0 → 4.171.0 e versões corrigidas de undici, ws e sharp (via `overrides`); `npm audit` passou de 5 alertas altos para 0. O miniflare 5 (beta) foi descartado porque muda a API usada pelo teste de tempo real.
+- **Vídeos (Postagens → Vídeos):** reenviar um vídeo que deu erro agora reserva o trabalho antes de apagar a tentativa anterior (dois toques seguidos não apagam as partes novas) e já acorda o processador na hora; a limpeza automática de 24 h não apaga mais um vídeo que está sendo processado.
+- **Conversão externa (FreeConvert):** trava atômica no banco impede duas cobranças quando a mesma sessão confirma em duas abas; a trava é liberada se o FreeConvert recusar.
+- **Diagnóstico:** falhas internas do servidor (HTTP 500) passam a registrar categoria e um trecho mascarado da causa (`tk_falha_interna`, sem números, e-mails ou chaves), para achar a origem dos ~250 erros 500 vistos em 48 h nas Mensagens.
+- Testes: `worker_video_preparo.js` ganhou o caso da limpeza (falha no código antigo, passa no novo).
+
 ## 8.8.0 — Equipe ao vivo, aviso de atualização do app (2.7.0) e "Anexos aguardando" só para a gestão (fases C, F e E da auditoria de 30/11)
 
 - **Equipe ao vivo:** canal próprio da Equipe na Cloudflare (Durable Object `EquipeAoVivo`, binding `EQ_EVENTOS`, protocolo `tk-eq`, segredo `eq_eventos_segredo`), separado do canal das Mensagens. Toda escrita da Equipe que deu certo avisa na hora quem está com a Equipe aberta; o socket só leva `{tipo, seq}` e a tela busca o que mudou pelas rotas normais (com a permissão de cada pessoa). Ticket assinado, de uso único, 5 min, só com acesso à Equipe. Com o canal ligado, a consulta periódica vira reconciliação (lista 90 s, conversa 15 s); sem ele, tudo como antes. Tela escondida fecha o canal; canal caído reconecta sozinho.
