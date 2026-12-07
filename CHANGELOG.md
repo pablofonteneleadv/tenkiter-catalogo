@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.8.5 — WhatsApp: quedas da Wafly não viram mais "sem confirmação"
+
+- Na manhã de 07/12 a Wafly (WhatsApp 1 e 2) caiu várias vezes (HTTP 503 e lentidão de 20 s+). Quando a Wafly responde 503, a mensagem com certeza não saiu: o servidor agora tenta de novo sozinho (após 1 s e 3 s) e, se continuar fora, avisa "NÃO foi enviada — tente de novo ou responda pelo celular" em vez de "Sem confirmação". Lentidão ou 502/504 continuam "sem confirmação" (podem ter saído).
+- Registro `tk_wafly_envio` (canal, código HTTP e tempo, sem número nem texto) para medir as quedas e mostrar à Wafly.
+- Teste novo em `worker_mensagens_conversa.js` (3 tentativas, nada gravado como incerta).
+
 ## 8.8.4 — Instagram: aviso certo quando o Instagram recusa fora da janela
 
 - Mensageiro (Instagram pelo Zernio): quando o Instagram recusava a resposta (HTTP 403, por exemplo conversa com mais de 7 dias), aparecia "O Zernio não aceitou a chave", o que dava a impressão de que a conexão tinha caído. Agora só aparece "chave" quando a chave é recusada de fato (401); fora da janela aparece o aviso dos 7 dias, e nos demais casos pede para responder pelo app do Instagram.

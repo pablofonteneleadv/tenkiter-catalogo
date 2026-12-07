@@ -153,6 +153,7 @@ function d1() {
       if (modoZap === 'ok') return new Response(JSON.stringify({ zaapId: 'Z1', messageId: 'ENV' + envios.length, id: 'ENV' + envios.length }));
       if (modoZap === 'recusa') return new Response(JSON.stringify({ error: 'x' }), { status: 400 });
       if (modoZap === '500') return new Response('boom', { status: 502 });
+      if (modoZap === 'fora') return new Response('Service Temporarily Unavailable', { status: 503 });
       if (modoZap === 'vazio') return new Response('{}', { status: 200 });
     }
     if (u.startsWith('https://wafly.com.br/')) return new Response('{"value":true}');
@@ -175,6 +176,12 @@ function d1() {
   modoZap = 'recusa';
   const rec = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'x', idLocal: 'idlocal-0002' });
   chk('Wafly recusa: erro em português, nada gravado e dá para tentar de novo', rec.r.status === 409 && /recusou/.test(rec.j.erro) && !rec.j.erro.includes('{') && (await DB.prepare("SELECT COUNT(*) n FROM msg_mensagem WHERE texto='x'").first()).n === 0);
+  // 07/12: Wafly fora do ar (503) = com certeza não saiu: tenta de novo sozinho e avisa "não enviada", sem marcar "sem confirmação".
+  modoZap = 'fora'; const nFora = envios.length;
+  const fora = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'wafly fora', idLocal: 'idlocal-fora-1' });
+  chk('Wafly 503: tenta 3 vezes e responde "não enviada" (nunca "sem confirmação")', envios.length === nFora + 3 && fora.j.ok === false && !fora.j.incerto && /NÃO foi enviada/.test(fora.j.erro || ''));
+  chk('Wafly 503: nada fica gravado como incerta', !(await DB.prepare("SELECT 1 FROM msg_mensagem WHERE texto='wafly fora' AND status='incerta'").first()));
+  envios.length = nFora;
   modoZap = '500';
   const inc = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'talvez foi', idLocal: 'idlocal-0003' });
   chk('resposta incerta fica "sem confirmação" e nunca reenvia sozinha', inc.j.incerto === true && inc.j.mensagem.status === 'incerta' && envios.length === 3);
