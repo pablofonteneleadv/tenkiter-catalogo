@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.8.4 — Instagram: aviso certo quando o Instagram recusa fora da janela
+
+- Mensageiro (Instagram pelo Zernio): quando o Instagram recusava a resposta (HTTP 403, por exemplo conversa com mais de 7 dias), aparecia "O Zernio não aceitou a chave", o que dava a impressão de que a conexão tinha caído. Agora só aparece "chave" quando a chave é recusada de fato (401); fora da janela aparece o aviso dos 7 dias, e nos demais casos pede para responder pelo app do Instagram.
+
 ## 8.8.3 — Rascunho da conversa da Equipe e app 2.7.2 mais leve (pendências da auditoria de 06/12)
 
 - **Equipe:** o texto que estava sendo escrito numa conversa não some mais ao voltar para a lista e reabrir. Fica só na memória da tela (como os outros rascunhos da Equipe), some ao enviar e ao trocar de pessoa.
