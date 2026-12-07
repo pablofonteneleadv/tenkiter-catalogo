@@ -5679,7 +5679,17 @@ async function enviarWaflyGenerico_(env, conv, caminho, corpo, limiteMs) {
   const slot = conv.canal === 'whatsapp1' ? 1 : 2, cfg = await cfgWafly_(env, slot);
   if (!cfg) return { ok: false, erro: 'Cadastre o Wafly ' + slot + ' em Conexões antes de responder por aqui.' };
   try {
-    const r = await fetch(waflyUrl_(cfg, caminho), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(limiteMs || 25000), headers: { 'Client-Token': cfg.clientToken, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ phone: conv.contato }, corpo)) });
+    // 07/12 (queda da Wafly): 503 vem do portão da Wafly antes de chegar ao WhatsApp, então a mensagem com certeza NÃO saiu
+    // (502/504 podem ter passado adiante: continuam "sem confirmação").
+    // Tenta de novo sozinho (1 s e 3 s); se continuar fora, devolve "não enviada" (seguro reenviar) em vez de "sem confirmação".
+    let r, t0 = Date.now();
+    for (const espera of [0, 1000, 3000]) {
+      if (espera) await new Promise((ok) => setTimeout(ok, espera));
+      r = await fetch(waflyUrl_(cfg, caminho), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(limiteMs || 25000), headers: { 'Client-Token': cfg.clientToken, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ phone: conv.contato }, corpo)) });
+      if (r.status !== 503) break;
+    }
+    try { if (!r.ok) console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: r.status, ms: Date.now() - t0 })); } catch (_) {}
+    if (r.status === 503) return { ok: false, erro: 'O WhatsApp ' + slot + ' está fora do ar agora (Wafly). A mensagem NÃO foi enviada; tente de novo em instantes ou responda pelo celular.' };
     const j = await r.json().catch(() => ({}));
     const id = String((j && (j.messageId || j.id || j.zaapId)) || '');
     if (r.ok && id && !(j && (j.error || j.value === false))) return { ok: true, extId: id };
@@ -5687,7 +5697,7 @@ async function enviarWaflyGenerico_(env, conv, caminho, corpo, limiteMs) {
     if (r.status === 401 || r.status === 403) return { ok: false, erro: 'A Wafly não aceitou as credenciais do WhatsApp ' + slot + '. Confira em Conexões.' };
     if (r.status >= 400 && r.status < 500 && ![408, 409, 429].includes(r.status)) return { ok: false, erro: 'A Wafly recusou a mensagem (HTTP ' + r.status + '). Confira se o WhatsApp ' + slot + ' está conectado' + (caminho === '/send-text' ? '.' : ' e se o arquivo é aceito pelo WhatsApp.') };
     return { ok: false, incerto: true, erro: 'Sem confirmação da Wafly. Confira no WhatsApp antes de tentar de novo.' };
-  } catch (e) { return { ok: false, incerto: true, erro: 'Sem confirmação da Wafly. Confira no WhatsApp antes de tentar de novo.' }; }
+  } catch (e) { try { console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: 0, erro: String(e?.name || '').slice(0, 30) })); } catch (_) {} return { ok: false, incerto: true, erro: 'Sem confirmação da Wafly. Confira no WhatsApp antes de tentar de novo.' }; }
 }
 /** Zernio: lista as contas conectadas (confere a chave sem enviar nada). Erros em português, sem repassar o corpo da resposta. */
 async function zernioContas_(chave) {
