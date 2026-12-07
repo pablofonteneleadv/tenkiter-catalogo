@@ -6092,9 +6092,11 @@ async function enviarZernio_(env, z, conv, corpo, podeHumano=true) {
   const id = r.j && r.j.data && (r.j.data.messageId || (Array.isArray(r.j.data.messageIds) && r.j.data.messageIds[0]));
   if (r.ok && id) return { ok: true, extId: String(id) };
   if (r.ok) return { ok: false, incerto: true, erro: 'O Zernio respondeu sem confirmar o envio. Confira no Instagram antes de tentar de novo.' };
-  if (r.status === 401 || r.status === 403) return { ok: false, erro: 'O Zernio não aceitou a chave. Confira em Conexões → Instagram Direct · Zernio.' };
+  // 07/12: o Instagram recusa (403) fora da janela de 7 dias; antes isso aparecia como "chave recusada" e assustava a equipe.
+  if (r.status !== 401 && /24|window|outside|7 days|7-day|janela/i.test(JSON.stringify(r.j || {}))) return { ok: false, erro: 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' };
+  if (r.status === 401) return { ok: false, erro: 'O Zernio não aceitou a chave. Confira em Conexões → Instagram Direct · Zernio.' };
+  if (r.status === 403) return { ok: false, erro: (conv.ult_entrada_em && Date.now() - Date.parse(conv.ult_entrada_em) > 7 * 86400000) ? 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' : 'O Instagram não permitiu responder esta conversa agora. Responda pelo app do Instagram.' };
   if (r.status === 0 || r.status >= 500) return { ok: false, incerto: true, erro: 'Sem confirmação do Zernio. Confira no Instagram antes de tentar de novo.' };
-  if (/24|window|outside|7 days|7-day/i.test(JSON.stringify(r.j || {}))) return { ok: false, erro: 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' };
   return { ok: false, erro: 'O Instagram recusou a mensagem (HTTP ' + r.status + '). Tente de novo em instantes.' };
 }
 const MSG_ANEXO_RE_ = /^out\/\d{6}\/[a-f0-9]{24}\.[a-z0-9]{2,4}$/;
