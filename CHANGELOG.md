@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.8.6 — Status do WhatsApp: recusa do conversor da Wafly tenta de novo sozinha
+
+- Em 08/12, a partir do fim da tarde, a Wafly recusou todos os vídeos do Status 1 e 2 (HTTP 422 `INVALID_STATUS_MEDIA`, "não foi possível preparar a mídia", `publicationAttempted=false`). Os vídeos estavam dentro dos limites (MP4 H.264 + AAC, 8 a 25 s, até 9,4 MB) e eram idênticos em formato aos que a própria Wafly aceitou às 14h49; o Grupo publicou os mesmos arquivos. A falha é do conversor da Wafly, não do vídeo.
+- Agora essa recusa não vira mais erro "corrija a mídia": a postagem volta para a fila e tenta de novo sozinha a cada 15 min, com outro requestId (`-r11`, `-r12`…; seguro porque nada foi publicado), até 8 vezes (~2 h). Depois disso vira erro com "Repostar". Recusa 422 sem esse código continua como antes.
+- Registro `tk_wafly_midia_recusada` (postagem, requestId, tentativa) para mostrar à Wafly.
+- Testes novos em `worker_wafly.js` (Status 1 e 2, requestId novo, limite de tentativas).
+
 ## 8.8.5 — WhatsApp: quedas da Wafly não viram mais "sem confirmação"
 
 - Na manhã de 07/12 a Wafly (WhatsApp 1 e 2) caiu várias vezes (HTTP 503 e lentidão de 20 s+). Quando a Wafly responde 503, a mensagem com certeza não saiu: o servidor agora tenta de novo sozinho (após 1 s e 3 s) e, se continuar fora, avisa "NÃO foi enviada — tente de novo ou responda pelo celular" em vez de "Sem confirmação". Lentidão ou 502/504 continuam "sem confirmação" (podem ter saído).
