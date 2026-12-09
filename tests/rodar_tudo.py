@@ -214,7 +214,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("mensagens_lista_secoes_ui.py", lambda o: "OK 1440" in o),
     ("tempo_presenca_ui.py", lambda o: "OK: interação" in o),
     ("mensagens_gestor_ui.py", lambda o: "OK 1440" in o),
-    ("mensagens_exportar_ui.py", lambda o: "FALHAS=0" in o),   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
+    ("mensagens_exportar_ui.py", lambda o: "FALHAS=0" in o),
+    ("nav_sessao_trocada_ui.py", lambda o: "FALHAS=0" in o),   # 8.9.1 (AUD-0005): resposta de sessão atrasada não grava permissões da conta anterior   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
     ("postagens_fila_midia.py", lambda o: "OK 320" in o),
     ("postagens_fila_midia_cards.py", lambda o: "FALHAS=0" in o),   # v7.48.2: Por mídia em cards recolhidos, miniatura real/placeholder, estado preservado
     ("postagens_zap_proativo_ui.py", lambda o: "FALHAS=0" in o),    # v7.48.3: Por canal por perna, barra de ações da mídia, sem confirmação, Já postadas com filtros

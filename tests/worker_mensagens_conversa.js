@@ -179,8 +179,9 @@ function d1() {
   // 07/12: Wafly fora do ar (503) = com certeza não saiu: tenta de novo sozinho e avisa "não enviada", sem marcar "sem confirmação".
   modoZap = 'fora'; const nFora = envios.length;
   const fora = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'wafly fora', idLocal: 'idlocal-fora-1' });
-  chk('Wafly 503: tenta 3 vezes e responde "não enviada" (nunca "sem confirmação")', envios.length === nFora + 3 && fora.j.ok === false && !fora.j.incerto && /NÃO foi enviada/.test(fora.j.erro || ''));
-  chk('Wafly 503: nada fica gravado como incerta', !(await DB.prepare("SELECT 1 FROM msg_mensagem WHERE texto='wafly fora' AND status='incerta'").first()));
+  // 8.9.1 (AUD-0003): um 503 não prova que não saiu. No máximo 2 pedidos (1 nova tentativa) e o resultado é "sem confirmação: confira antes de reenviar".
+  chk('Wafly 503: no máximo 1 nova tentativa (2 pedidos), nunca 3', envios.length === nFora + 2, envios.length - nFora);
+  chk('Wafly 503: fica "sem confirmação" e pede para conferir antes de reenviar (nunca afirma "NÃO foi enviada")', fora.j.ok === false && fora.j.incerto === true && /confira no WhatsApp antes de tentar de novo/.test(fora.j.erro || '') && !/NÃO foi enviada/.test(fora.j.erro || ''), fora.j);
   envios.length = nFora;
   modoZap = '500';
   const inc = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'talvez foi', idLocal: 'idlocal-0003' });
@@ -225,6 +226,7 @@ function d1() {
   globalThis.fetch = async (u, init) => {
     if (String(u).startsWith('https://ig.fake/v23.0/me/messages')) {
       igEnv.push({ u: String(u), auth: new Headers(init.headers).get('Authorization'), b: JSON.parse(init.body) });
+      if (modoIg === 'erro24') return new Response(JSON.stringify({ error: { message: 'API rate limit exceeded, trace AbC24xQ. Try again in 24 hours.', code: 2, fbtrace_id: 'A24B' } }), { status: 400 });
       if (modoIg === 'janela') return new Response(JSON.stringify({ error: { message: 'This message is sent outside of allowed window.', code: 10, error_subcode: 2534022 } }), { status: 400 });
       return new Response(JSON.stringify({ recipient_id: 'CLI9', message_id: 'IGSAIDA1' }));
     }
@@ -234,8 +236,18 @@ function d1() {
   chk('Instagram: envia com token no cabeçalho e destinatário certo', ri.j.ok && igEnv[0].auth === 'Bearer ' + TOKEN && igEnv[0].b.recipient.id === 'CLI9' && igEnv[0].b.message.text === 'Tem sim, P e M!', igEnv);
   chk('o token não aparece na resposta', !JSON.stringify(ri.j).includes(TOKEN));
   modoIg = 'janela';
+  await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=? WHERE id=?').bind(new Date(Date.now() - 2 * 86400000).toISOString(), ci.id).run();
   const rj = await A('POST', '/msg/enviar', { conversa: ci.id, texto: 'tarde demais', idLocal: 'ig-local-002' });
-  chk('Instagram fora da janela (também com HUMAN_AGENT): explica em português', rj.r.status === 409 && /7 dias/.test(rj.j.erro));
+  // 8.9.1 (AUD-0001): cliente escreveu há pouco → não afirma "mais de 7 dias"; só com a data confirmando
+  chk('Instagram recusa por prazo com cliente recente: não diz "mais de 7 dias"', rj.r.status === 409 && /prazo de resposta/.test(rj.j.erro) && !/mais de 7 dias/.test(rj.j.erro), rj.j);
+  await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=? WHERE id=?').bind(new Date(Date.now() - 8 * 86400000).toISOString(), ci.id).run();
+  const rj8 = await A('POST', '/msg/enviar', { conversa: ci.id, texto: 'tarde demais 2', idLocal: 'ig-local-002b' });
+  chk('Instagram fora da janela (também com HUMAN_AGENT) e cliente há 8 dias: explica "mais de 7 dias"', rj8.r.status === 409 && /mais de 7 dias/.test(rj8.j.erro), rj8.j);
+  await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=? WHERE id=?').bind(new Date().toISOString(), ci.id).run();
+  modoIg = 'erro24';
+  const r24 = await A('POST', '/msg/enviar', { conversa: ci.id, texto: 'erro com 24 no id', idLocal: 'ig-local-002c' });
+  chk('erro qualquer com "24" no texto/id não vira "7 dias" nem repete com HUMAN_AGENT', !/7 dias|prazo/.test(r24.j.erro || '') && igEnv.filter((x) => x.b.messaging_type === 'MESSAGE_TAG').length === 2, [r24.j, igEnv.length]);
+  modoIg = 'janela';
   chk('Instagram: limite de 1000 letras explicado', (await A('POST', '/msg/enviar', { conversa: ci.id, texto: 'é'.repeat(600), idLocal: 'ig-local-003' })).j.erro.includes('1000'));
   const lido = JSON.stringify({ object: 'instagram', entry: [{ id: 'DONO', messaging: [{ sender: { id: 'CLI9' }, recipient: { id: 'DONO' }, timestamp: Date.now() + 5000, read: { mid: 'IGSAIDA1' } }] }] });
   await wh('/wh/instagram/' + seg, lido, { headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': await assinar(lido) } });
@@ -307,6 +319,28 @@ function d1() {
   chk('continuação por partes não repete nem pula nenhuma mensagem', voltas > 2 && todosIds.length === idsInteiro.length && new Set(todosIds).size === todosIds.length && todosIds.join() === idsInteiro.join(), [voltas, todosIds.length, idsInteiro.length]);
   chk('última parte sai sem corte', ultimo.r.headers.get('X-TK-Cortado') === '0' && !ultimo.r.headers.get('X-TK-Parou'));
   chk('continuação com id inexistente: erro legível (400)', (await A('GET', '/msg/exportar?formato=csv&apos=999999999')).r.status === 400);
+  // 8.9.1: todas as partes descrevem o instante da parte 1 (teto); mensagem que chega no meio fica para a próxima exportação
+  const antesIds = []; JSON.parse((await bruto('formato=json')).t).conversas.forEach((cv) => cv.mensagens.forEach((m) => antesIds.push(m.id)));
+  globalThis.TK_EXPORT_LIM_TESTE = 3;
+  const p1t = await bruto('formato=json'); const teto = p1t.r.headers.get('X-TK-Teto');
+  const idsT = []; JSON.parse(p1t.t).conversas.forEach((cv) => cv.mensagens.forEach((m) => idsT.push(m.id)));
+  await wh('/wh/wafly/1/' + seg, msg('MEIO1', '5588999990000', 'chegou no meio da exportação', { momment: em(40) }));
+  let aposT = Number(p1t.r.headers.get('X-TK-Parou')), parteT = 2, voltasT = 0;
+  while (aposT && voltasT < 200) { const px = await bruto('formato=json&apos=' + aposT + '&parte=' + parteT + '&teto=' + teto); JSON.parse(px.t).conversas.forEach((cv) => cv.mensagens.forEach((m) => idsT.push(m.id))); aposT = Number(px.r.headers.get('X-TK-Parou')) || 0; parteT++; voltasT++; }
+  delete globalThis.TK_EXPORT_LIM_TESTE;
+  chk('partes com o mesmo teto: mensagem nova no meio não entra e nenhuma falta', Number(teto) > 0 && idsT.join() === antesIds.join(), [idsT.length, antesIds.length]);
+  chk('a exportação seguinte já traz a mensagem que chegou no meio', (await bruto('formato=txt')).t.includes('chegou no meio da exportação'));
+  // 8.9.1 (LGPD): Anonimizar troca nome/número do cliente e apaga telefone, e-mail e CPF do texto; mantém o conteúdo da conversa
+  await wh('/wh/wafly/1/' + seg, msg('ANON1', '5588999990000', 'me chama no 88 99999-1234 ou 34567890 ou ana@exemplo.com, CPF 123.456.789-09', { momment: em(41) }));
+  await wh('/wh/wafly/1/' + seg, Object.assign(msg('CONT1', '5588999990000', '', { momment: em(42) }), { text: undefined, contact: { displayName: 'Prima Josefa', vCard: 'BEGIN:VCARD\nTEL:+5588988887777\nEND:VCARD' } }));
+  await wh('/wh/wafly/1/' + seg, msg('CONT2', '5588999990000', 'salvei sua prima', { fromMe: true, momment: em(43), referenceMessageId: 'CONT1' }));
+  const an = await bruto('conversa=' + c.id + '&formato=txt&anon=1');
+  chk('anonimizado: sem nome, número, e-mail nem CPF do cliente', !/Maria|Josefa|5588999990000|88988887777|99999-1234|34567890|ana@exemplo|123\.456\.789/.test(an.t) && an.t.includes('[cartão de contato]') && an.t.includes('Cliente ' + c.id) && an.t.includes('[telefone]') && an.t.includes('[e-mail]') && an.t.includes('[CPF]') && an.t.includes('Oi, tem o vestido?'), an.t.slice(0, 700));
+  chk('anonimizado: nome do arquivo diz "anonimo"', /-anonimo/.test(an.r.headers.get('Content-Disposition')));
+  const anCsv = await bruto('formato=csv&tipo=grupos&anon=1');
+  chk('anonimizado em grupo: quem escreveu vira "Participante N"', /Participante 1/.test(anCsv.t) && !/Clientes TK/.test(anCsv.t), anCsv.t.slice(0, 500));
+  const semAnon = await bruto('conversa=' + c.id + '&formato=txt');
+  chk('sem anonimizar continua com o nome do cliente', semAnon.t.includes('Maria'));
 
   // ---- métricas ----
   const met = (await A('GET', '/msg/metricas?canal=whatsapp1&dias=90')).j;

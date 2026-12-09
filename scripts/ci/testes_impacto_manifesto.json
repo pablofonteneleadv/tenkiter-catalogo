@@ -245,6 +245,10 @@
     "tests/mensagens_exportar_ui.py": [
       "mensagens"
     ],
+    "tests/nav_sessao_trocada_ui.py": [
+      "catalogo",
+      "infra"
+    ],
     "tests/mensagens_grupos_busca_ui.py": [
       "mensagens"
     ],

@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.9.1 — Correções da auditoria de 09/12 (Direct, WhatsApp 503, troca de conta) e exportação anonimizada
+
+- **Direct (AUD-0001):** antes, qualquer "24" no erro do Instagram/Zernio (código, id, horário) virava "já passaram mais de 7 dias" e a equipe desistia sem motivo. Agora só frases de prazo da Meta/Zernio contam, e "mais de 7 dias" só aparece quando a data da última mensagem do cliente confirma; dentro dos 7 dias a tela diz que o Instagram recusou por prazo e sugere tentar de novo ou responder pelo app. Queda de rede/servidor do Zernio é tratada antes ("sem confirmação"). A conversa passou a carregar `ult_entrada_em` no envio (o aviso de 7 dias do Zernio nunca tinha essa data).
+- **WhatsApp 503 (AUD-0003):** um 503 não prova que a Wafly não processou. Antes: até 3 POSTs e "NÃO foi enviada". Agora: no máximo 1 nova tentativa, só quando o 503 volta rápido (recusa do portão), e o resultado é "sem confirmação — confira no WhatsApp antes de tentar de novo". Evita mensagem repetida ao cliente.
+- **Troca de conta (AUD-0005):** em `nav.js`, a resposta de sessão que chega depois de trocar de conta (ou sair) é ignorada; antes podia gravar as permissões da conta anterior no aparelho para a conta nova (reproduzido no teste na versão 8.9.0). O servidor sempre conferiu as permissões; o efeito era só na barra.
+- **Exportação:** todas as partes descrevem o instante da parte 1 (`teto` = maior id no início); mensagem que chega durante a exportação fica para a próxima, sem faltar nem sobrar entre as partes. Nova opção **Anonimizar** (LGPD, para levar o arquivo a ferramentas de fora como o NotebookLM): cliente vira "Cliente <nº>", participante de grupo vira "Participante N", e telefone, e-mail, CPF, cartão de contato e localização saem do texto; o nome do arquivo leva "anonimo".
+- Testes: `worker_mensagens_conversa.js` 505 ok (prazo do Direct com cliente recente/8 dias/erro com "24", 503 com 2 pedidos no máximo e "sem confirmação", teto, anonimização); `nav_sessao_trocada_ui.py` novo (falha na 8.9.0, passa na 8.9.1); `mensagens_exportar_ui.py` ampliado (Anonimizar e teto na continuação).
+
 ## 8.9.0 — Exportar conversas: filtro primeiro, atalhos de período, continuação por partes e registro para auditoria
 
 - "Tudo (CSV, três canais)", "Tudo (JSON)" e "Este canal" no menu Mais agora abrem a tela de exportação (antes rodavam direto e sempre paravam em 20 mil). A tela já vem com "7 dias" marcado. "Exportar esta conversa" continua baixando direto.
