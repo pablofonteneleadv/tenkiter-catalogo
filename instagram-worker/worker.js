@@ -1265,7 +1265,11 @@ async function enviarWaflyDireto_(env, p, slot, cfg, tent) {
   /* 08/12: a Wafly recusou (422 INVALID_STATUS_MEDIA, publicationAttempted=false) vídeos MP4 H.264 dentro dos limites que ela mesma
    * aceitara horas antes: o conversor dela falhou, não o arquivo (que já passou pela nossa conferência de tamanho e duração acima).
    * Como nada foi publicado, é seguro tentar de novo mais tarde com outro requestId: a fila reagenda sozinha (ver adiarMidiaWafly_). */
-  if (r.status === 422 && j && (j.code === 'INVALID_STATUS_MEDIA' || j.error === 'INVALID_STATUS_MEDIA') && j.publicationAttempted !== true) return { ok: false, midiaWafly: true, requestId: requestId, erro: info.nome + ': a Wafly não conseguiu preparar ' + (primeira.tipo === 'video' ? 'o vídeo' : 'a imagem') + ' agora, embora o arquivo esteja dentro dos limites. Nada foi publicado.' };
+  // 8.11.0 (AUD-0010): só repete com outro requestId quando a Wafly diz EXPLICITAMENTE que não tentou publicar (false).
+  // Sem o campo, nulo ou true: não dá para saber se saiu; fica pendente com o MESMO requestId e a fila consulta o recibo.
+  const falhaPreparo = r.status === 422 && j && (j.code === 'INVALID_STATUS_MEDIA' || j.error === 'INVALID_STATUS_MEDIA');
+  if (falhaPreparo && j.publicationAttempted !== false) return { ok: false, pendente: true, requestId: requestId, erro: 'A Wafly não confirmou se o Status foi publicado. Confira antes de repostar.' };
+  if (falhaPreparo) return { ok: false, midiaWafly: true, requestId: requestId, erro: info.nome + ': a Wafly não conseguiu preparar ' + (primeira.tipo === 'video' ? 'o vídeo' : 'a imagem') + ' agora, embora o arquivo esteja dentro dos limites. Nada foi publicado.' };
   if (r.status === 422) return { ok: false, erro: info.nome + ': vídeo ou imagem recusado pela Wafly (HTTP 422). Para Status, use MP4 de até 30 segundos e 10 MB, ou JPEG/PNG de até 5 MB. Corrija a mídia e crie uma nova publicação; repetir o mesmo ID não corrige o arquivo.' };
   if (r.status === 402) return { ok: false, erro: 'A assinatura da Wafly do ' + info.nome + ' está inadimplente ou o período de teste acabou.' };
   if (r.status === 409 || r.status === 408 || r.status === 429 || r.status >= 500) return { ok: false, pendente: true, requestId: requestId, erro: 'A Wafly respondeu HTTP ' + r.status + '.' };
@@ -5703,19 +5707,12 @@ async function enviarWaflyGenerico_(env, conv, caminho, corpo, limiteMs) {
   const slot = conv.canal === 'whatsapp1' ? 1 : 2, cfg = await cfgWafly_(env, slot);
   if (!cfg) return { ok: false, erro: 'Cadastre o Wafly ' + slot + ' em Conexões antes de responder por aqui.' };
   try {
-    // 07/12 (queda da Wafly): o 503 costuma vir do portão da Wafly antes de chegar ao WhatsApp.
-    // 8.9.1 (AUD-0003): mas nada garante isso (um 503 não prova que o pedido não foi aplicado). Para não mandar a mesma mensagem 2 ou 3 vezes
-    // ao cliente: no máximo UMA nova tentativa, e só quando o 503 voltou rápido (recusa imediata do portão, sem processamento).
-    // Se continuar 503, fica "sem confirmação" (confira antes de reenviar), nunca "NÃO foi enviada".
-    let r, t0 = Date.now(), tentativas = 0;
-    for (const espera of [0, 1500]) {
-      if (espera) { if (Date.now() - t0 > 2000) break; await new Promise((ok) => setTimeout(ok, espera)); }
-      tentativas++;
-      r = await fetch(waflyUrl_(cfg, caminho), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(limiteMs || 25000), headers: { 'Client-Token': cfg.clientToken, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ phone: conv.contato }, corpo)) });
-      if (r.status !== 503) break;
-    }
-    try { if (!r.ok) console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: r.status, ms: Date.now() - t0, tentativas })); } catch (_) {}
-    if (r.status === 503) return { ok: false, incerto: true, erro: 'O WhatsApp ' + slot + ' está instável agora (Wafly). Provavelmente a mensagem não saiu: confira no WhatsApp antes de tentar de novo, ou responda pelo celular.' };
+    // 8.11.0 (AUD-0003): UM envio lógico = UM POST. Um 503 (rápido ou lento) não prova que a Wafly não aplicou o pedido,
+    // então não repete sozinho: fica "sem confirmação" e a pessoa confere no WhatsApp antes de reenviar.
+    const t0 = Date.now();
+    const r = await fetch(waflyUrl_(cfg, caminho), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(limiteMs || 25000), headers: { 'Client-Token': cfg.clientToken, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ phone: conv.contato }, corpo)) });
+    try { if (!r.ok) console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: r.status, ms: Date.now() - t0 })); } catch (_) {}
+    if (r.status === 503) return { ok: false, incerto: true, erro: 'O WhatsApp ' + slot + ' está instável agora (Wafly) e não confirmou o envio: confira no WhatsApp antes de tentar de novo, ou responda pelo celular.' };
     const j = await r.json().catch(() => ({}));
     const id = String((j && (j.messageId || j.id || j.zaapId)) || '');
     if (r.ok && id && !(j && (j.error || j.value === false))) return { ok: true, extId: id };

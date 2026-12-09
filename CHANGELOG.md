@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.11.0 — Relatório semanal de 09/12: sessão fora do endereço, Treinamentos por conta e envios sem repetição
+
+- **Edição em lote (AUD-0006, P0 preventivo):** o atalho do catálogo levava a sessão e o telefone no endereço do Admin, e o Admin adotava essa sessão. Agora o endereço leva só a seleção e a ação; o Admin apaga parâmetros antigos de sessão logo ao abrir (sem adotar nem guardar) e só age depois da sessão validada, com a lista carregada, com ação da lista permitida e visível para a conta. "Marcar novidade" (grava direto) pede confirmação.
+- **Treinamentos (AUD-0007):** o conteúdo protegido passa a valer só para a conta e a "geração" em que foi pedido. Resposta atrasada de outra conta (ou de antes de sair) é descartada; sair limpa lista, metadados, configuração de prova e títulos. No servidor protegido, lista vazia mostra "Nenhum manual disponível" (nunca os manuais-semente) e falha de carga mostra erro.
+- **WhatsApp (AUD-0003):** um envio lógico = um pedido à Wafly. O 503 não dispara mais nova tentativa automática; fica "sem confirmação" para a pessoa conferir antes de reenviar.
+- **Status (AUD-0010):** só repete com outro requestId quando a Wafly diz `publicationAttempted: false`. Sem o campo, nulo ou true, fica pendente com o mesmo requestId e a fila consulta o recibo.
+- **Gestão (AUD-0011):** "toques" virou "Interesses por produto": cada produto da seleção enviada ao WhatsApp conta 1. Os números e o Apps Script não mudam.
+- Testes: `lote_sessao_fora_url.py` novo (8 ok; falha na 8.10.1), `treinamentos_troca_conta.py` novo (6 ok; 3 falhas na 8.10.1), `worker_wafly.js` 46 → 52 ok (matriz false/ausente/nulo/true nos dois canais), `worker_mensagens_conversa.js` 528 ok (503 = um único pedido).
+
 ## 8.10.1 — Instagram Direct pela API v2 do Zernio (a v1 fica de reserva)
 
 - O Zernio lançou a API v2 (e-mail de 09/12; v1 com suporte até 07/03/2027). Agora o Worker usa a v2 (`https://api.zernio.com/v2`, mesma chave) para conferir a conta, ler a conversa e as mensagens (story respondido, @ e foto da candidata) e **enviar** (`POST /messages` com `conversationId` e `Idempotency-Key`; depois de 24 h repete com `HUMAN_AGENT`).

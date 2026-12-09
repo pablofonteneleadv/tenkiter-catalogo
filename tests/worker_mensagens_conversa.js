@@ -179,8 +179,8 @@ function d1() {
   // 07/12: Wafly fora do ar (503) = com certeza não saiu: tenta de novo sozinho e avisa "não enviada", sem marcar "sem confirmação".
   modoZap = 'fora'; const nFora = envios.length;
   const fora = await A('POST', '/msg/enviar', { conversa: c.id, texto: 'wafly fora', idLocal: 'idlocal-fora-1' });
-  // 8.9.1 (AUD-0003): um 503 não prova que não saiu. No máximo 2 pedidos (1 nova tentativa) e o resultado é "sem confirmação: confira antes de reenviar".
-  chk('Wafly 503: no máximo 1 nova tentativa (2 pedidos), nunca 3', envios.length === nFora + 2, envios.length - nFora);
+  // 8.11.0 (AUD-0003): um 503 não prova que não saiu. UM envio lógico = UM pedido; o resultado é "sem confirmação: confira antes de reenviar".
+  chk('Wafly 503: um único pedido, sem nova tentativa automática', envios.length === nFora + 1, envios.length - nFora);
   chk('Wafly 503: fica "sem confirmação" e pede para conferir antes de reenviar (nunca afirma "NÃO foi enviada")', fora.j.ok === false && fora.j.incerto === true && /confira no WhatsApp antes de tentar de novo/.test(fora.j.erro || '') && !/NÃO foi enviada/.test(fora.j.erro || ''), fora.j);
   envios.length = nFora;
   modoZap = '500';

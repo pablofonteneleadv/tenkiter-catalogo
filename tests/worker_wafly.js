@@ -121,6 +121,7 @@ function d1() {
       if (wmodo === '409') return new Response(JSON.stringify({ error: 'ainda processando' }), { status: 409 });
       if (wmodo === '401') return new Response(JSON.stringify({ error: 'invalid ' + SEG.tok }), { status: 401 });
       if (wmodo === '422') return new Response(JSON.stringify({ error: 'x' }), { status: 422 });
+      if (wmodo === '422a' || wmodo === '422n' || wmodo === '422t') return new Response(JSON.stringify(Object.assign({ code: 'INVALID_STATUS_MEDIA', message: 'Não foi possível preparar a mídia.' }, wmodo === '422n' ? { publicationAttempted: null } : wmodo === '422t' ? { publicationAttempted: true } : {})), { status: 422 });
       if (wmodo === '422m') return new Response(JSON.stringify({ code: 'INVALID_STATUS_MEDIA', message: 'Não foi possível preparar a mídia.', publicationAttempted: false }), { status: 422 });
       return new Response(JSON.stringify({ state: 'accepted', messageId: 'W-' + JSON.parse(init.body).requestId }));
     }
@@ -261,6 +262,16 @@ function d1() {
   wmodo = '422m';
   await W.processarPostagens(env);
   chk('depois de 8 tentativas vira erro com Repostar', (await lerPost(pmx)).status === 'erro' && /Repostar/.test((await lerPost(pmx)).erro));
+  // 8.11.0 (AUD-0010): sem "false" explícito não dá para saber se publicou: fica pendente com o MESMO requestId, sem nova tentativa.
+  for (const canal of ['whatsapp', 'whatsapp2']) for (const [modo, nome] of [['422a', 'ausente'], ['422n', 'nulo'], ['422t', 'true']]) {
+    const pq = await novaPostagem(canal);
+    await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z' WHERE id=?").bind(pq).run();
+    wmodo = modo; waf = [];
+    await W.processarPostagens(env);
+    const lq = await lerPost(pq);
+    chk(canal + ': 422 de preparo com publicationAttempted ' + nome + ' fica pendente com o mesmo requestId (sem repetir)', lq.status === 'processando' && String(lq.ig_id).startsWith('zapq:') && posts_w(waf).length === 1 && Number(lq.tentativas || 0) === 0, lq);
+    await DB.prepare('DELETE FROM postagem WHERE id=?').bind(pq).run();   // pendente de teste não pode segurar a fila dos próximos casos
+  }
   wmodo = 'timeout';
   const p6 = await novaPostagem('whatsapp2');
   await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z' WHERE id=?").bind(p6).run();

@@ -800,8 +800,10 @@ async function loadRoster(){
 var quizConfig = {}; // { '1': {pass:0.7, count:0}, ... } -- vem do Code.gs (ConfigQuiz), 'count'=0 significa "todas as perguntas"
 async function loadQuizConfig(){
   if (!DATA.appsScriptUrl || !servidorQuizProtegido || !state.user || !temPerm('gerir_manuais')) return;
+  var gQ = geracaoConteudo, donoQ = donoConteudo();
   try{
     var json = await submitResult({ action:'config_quiz', whatsapp: state.user.whatsapp, sessao: state.user.password });
+    if (!respostaAtual(gQ, donoQ)) return;   // 8.11.0 (AUD-0007): resposta de outra conta ou de antes de sair: descarta
     if (json && json.ok && Array.isArray(json.configs)){
       json.configs.forEach(function(c){
         quizConfig[String(c.nivel)] = {
@@ -843,24 +845,33 @@ async function loadManuaisList(){
 }
 
 /** v3.4: manuais e provas só chegam depois do login, e só o que a permissão da pessoa libera. */
-var conteudoAdiantado = null; // pedido feito em paralelo no boot (poupa uma ida ao servidor)
+var conteudoAdiantado = null; // { dono, p }: pedido feito em paralelo no boot (poupa uma ida ao servidor)
+/* 8.11.0 (AUD-0007): conteúdo protegido só vale para a conta e a "geração" em que foi pedido. Sair ou trocar de conta
+ * aumenta a geração; resposta atrasada de outra conta (ou de antes de sair) é descartada sem tocar na tela. */
+var geracaoConteudo = 0;
+function donoConteudo(){ return state.user ? String(state.user.whatsapp || '').replace(/\D/g, '') : ''; }
+function respostaAtual(g, dono){ return !!dono && g === geracaoConteudo && dono === donoConteudo(); }
 async function carregarConteudoProtegido(){
   if (!servidorProtegido || !state.user) return true;
+  var g = geracaoConteudo, dono = donoConteudo();
   conteudoEstado = 'carregando';
   try{
     var pronto = conteudoAdiantado; conteudoAdiantado = null;
-    var r = pronto ? await pronto : null;
+    var r = pronto && pronto.dono === dono ? await pronto.p : null;   // pré-busca de outra conta não serve
+    if (!respostaAtual(g, dono)) return false;
     if (!r || !r.ok) r = await submitResult({ action:'treinamento_conteudo', whatsapp: state.user.whatsapp, sessao: state.user.password });
+    if (!respostaAtual(g, dono)) return false;
     if (r && r.ok && Array.isArray(r.manuais)){
       aplicarManuais(r.manuais);
       DATA.quizzes = r.provas || {};
       await loadQuizConfig();
+      if (!respostaAtual(g, dono)) return false;
       conteudoEstado = 'ok';
       aplicarResets_(r.resets || {});
       return true;
     }
   }catch(e){}
-  conteudoEstado = 'falhou';
+  if (respostaAtual(g, dono)) conteudoEstado = 'falhou';
   return false;
 }
 /** O Admin total pode zerar a leitura/avaliações de uma pessoa; o aparelho dela guarda cópia local, então limpa aqui (uma vez por zeragem). */
@@ -1384,6 +1395,9 @@ function logout(){
   try{ if (window.TKAndroid && typeof TKAndroid.sairConta === 'function') TKAndroid.sairConta(); }catch(e){}   // v7.86.0: sai também das outras telas do app
   state.user = null; state.view='login'; state.manual=null;
   conteudoEstado = ''; // a próxima pessoa busca o conteúdo dela
+  // 8.11.0 (AUD-0007): invalida pedidos em andamento e limpa o que era da conta que saiu
+  geracaoConteudo++; conteudoAdiantado = null; quizConfig = {};
+  if (servidorProtegido){ (state.manuaisList || []).forEach(function(m){ if (m && m.id != null){ delete DATA.titles[m.id]; delete DATA.blurbs[m.id]; } }); state.manuaisList = null; state.manualMeta = {}; }
   if (servidorProtegido){ DATA.quizzes = {}; Object.keys(DATA.manuals).forEach(function(k){ DATA.manuals[k] = { parts: [] }; }); }
   renderLogin();
 }
@@ -1689,7 +1703,8 @@ function goHome(){
   if (!temPerm('portal')){ renderSemAcesso(); return; }
   var manualIds = (state.manuaisList && state.manuaisList.length)
     ? state.manuaisList.map(function(m){ return m.id; })
-    : ['1','2','3']; // ninguém migrou pro Google Docs ainda -- usa os 3 manuais-semente embutidos
+    : servidorProtegido ? []   // 8.11.0 (AUD-0007): no modo protegido, lista vazia é vazia (nada de manual-semente)
+    : ['1','2','3']; // servidor antigo: ninguém migrou pro Google Docs ainda -- usa os 3 manuais-semente embutidos
   var cards = manualIds.map(function(id){
     var nivelMinimo = manualNivelMinimo(id);
     var unlocked = podeManual(id);
@@ -1714,7 +1729,7 @@ function goHome(){
       '<div class="hero"><h1>Oi, ' + esc(state.user.name) + '!</h1><p>' + (state.user.perfil ? ('Seu perfil: ' + esc(state.user.perfil) + '. ') : ('Seu nível de acesso é ' + state.user.level + '. ')) + 'Escolha um manual para continuar.</p></div>' +
       '<div id="cv-slot">' + (stCv ? cvBannerHtml(stCv.r) : '') + '</div>' +
       '<div id="tut-aluno-slot"></div>' +
-      '<div class="cards">' + (cards || '<p class="sub">Nenhum manual disponível ainda.</p>') + '</div>' +
+      '<div class="cards">' + (cards || (servidorProtegido && conteudoEstado === 'falhou' ? '<p class="sub" role="alert">Não consegui carregar os manuais agora. Confira a internet e atualize a página.</p>' : '<p class="sub">Nenhum manual disponível ainda.</p>')) + '</div>' +
     '</div></div>';
   empurrarHistorico('home', null);
   wireTopbar();
@@ -3572,7 +3587,7 @@ function telaSemConexao_(){
   var temCacheManuais = carregarManuaisDoCache();
   var sess0 = ls_get('tm_session', null);
   var pSessao = (sess0 && sess0.whatsapp && sess0.sessao) ? submitResult({ action:'sessao', whatsapp: sess0.whatsapp, sessao: sess0.sessao }) : null; // junto com a checagem do servidor
-  if (sess0 && sess0.whatsapp && sess0.sessao) conteudoAdiantado = submitResult({ action:'treinamento_conteudo', whatsapp: sess0.whatsapp, sessao: sess0.sessao }).catch(function(){ return null; });
+  if (sess0 && sess0.whatsapp && sess0.sessao) conteudoAdiantado = { dono: String(sess0.whatsapp).replace(/\D/g, ''), p: submitResult({ action:'treinamento_conteudo', whatsapp: sess0.whatsapp, sessao: sess0.sessao }).catch(function(){ return null; }) };
   var pManuais = loadManuaisList();
   loadQuizConfig(); // só é preciso na hora da prova: não segura a abertura da página
   await garantirDeteccao();

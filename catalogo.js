@@ -662,9 +662,9 @@ try { tkSelExpirar_(); } catch (e) {}
     }
   });
   document.getElementById('lote-menu').addEventListener('click', (e) => { const b = e.target.closest('[data-lote]'); if (!b) return; if (b.dataset.lote === 'btn-bulk-juntar') { document.getElementById('lote-menu').hidden = true; abrirJuntarCatalogo_(); return; }
-    // v4.10 (FE-06): "Enviar para postagem" (e as demais ações em lote) exigem a MESMA sessão compartilhada.
-    // Antes, o catálogo mandava direto pro admin.html e o admin pedia login de novo. Agora: sem sessão, abre o
-    // login AQUI; com sessão, leva o token junto para o admin validar (nunca manda o link cru).
+    // v4.10 (FE-06): as ações em lote exigem a MESMA sessão compartilhada; sem sessão, abre o login AQUI.
+    // 8.11.0 (AUD-0006): o endereço leva só a seleção e a ação. A sessão NUNCA vai na URL: o Admin é o mesmo
+    // site e lê a sessão já guardada no aparelho.
     const s = getSessao();
     if (!s || !s.sessao) { avisoEquipe_('Entre na sua conta para usar a edição em lote.'); const bc = document.getElementById('btn-conta-header'); if (bc) bc.click(); return; }
     if (b.dataset.lote === 'btn-bulk-pedir-fotos') {
@@ -677,7 +677,10 @@ try { tkSelExpirar_(); } catch (e) {}
       return;
     }
     document.getElementById('lote-menu').hidden = true;
-    location.href = 'admin.html?lote=' + encodeURIComponent(getSacola().join(',')) + '&acao=' + b.dataset.lote + '&sessao=' + encodeURIComponent(s.sessao) + '&whatsapp=' + encodeURIComponent(s.whatsapp || '');
+    const alvoLote = new URL('admin.html', location.href);
+    alvoLote.searchParams.set('lote', getSacola().map(String).join(','));
+    alvoLote.searchParams.set('acao', b.dataset.lote);
+    location.assign(alvoLote.pathname + alvoLote.search);
   });
   function verTodoSite_() {
     modoLink_ = false;
