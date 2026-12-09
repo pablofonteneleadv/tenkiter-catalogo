@@ -1,7 +1,7 @@
 """8.9.0 (pedido do Pablo): "Tudo (CSV)" abre os filtros em vez de rodar direto; atalhos de período;
 De/Até na mesma linha; quando passa do limite, diz onde parou e gera a parte seguinte a partir dali.
 Também confere que exportar UMA conversa continua baixando direto."""
-import os, sys, json
+import os, sys, json, datetime
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, str(Path(__file__).parent))
@@ -32,7 +32,7 @@ falhas = 0
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--no-sandbox'])
     for width, height in [(320, 640), (390, 844), (1440, 900)]:
-        ctx = b.new_context(viewport={'width': width, 'height': height}, is_mobile=width < 600, has_touch=width < 600, service_workers='block', accept_downloads=True)
+        ctx = b.new_context(viewport={'width': width, 'height': height}, is_mobile=width < 600, has_touch=width < 600, service_workers='block', accept_downloads=True, timezone_id='Asia/Tokyo')
         ctx.add_init_script(SESSION); ctx.add_init_script('window.TK_MENSAGENS_POLL_MS=400;')
         st = install(ctx, perms=PERMS_ALL, versao='4.28'); S = st['ig'].setdefault('msg', mock_msg.novo_estado())
         pg = ctx.new_page(); errors = []; pg.on('pageerror', lambda e: errors.append(str(e))); pg.on('dialog', lambda d: d.accept())
@@ -59,9 +59,10 @@ with sync_playwright() as p:
         alt = pg.evaluate("()=>[...document.querySelectorAll('.ms-exp-atalhos button, .ms-exp select, .ms-exp input[type=date]')].map(e=>e.getBoundingClientRect().height)")
         assert min(alt) >= 44, ('alvo de toque < 44 px', alt)
         assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        # Hoje: de == ate; editar a data à mão desmarca o atalho
+        # Hoje: de == ate, no dia de FORTALEZA mesmo com o aparelho em Tóquio (o servidor corta os dias no horário da loja)
         pg.locator('.ms-exp-atalhos [data-per="hoje"]').click()
-        assert pg.input_value('.ms-exp input[name=de]') == pg.input_value('.ms-exp input[name=ate]')
+        hoje_loja = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)).strftime('%Y-%m-%d')
+        assert pg.input_value('.ms-exp input[name=de]') == pg.input_value('.ms-exp input[name=ate]') == hoje_loja, (pg.input_value('.ms-exp input[name=ate]'), hoje_loja)
         pg.locator('.ms-exp-atalhos [data-per="3m"]').click()
         assert pg.input_value('.ms-exp input[name=de]') < pg.input_value('.ms-exp input[name=ate]')
         pg.screenshot(path=str(OUT / ('filtros-%d.png' % width)))
@@ -76,10 +77,28 @@ with sync_playwright() as p:
         pg.screenshot(path=str(OUT / ('continuar-%d.png' % width)))
         pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(900)
         assert len(pedidos) == 2 and pedidos[1].get('apos') == '55' and pedidos[1].get('parte') == '2' and pedidos[1].get('de') == pedidos[0]['de'], pedidos
+        # última parte: o botão volta a "Gerar arquivo" (não dá para repetir a parte sem querer)
+        assert pg.inner_text('.ms-exp button[type=submit]').strip() == 'Gerar arquivo' and pg.locator('.ms-exp-cont').is_hidden() and 'foi a última' in pg.inner_text('.ms-exp > .ms-dica'), pg.inner_text('.ms-exp')
+        # simula outra exportação grande para seguir testando a troca de filtro durante a continuação
+        pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(900)
         # 3) mexeu no filtro: deixa de ser continuação (arquivo novo)
         pg.wait_for_selector('.ms-exp-cont:not([hidden])')
         pg.locator('.ms-exp select[name=canal]').select_option('whatsapp2')
         assert pg.locator('.ms-exp-cont').is_hidden() and pg.inner_text('.ms-exp button[type=submit]').strip() == 'Gerar arquivo'
+        # 4) Só grupos: a continuação mantém EXATAMENTE os grupos da parte 1 (inclusive 'todos', sem excluir)
+        pg.route('**/msg/exportar/grupos', lambda r: r.fulfill(json={'ok': True, 'grupos': [{'id': 7, 'canal': 'WhatsApp 1', 'nome': 'Gestão', 'mensagens': 900}, {'id': 8, 'canal': 'WhatsApp 2', 'nome': 'Grupo Clientes', 'mensagens': 5000}]}))
+        pg.locator('.ms-exp select[name=tipo]').select_option('grupos'); pg.wait_for_selector('.ms-exp-grupos input[value="8"]')
+        pg.locator('.ms-exp-grupos input[value="8"]').check()
+        n = len(pedidos); pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_selector('.ms-exp-cont:not([hidden])')
+        assert 'excluir' not in pedidos[n], pedidos[n]
+        pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(700)
+        assert pedidos[-1].get('apos') == '55' and 'excluir' not in pedidos[-1], ('continuação mudou os grupos', pedidos[-1])
+        # 5) idem com o Grupo Clientes fora
+        pg.wait_for_selector('.ms-exp-grupos input[value="8"]'); pg.locator('.ms-exp-grupos input[value="8"]').uncheck()
+        n = len(pedidos); pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_selector('.ms-exp-cont:not([hidden])')
+        assert pedidos[n].get('excluir') == '8', pedidos[n]
+        pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(700)
+        assert pedidos[-1].get('apos') == '55' and pedidos[-1].get('excluir') == '8', pedidos[-1]
         # axe na gaveta
         pg.add_script_tag(path=str(Path(__file__).with_name('axe.min.js')))
         v = pg.evaluate("async()=>{const r=await axe.run(document.querySelector('.ms-gaveta'));return r.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>v.id)}")
