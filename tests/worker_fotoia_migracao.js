@@ -1,12 +1,14 @@
 // A deployed database may already carry the generic schema marker, but lack the new feature columns.
 const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
 const {DatabaseSync}=require('node:sqlite');
+// marcador de esquema ATUAL do worker (o cenário é: banco já no marcador atual, mas sem as colunas da Fotos IA)
+const ESQ=/const ESQUEMA_ = '([^']+)'/.exec(fs.readFileSync(path.join(__dirname,'../instagram-worker/worker.js'),'utf8'))[1];
 (async()=>{
  const tmp=path.join(os.tmpdir(),'fotoia-upgrade-'+process.pid+'.mjs');
  fs.writeFileSync(tmp,fs.readFileSync(path.join(__dirname,'../instagram-worker/worker.js'),'utf8')+'\nexport {iniciar as iniciarTeste};');
  const W=await import(tmp), db=new DatabaseSync(':memory:'); let consultas=[];
  const DB={prepare(sql){let a=[];const q={bind(...x){a=x;return q},async run(){consultas.push(sql);let r=db.prepare(sql).run(...a);return{meta:{changes:r.changes,last_row_id:Number(r.lastInsertRowid)}}},async first(){consultas.push(sql);return db.prepare(sql).get(...a)},async all(){consultas.push(sql);return{results:db.prepare(sql).all(...a)}}};return q}};
- db.exec("CREATE TABLE cfg(chave TEXT PRIMARY KEY,valor TEXT);INSERT INTO cfg VALUES('schema_ig_version','20261103-fotos-postadas-1');CREATE TABLE fotoia(id INTEGER PRIMARY KEY,status TEXT,fontes TEXT,refs TEXT DEFAULT '[]',plano TEXT DEFAULT '');INSERT INTO fotoia VALUES(7,'aprovada','[\"origem.jpg\"]','[]','{\"looks\":[]}')");
+ db.exec("CREATE TABLE cfg(chave TEXT PRIMARY KEY,valor TEXT);INSERT INTO cfg VALUES('schema_ig_version','"+ESQ+"');CREATE TABLE fotoia(id INTEGER PRIMARY KEY,status TEXT,fontes TEXT,refs TEXT DEFAULT '[]',plano TEXT DEFAULT '');INSERT INTO fotoia VALUES(7,'aprovada','[\"origem.jpg\"]','[]','{\"looks\":[]}')");
  const antes=db.prepare('SELECT * FROM fotoia').all();
  assert.throws(()=>db.prepare('SELECT id FROM fotoia WHERE request_id=?').get('fotoia-upgrade-001'),/no such column/);
  await W.iniciarTeste({DB});

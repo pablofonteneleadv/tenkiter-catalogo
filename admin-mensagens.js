@@ -593,6 +593,11 @@
       .ms-exp-cont[hidden] { display: none; }
       .ms-exp label.ms-exp-anon { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; font-weight: 700; cursor: pointer; }
       .ms-exp-anon input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--laranja, #E67E22); }
+      /* 8.10.0: transcrição embaixo do áudio (texto secundário, sem competir com a mensagem) */
+      .ms-transc { margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: rgba(0,0,0,.04); font-size: 0.86rem; line-height: 1.4; color: #2b261f; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .ms-transc-rot { display: block; font-size: 0.68rem; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: #6b5f4f; margin-bottom: 2px; }
+      .ms-transc-vazio { font-style: italic; color: #6b5f4f; }
+      .ms-transc-bt { margin-top: 4px; min-height: 44px; font-size: 0.85rem; }
       .ms-exp-anon small { display: block; font-weight: 400; color: #5b544a; font-size: 0.78rem; line-height: 1.35; margin-top: 2px; }
       .ms-exp > .ms-dica { padding: 0; } .ms-exp > .ms-dica:empty { display: none; }
       .ms-agenda-atalhos .ms-btn { flex: 1 1 auto; font-weight: 600; background: #f3efe6; border: 1px solid transparent; }
@@ -2237,6 +2242,16 @@
     }
     const bt=botaoBaixarArquivo_(m); if(bt)w.appendChild(bt);else w.appendChild(el('span','','Arquivo recebido · acesso ao download restrito'));return w;
   }
+  /* 8.10.0: transcrição do áudio. Conversas de clientes: automática (a fila do servidor faz em até 1 min, sem aviso provisório).
+   * Grupos (e áudio que falhou): botão Transcrever, sob demanda, dentro do mesmo teto diário. */
+  function blocoTranscricao_(m) {
+    if (m.transcricao) { const d = el('p', 'ms-transc'); d.appendChild(el('span', 'ms-transc-rot', 'Transcrição')); d.appendChild(document.createTextNode(m.transcricao)); return d; }
+    if (m.transc_estado === 'vazio') return el('p', 'ms-transc ms-transc-vazio', 'Transcrição: sem fala reconhecida.');
+    if (typeof m.id !== 'number' || espiando || !m.midia || !podeFerramenta_('responder')) return null;
+    const est = m.transc_estado || '';
+    if (/^processando/.test(est) || (!ehGrupo_() && !est)) return null;
+    return botao('ms-btn ms-transc-bt', est === 'erro' ? 'Transcrever de novo' : 'Transcrever', 'transcrever', { id: String(m.id) });
+  }
   /* v7.20: em grupo, quem mandou cada mensagem (nome do WhatsApp; sem nome, o número) com uma cor por pessoa, como no WhatsApp.
    * Menções "@número" viram "@Nome" quando a pessoa já falou na conversa. Mensagens gravadas antes desta versão não têm o autor. */
   const CORES_AUTOR_ = ['#0f6b3f', '#8a1259', '#0b5d8a', '#7a4a00', '#5b3d99', '#a52714', '#00695c', '#6b5b00'];
@@ -2265,7 +2280,7 @@
 
   function bolha(m) {
     let b = elMsgs.get(m.id);
-    const ass = [m.autor_nome || '', m.autor_fone || '', ehGrupo_() ? Object.keys(nomesDoGrupo_()).length : 0, m.texto, m.tipo, m.status, m.status_em, m.erro || '', m.midia, m.localUrl || '', m.ctx_tipo || '', m.ctx_midia, m.ctx_mtipo || '', m.ctx_em || '', m.ctx_qtipo || '', m.ctx_qdir || '', m.ctx_texto || '', m.ctx_legenda || '', m.link_previa || '', m.ctx_aprox, m.por || '',m.cortesia||0,m.retorno||0].join('|');
+    const ass = [m.autor_nome || '', m.autor_fone || '', ehGrupo_() ? Object.keys(nomesDoGrupo_()).length : 0, m.texto, m.tipo, m.status, m.status_em, m.erro || '', m.midia, m.localUrl || '', m.ctx_tipo || '', m.ctx_midia, m.ctx_mtipo || '', m.ctx_em || '', m.ctx_qtipo || '', m.ctx_qdir || '', m.ctx_texto || '', m.ctx_legenda || '', m.link_previa || '', m.ctx_aprox, m.por || '',m.cortesia||0,m.retorno||0,m.transcricao||'',m.transc_estado||''].join('|');
     if (b && b.dataset.ass === ass) return b;
     if (!b) { b = el('div'); elMsgs.set(m.id, b); }
     b.dataset.ass = ass; b.dataset.id = String(m.id); b.textContent = '';
@@ -2281,6 +2296,7 @@
     if (m.ctx_tipo === 'story') b.appendChild(blocoStory_(m)); else if (m.ctx_tipo === 'resposta' && (m.ctx_texto || m.ctx_qtipo)) b.appendChild(blocoCitacao_(m));
     const card=blocoLink_(m);if(card)b.appendChild(card);
     const mid = blocoMidia_(m); if (mid) b.appendChild(mid);
+    if (m.tipo === 'áudio') { const tr = blocoTranscricao_(m); if (tr) b.appendChild(tr); }   // 8.10.0
     const sig = m.direcao === 'saida' && m.texto ? RE_ASSINATURA_.exec(m.texto) : null;
     if (sig) b.appendChild(el('span', 'ms-autor ms-atendente', sig[1]));
     const corpoTxt = sig ? m.texto.slice(sig[0].length) : m.texto;
@@ -4012,6 +4028,7 @@
       const b=botao('ms-btn',r.pausa?'Voltar a disponível':'Entrar em pausa','');b.addEventListener('click',async()=>{b.disabled=true;const x=await worker_('/msg/disponibilidade','POST',{pausa:!r.pausa});if(!corpo.isConnected)return;if(x.ok){corpo.textContent=x.pausa?'Status alterado: Em pausa.':'Status alterado: Disponível.';baterPresenca_();}else{aviso_(x.erro||'Não consegui alterar o status.');b.disabled=false;}});corpo.appendChild(b);return;
     }
     if(a==='relacionamento'){const id=Number(b.dataset.id);if($('ms-gaveta')){$('ms-gaveta').remove();await desempilharEsperando_('ms-gaveta');}await abrirRelacionamento_(id);return;}
+    if(a==='transcrever'){const id=Number(b.dataset.id);b.disabled=true;b.textContent='Transcrevendo…';const r=await worker_('/msg/transcrever','POST',{id});const m=msgs.find(x=>x.id===id);if(r.ok&&m){m.transcricao=r.transcricao||'';m.transc_estado=r.vazio?'vazio':'feito';bolha(m);return;}if(b.isConnected){b.disabled=false;b.textContent='Transcrever';}aviso_(r.erro||'Não consegui transcrever agora.');return;}
     if(a==='cortesia-rever'){b.disabled=true;const r=await worker_('/msg/cortesia/rever','POST',{mensagem:Number(b.dataset.id)});if(!r.ok){aviso_(r.erro||'Não consegui revisar a mensagem.');if(b.isConnected)b.disabled=false;return;}aviso_('Mensagem tratada como solicitação. Nenhuma resposta foi enviada.');if(aberta)await abrirConversa(aberta.id,espiando);await carregarLista(true);return;}
     if(a==='lista-dividida'||a==='lista-continua'){if($('ms-gaveta')){$('ms-gaveta').remove();await desempilharEsperando_('ms-gaveta');}salvarVisualLista_(a==='lista-dividida'?'dividida':'continua');$('ms-nav')?.querySelector('[data-ms=menu-geral]')?.focus();return;}
     if(a==='gestor'){await abrirGestao_();return;}
