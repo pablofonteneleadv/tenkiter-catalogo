@@ -1146,8 +1146,22 @@ async function acompanharPernasZap_(env) {
     for (const p of l) { try { await resolverPernaZap_(env, p, false); } catch (e) { /* próximo minuto */ } }
   } catch (e) { /* esquema antigo: nada a acompanhar */ }
 }
+/* 08/12: recusa do conversor da Wafly (midiaWafly) volta para a fila em 15 min, com outro requestId, até MAX_TENT_MIDIA_WAFLY_ vezes (~2 h).
+ * O requestId das novas tentativas usa o sufixo -r11, -r12… para nunca colidir com o -r1 da confirmação automática. */
+const MAX_TENT_MIDIA_WAFLY_ = 8;
+function tentMidiaWafly_(p) { const t = Number(p && p.tentativas) || 0; return t > 0 ? 10 + t : 0; }
+async function adiarMidiaWafly_(env, p, r) {
+  const tent = (Number(p.tentativas) || 0) + 1;
+  if (tent > MAX_TENT_MIDIA_WAFLY_) return marcarErroPost_(env, p, r.erro + ' Tentei ' + MAX_TENT_MIDIA_WAFLY_ + ' vezes em cerca de 2 horas e a Wafly continuou recusando. Toque em “Repostar” para tentar de novo mais tarde.');
+  const prox = new Date(Date.now() + 15 * 60000).toISOString();
+  await env.DB.prepare("UPDATE postagem SET status='agendado', inicio_proc='', agendado_em=?, tentativas=?, erro=?, atualizado_em=? WHERE id=? AND status IN ('agendado','processando')")
+    .bind(prox, tent, (r.erro + ' Tento de novo sozinho às ' + horaLocal_(prox) + ' (tentativa ' + tent + ' de ' + MAX_TENT_MIDIA_WAFLY_ + ').').slice(0, 300), agora(), p.id).run();
+  try { console.log(JSON.stringify({ evento: 'tk_wafly_midia_recusada', postagem: p.id, rid: r.requestId || '', tent })); } catch (_) {}
+  return { ok: false, adiado: true };
+}
 async function enviarWhatsApp_(env, p) {
-  const r = await enviarWhatsAppSo_(env, p);
+  const r = await enviarWhatsAppSo_(env, p, 1, tentMidiaWafly_(p));
+  if (r.midiaWafly) return adiarMidiaWafly_(env, p, r);
   if (r.pendente) return await marcarAguardaZap_(env, p, r.requestId);
   if (!r.ok) return marcarErroPost_(env, p, r.erro);
   await env.DB.prepare("UPDATE postagem SET status='publicado', ig_id=?, permalink='', erro='', zap_estado='confirmado', zap_req=?, publicado_em=?, atualizado_em=? WHERE id=?").bind(r.requestId, r.requestId, agora(), agora(), p.id).run();
@@ -1245,6 +1259,10 @@ async function enviarWaflyDireto_(env, p, slot, cfg, tent) {
   if (r.ok && !(j && j.error)) { await guardarRefStatusWafly_(env,requestId,j); return { ok: true, requestId: requestId }; }
   if (slot === 2 && r.status === 409 && j && (j.code === 'AUDIENCE_UNAVAILABLE' || j.error === 'AUDIENCE_UNAVAILABLE')) return { ok: false, agendaIndisponivel: true, erro: 'WhatsApp Status ' + slot + ': a Wafly não confirmou a agenda e a privacidade dos contatos. A postagem continua agendada; a fila retoma quando a agenda estiver disponível. Confira a sincronização de contatos na Wafly.' };
   if (r.status === 401 || r.status === 403) return { ok: false, erro: 'A Wafly recusou as credenciais do ' + info.nome + '. Confira a instância e os tokens em Conexões.' };
+  /* 08/12: a Wafly recusou (422 INVALID_STATUS_MEDIA, publicationAttempted=false) vídeos MP4 H.264 dentro dos limites que ela mesma
+   * aceitara horas antes: o conversor dela falhou, não o arquivo (que já passou pela nossa conferência de tamanho e duração acima).
+   * Como nada foi publicado, é seguro tentar de novo mais tarde com outro requestId: a fila reagenda sozinha (ver adiarMidiaWafly_). */
+  if (r.status === 422 && j && (j.code === 'INVALID_STATUS_MEDIA' || j.error === 'INVALID_STATUS_MEDIA') && j.publicationAttempted !== true) return { ok: false, midiaWafly: true, requestId: requestId, erro: info.nome + ': a Wafly não conseguiu preparar ' + (primeira.tipo === 'video' ? 'o vídeo' : 'a imagem') + ' agora, embora o arquivo esteja dentro dos limites. Nada foi publicado.' };
   if (r.status === 422) return { ok: false, erro: info.nome + ': vídeo ou imagem recusado pela Wafly (HTTP 422). Para Status, use MP4 de até 30 segundos e 10 MB, ou JPEG/PNG de até 5 MB. Corrija a mídia e crie uma nova publicação; repetir o mesmo ID não corrige o arquivo.' };
   if (r.status === 402) return { ok: false, erro: 'A assinatura da Wafly do ' + info.nome + ' está inadimplente ou o período de teste acabou.' };
   if (r.status === 409 || r.status === 408 || r.status === 429 || r.status >= 500) return { ok: false, pendente: true, requestId: requestId, erro: 'A Wafly respondeu HTTP ' + r.status + '.' };
@@ -1317,7 +1335,8 @@ async function enviarStatusWafly2_(env, p) {
     const rz = await resolverZapPendente_(env, p, false);
     return rz.r === 'aceito' ? { ok: true, canal: 'whatsapp2' } : undefined;
   }
-  const r = await enviarWhatsAppSo_(env, p, 2);
+  const r = await enviarWhatsAppSo_(env, p, 2, tentMidiaWafly_(p));
+  if (r.midiaWafly) return adiarMidiaWafly_(env, p, r);
   if (r.agendaIndisponivel) {
     await env.DB.prepare("UPDATE postagem SET erro=?, atualizado_em=? WHERE id=? AND status='agendado'").bind(r.erro, agora(), p.id).run();
     return { ok: false, aguardandoAgenda: true };

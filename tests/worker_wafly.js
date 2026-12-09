@@ -121,6 +121,7 @@ function d1() {
       if (wmodo === '409') return new Response(JSON.stringify({ error: 'ainda processando' }), { status: 409 });
       if (wmodo === '401') return new Response(JSON.stringify({ error: 'invalid ' + SEG.tok }), { status: 401 });
       if (wmodo === '422') return new Response(JSON.stringify({ error: 'x' }), { status: 422 });
+      if (wmodo === '422m') return new Response(JSON.stringify({ code: 'INVALID_STATUS_MEDIA', message: 'Não foi possível preparar a mídia.', publicationAttempted: false }), { status: 422 });
       return new Response(JSON.stringify({ state: 'accepted', messageId: 'W-' + JSON.parse(init.body).requestId }));
     }
     return fAnt(u, init);
@@ -238,6 +239,28 @@ function d1() {
   wmodo = '422';
   await W.processarPostagens(env);
   chk('recusa 4xx vira erro com HTTP e sem JSON cru', /HTTP 422/.test((await lerPost(p5)).erro));
+  const posts_w = (l) => l.filter((x) => x.metodo === 'POST' && x.url.endsWith('/status-publication'));
+  // 08/12: conversor da Wafly recusou mídia válida (INVALID_STATUS_MEDIA, nada publicado) → volta à fila em 15 min com outro requestId.
+  for (const canal of ['whatsapp', 'whatsapp2']) {
+    const pm = await novaPostagem(canal);
+    await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z' WHERE id=?").bind(pm).run();
+    wmodo = '422m'; waf = [];
+    await W.processarPostagens(env);
+    let lm = await lerPost(pm);
+    const prefixo = (canal === 'whatsapp2' ? 'tkpost2-' : 'tkpost-') + String(pm).padStart(12, '0');
+    chk(canal + ': recusa do conversor da Wafly volta agendada em ~15 min, sem erro', lm.status === 'agendado' && Number(lm.tentativas) === 1 && Date.parse(lm.agendado_em) - Date.now() > 13 * 60000 && /não conseguiu preparar (o vídeo|a imagem)/.test(lm.erro) && /Tento de novo sozinho/.test(lm.erro) && !lm.erro.includes('{'), lm);
+    chk(canal + ': primeira tentativa usa o requestId de sempre', posts_w(waf)[0] && posts_w(waf)[0].body.requestId === prefixo);
+    await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z' WHERE id=?").bind(pm).run();
+    wmodo = 'ok'; waf = [];
+    await W.processarPostagens(env);
+    lm = await lerPost(pm);
+    chk(canal + ': nova tentativa usa requestId novo (-r11) e publica', lm.status === 'publicado' && posts_w(waf)[0] && posts_w(waf)[0].body.requestId === prefixo + '-r11', { lm, waf: posts_w(waf).map((x) => x.body.requestId) });
+  }
+  const pmx = await novaPostagem('whatsapp2');
+  await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z', tentativas=8 WHERE id=?").bind(pmx).run();
+  wmodo = '422m';
+  await W.processarPostagens(env);
+  chk('depois de 8 tentativas vira erro com Repostar', (await lerPost(pmx)).status === 'erro' && /Repostar/.test((await lerPost(pmx)).erro));
   wmodo = 'timeout';
   const p6 = await novaPostagem('whatsapp2');
   await DB.prepare("UPDATE postagem SET agendado_em='2020-01-01T00:00:00Z' WHERE id=?").bind(p6).run();
