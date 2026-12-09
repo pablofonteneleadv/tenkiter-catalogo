@@ -166,7 +166,7 @@
   let diasMetricas = 30;
   function barraDia_(d, max) {
     const h = max ? Math.max(2, Math.round((d.visualizacoes / max) * 100)) : 2;
-    return '<div class="mt-col" title="' + esc(d.dia) + ': ' + d.visualizacoes + ' visualizações, ' + d.whatsapp + ' cliques no WhatsApp"><div class="mt-barra" style="height:' + h + '%"></div></div>';
+    return '<div class="mt-col" title="' + esc(d.dia) + ': ' + d.visualizacoes + ' visualizações, ' + d.whatsapp + ' interesses por produto no WhatsApp"><div class="mt-barra" style="height:' + h + '%"></div></div>';
   }
   function formatarDiaCurto_(iso) { const p = String(iso).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : iso; }
 
@@ -184,10 +184,10 @@
     if (r.semDados) h += '<p class="g-info">Ainda não há visitas nem pedidos neste período. Os números aparecem conforme as pessoas usam o catálogo.</p>';
     h += '<div class="mt-cards">' +
       '<div class="mt-card"><span>Visualizações de produtos</span><strong>' + t.visualizacoes + '</strong></div>' +
-      '<div class="mt-card"><span>Toques em “Pedir no WhatsApp”</span><strong>' + t.whatsapp + '</strong></div>' +
-      '<div class="mt-card"><span>Toques por 100 visualizações</span><strong>' + taxa + '</strong></div>' +
+      '<div class="mt-card"><span>Interesses por produto (WhatsApp)</span><strong>' + t.whatsapp + '</strong></div>' +
+      '<div class="mt-card"><span>Interesses por produto a cada 100 visualizações</span><strong>' + taxa + '</strong></div>' +
       '<div class="mt-card"><span>Pedidos pelo site</span><strong>' + ped.total + '</strong><small>' + formatarReal(ped.valor) + ' à vista (sem cancelados)</small></div></div>';
-    h += '<p class="g-nota">Toque no WhatsApp não é venda confirmada: é a pessoa que pediu para falar com a loja. Venda confirmada é o pedido marcado como “Concluído”' + (ped.concluidos ? ' (' + ped.concluidos + ' no período, ' + formatarReal(ped.valorConcluidos) + ')' : '') + '.</p>';
+    h += '<p class="g-nota">Interesse por produto não é venda confirmada: cada produto enviado ao WhatsApp conta 1 (uma seleção com 3 produtos = 3). Venda confirmada é o pedido marcado como “Concluído”' + (ped.concluidos ? ' (' + ped.concluidos + ' no período, ' + formatarReal(ped.valorConcluidos) + ')' : '') + '.</p>';
     h += '<h3>Visualizações por dia</h3><div class="mt-grafico" role="img" aria-label="Gráfico de visualizações por dia nos últimos ' + r.dias + ' dias' + (melhor && melhor.visualizacoes ? '. Melhor dia: ' + formatarDiaCurto_(melhor.dia) + ' com ' + melhor.visualizacoes + ' visualizações' : '') + '">' + r.porDia.map((d) => barraDia_(d, max)).join('') + '</div>' +
       '<div class="mt-eixo"><span>' + formatarDiaCurto_(r.porDia[0].dia) + '</span><span>' + (melhor && melhor.visualizacoes ? 'Melhor dia: ' + formatarDiaCurto_(melhor.dia) + ' (' + melhor.visualizacoes + ')' : '') + '</span><span>' + formatarDiaCurto_(r.porDia[r.porDia.length - 1].dia) + '</span></div>';
     h += '<h3>Produtos mais vistos</h3>';
@@ -316,7 +316,7 @@
   function semCodigoTxt_(cob) {
     const sc = cob && cob.semCodigo; if (!sc) return '';
     const n = (sc.visualizacoes || 0) + (sc.whatsapp || 0) + (sc.visitas || 0);
-    return n ? ' <b>' + mtNum_(n) + '</b> registro(s) do período (' + mtNum_(sc.visualizacoes) + ' visualizações, ' + mtNum_(sc.whatsapp) + ' toques, ' + mtNum_(sc.visitas) + ' visitas) são de antes do código de pessoa' + (cob.desde ? ' (anteriores a ' + esc(cob.desde) + ')' : '') + ': entram nas visualizações e toques, mas não dá para contar as pessoas deles.' : '';
+    return n ? ' <b>' + mtNum_(n) + '</b> registro(s) do período (' + mtNum_(sc.visualizacoes) + ' visualizações, ' + mtNum_(sc.whatsapp) + ' interesses por produto, ' + mtNum_(sc.visitas) + ' visitas) são de antes do código de pessoa' + (cob.desde ? ' (anteriores a ' + esc(cob.desde) + ')' : '') + ': entram nas visualizações e toques, mas não dá para contar as pessoas deles.' : '';
   }
   function desenharMetricasAvancadas_(r) {
     const t = r.totais, ped = r.pedidos, ap = r.aparelhos || {}, cob = r.cobertura || {}, fun = r.funil || {};
@@ -328,12 +328,12 @@
       (t.pessoasViram !== undefined && temVis ? mtCartao_('👁️ Pessoas que viram produtos', mtNum_(t.pessoasViram), 'de ' + mtNum_(t.visitantes) + ' que entraram · ' + mtNum_(t.visualizacoes) + ' visualizações no total') : mtCartao_('👁️ Visualizações de produtos', mtNum_(t.visualizacoes))) +
       (t.visitas ? mtCartao_('🚪 Visitas à loja', mtNum_(t.visitas), 'quantas vezes abriram o site') : '') + '</div>';
     h += '<h3 class="mt-grupo">Intenção <small>pediram para falar com a loja — ainda não é venda</small></h3><div class="mt-cards">' +
-      (t.pessoasWhats !== undefined && temVis ? mtCartao_('💬 Pessoas que pediram no WhatsApp', mtNum_(t.pessoasWhats), 'de ' + mtNum_(t.visitantes) + ' que entraram · ' + mtNum_(t.whatsapp) + ' toques no total') : mtCartao_('💬 Toques em “Pedir no WhatsApp”', mtNum_(t.whatsapp))) +
-      mtCartao_('📈 Toques por 100 visualizações', t.whatsappPor100Visualizacoes === null ? '—' : String(t.whatsappPor100Visualizacoes).replace('.', ',')) +
+      (t.pessoasWhats !== undefined && temVis ? mtCartao_('💬 Pessoas que pediram no WhatsApp', mtNum_(t.pessoasWhats), 'de ' + mtNum_(t.visitantes) + ' que entraram · ' + mtNum_(t.whatsapp) + ' interesses por produto no total') : mtCartao_('💬 Interesses por produto (WhatsApp)', mtNum_(t.whatsapp))) +
+      mtCartao_('📈 Interesses por produto a cada 100 visualizações', t.whatsappPor100Visualizacoes === null ? '—' : String(t.whatsappPor100Visualizacoes).replace('.', ',')) +
       mtCartao_('🧾 Pedidos pelo site', mtNum_(ped.total), formatarReal(ped.valor) + ' à vista (sem cancelados) — enviados, ainda não confirmados') + '</div>';
     h += '<h3 class="mt-grupo">Resultado confirmado <small>só pedido marcado como “Concluído”</small></h3><div class="mt-cards">' +
       mtCartao_('✅ Pedidos concluídos', mtNum_(ped.concluidos || 0), ped.concluidos ? 'marcados por você no painel' : 'nenhum marcado neste período') + '</div>';
-    h += '<p class="g-nota">Toque no WhatsApp não é venda confirmada: é a pessoa que pediu para falar com a loja. Venda confirmada é o pedido marcado como “Concluído”' + (ped.concluidos ? ' (' + ped.concluidos + ' no período, ' + formatarReal(ped.valorConcluidos) + ')' : '') + '.</p>';
+    h += '<p class="g-nota">Interesse por produto não é venda confirmada: cada produto enviado ao WhatsApp conta 1 (uma seleção com 3 produtos = 3). Venda confirmada é o pedido marcado como “Concluído”' + (ped.concluidos ? ' (' + ped.concluidos + ' no período, ' + formatarReal(ped.valorConcluidos) + ')' : '') + '.</p>';
 
     // ---- aparelhos e avisos (estado de agora; só "instalaram no período" segue o período)
     h += '<h3 class="mt-grupo">Aparelhos e avisos</h3>';
@@ -373,7 +373,7 @@
     const maxH = r.porHora.reduce((m, x) => Math.max(m, x.visualizacoes), 0);
     const melhorH = r.porHora.reduce((m, x) => (x.visualizacoes > (m ? m.visualizacoes : -1) ? x : m), null);
     h += '<h3>Por horário do dia</h3><div class="mt-grafico" role="img" aria-label="Gráfico de visualizações por hora do dia' + (melhorH && melhorH.visualizacoes ? '. Horário mais movimentado: ' + melhorH.hora + ' horas, com ' + melhorH.visualizacoes + ' visualizações' : '') + '">' +
-      r.porHora.map((x) => mtColuna_(x.hora + 'h', x.visualizacoes, maxH, x.hora + 'h: ' + x.visualizacoes + ' visualizações, ' + x.whatsapp + ' toques no WhatsApp')).join('') + '</div>' +
+      r.porHora.map((x) => mtColuna_(x.hora + 'h', x.visualizacoes, maxH, x.hora + 'h: ' + x.visualizacoes + ' visualizações, ' + x.whatsapp + ' interesses por produto no WhatsApp')).join('') + '</div>' +
       '<div class="mt-eixo"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>23h</span></div>' +
       (melhorH && melhorH.visualizacoes ? '<p class="g-info">Horário mais movimentado: <b>' + melhorH.hora + 'h</b> (' + mtNum_(melhorH.visualizacoes) + ' visualizações).</p>' : '');
 
@@ -381,7 +381,7 @@
     const maxS = r.porDiaSemana.reduce((m, x) => Math.max(m, x.visualizacoes), 0);
     const melhorS = r.porDiaSemana.reduce((m, x) => (x.visualizacoes > (m ? m.visualizacoes : -1) ? x : m), null);
     h += '<h3>Por dia da semana</h3><div class="mt-grafico" role="img" aria-label="Gráfico de visualizações por dia da semana' + (melhorS && melhorS.visualizacoes ? '. Dia mais movimentado: ' + melhorS.nome : '') + '">' +
-      r.porDiaSemana.map((x) => mtColuna_(x.nome, x.visualizacoes, maxS, x.nome + ': ' + x.visualizacoes + ' visualizações, ' + x.whatsapp + ' toques no WhatsApp')).join('') + '</div>' +
+      r.porDiaSemana.map((x) => mtColuna_(x.nome, x.visualizacoes, maxS, x.nome + ': ' + x.visualizacoes + ' visualizações, ' + x.whatsapp + ' interesses por produto no WhatsApp')).join('') + '</div>' +
       '<div class="mt-semana">' + r.porDiaSemana.map((x) => '<span>' + MT_DIAS_SEM[x.dia] + '<b>' + mtNum_(x.visualizacoes) + '</b></span>').join('') + '</div>';
 
     // ---- tabelas

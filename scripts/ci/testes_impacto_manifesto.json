@@ -252,6 +252,13 @@
       "catalogo",
       "infra"
     ],
+    "tests/lote_sessao_fora_url.py": [
+      "catalogo",
+      "infra"
+    ],
+    "tests/treinamentos_troca_conta.py": [
+      "treinamentos"
+    ],
     "tests/mensagens_grupos_busca_ui.py": [
       "mensagens"
     ],

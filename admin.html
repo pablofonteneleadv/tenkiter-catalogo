@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<script>/* 8.11.0 (AUD-0006): links antigos podiam trazer sessão/telefone no endereço. Some na hora, sem adotar nem guardar. */
+try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token'].forEach(function(k){if(u.searchParams.has(k)){u.searchParams.delete(k);t=true;}});if(t)history.replaceState(history.state,'',u.pathname+u.search+u.hash);})();}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -6701,7 +6703,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     aplicarPadroesNovo_();
   })();
 </script>
-<script src="admin-gestao.js?v=7.65.0"></script>
+<script src="admin-gestao.js?v=8.11.0"></script>
 <script src="admin-push.js?v=7.58.1"></script>
 <script src="admin-conexoes.js?v=7.63.0"></script>
 <script src="mensagens-acessos.js?v=8.4.0"></script>
@@ -6811,33 +6813,39 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
       }, 500);
     }
   } catch(e) {}
-  // vindo do catálogo ("🛠\uFE0F Edição em lote"): marca as peças da seleção e aciona o botão escolhido
-  // v4.10 (FE-06): se o catálogo mandou a sessão compartilhada na URL, adota ANTES de qualquer coisa —
-  // assim o admin não pede login de novo (mesma conta, mesma chave tm_session).
+  // vindo do catálogo ("🛠\uFE0F Edição em lote"): marca as peças da seleção e aciona o botão escolhido.
+  // 8.11.0 (AUD-0006): a sessão NÃO vem mais pela URL (o bloco que a adotava foi removido; o topo da página
+  // descarta parâmetros antigos). Só age depois da sessão validada e da lista carregada, só com ação permitida
+  // e visível para a conta; marcar novidade (grava direto) pede confirmação.
   try {
-    var mSes = /[?&]sessao=([^&]+)/.exec(location.search), mWpp = /[?&]whatsapp=([^&]*)/.exec(location.search);
-    if (mSes && !getSessao()) {
-      salvarSessao(decodeURIComponent(mWpp ? mWpp[1] : ''), decodeURIComponent(mSes[1]));
-      try { window.dispatchEvent(new Event('tk:sessao')); } catch (e) {}
-    }
-  } catch (e) {}
-  try {
-    var mLo = /[?&]lote=([^&]*)/.exec(location.search), mAc = /[?&]acao=(btn-bulk-[a-z]+)/.exec(location.search);
-    if (mLo && mAc) {
-      var idsLo = decodeURIComponent(mLo[1]).split(',').filter(Boolean), tentLo = 0;
-      var tmLo = setInterval(function(){
-        tentLo++;
-        var ok = (typeof produtos !== 'undefined') && produtos && produtos.length;
-        if (ok || tentLo > 60){
+    var LOTE_ACOES_ = ['btn-bulk-preco', 'btn-bulk-novidade', 'btn-bulk-arquivar', 'btn-bulk-reativar', 'btn-bulk-postar', 'btn-bulk-editar', 'btn-bulk-fotoia'];
+    var qLo = new URLSearchParams(location.search), loTxt = qLo.get('lote'), acLo = qLo.get('acao');
+    if (loTxt && acLo) {
+      var limparLo = function(){ try{ history.replaceState(history.state,'',location.pathname); }catch(e){} };
+      if (LOTE_ACOES_.indexOf(acLo) < 0) { limparLo(); }
+      else {
+        var idsLo = loTxt.split(',').filter(Boolean).slice(0, 500), tentLo = 0;
+        var tmLo = setInterval(function(){
+          var lo = $('login-overlay'), naTelaLogin = !!(lo && lo.classList.contains('visivel'));
+          if (!naTelaLogin) tentLo++;                                   // esperando a pessoa entrar: não conta tempo
+          if (tentLo > 120) { clearInterval(tmLo); limparLo(); return; }
+          var contas = (typeof modoLogin !== 'undefined') && modoLogin, u = (typeof usuarioAdmin !== 'undefined') ? usuarioAdmin : null;
+          var ok = !naTelaLogin && (!contas || !!u) && (typeof produtos !== 'undefined') && produtos && produtos.length;
+          if (!ok) return;
           clearInterval(tmLo);
-          if (ok){ try{
+          try{
             selecionadosBulk = new Set(idsLo.filter(function(i){ return produtos.some(function(x){ return String(x.ID) === i; }); }));
             atualizarBarraBulk();
-            var bt = $(mAc[1]); if (bt && !bt.hidden && selecionadosBulk.size){ $('bulk-bar').scrollIntoView({block:'center'}); setTimeout(function(){ bt.click(); }, 400); }
-          }catch(e){} }
-          try{ history.replaceState(history.state,'',location.pathname); }catch(e){}
-        }
-      }, 500);
+            var bt = $(acLo);
+            if (bt && !bt.hidden && selecionadosBulk.size) {
+              $('bulk-bar').scrollIntoView({block:'center'});
+              var n = selecionadosBulk.size;
+              if (acLo !== 'btn-bulk-novidade' || confirm('Marcar ' + n + (n === 1 ? ' produto' : ' produtos') + ' como novidade?')) setTimeout(function(){ bt.click(); }, 400);
+            }
+          }catch(e){}
+          limparLo();
+        }, 500);
+      }
     }
   } catch(e) {}
   // v7.86.0: admin.html?abrir=postagens abre direto as Postagens (atalho "Postagens" do app Android). Espera o botão liberar pela permissão; o endereço fica, para atualizar reabrir as Postagens.
