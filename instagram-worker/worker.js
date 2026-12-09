@@ -5779,7 +5779,8 @@ async function enviarMidiaWhats_(env, conv, anexo, legenda, cit) {
 const IG_JANELA_HUMANO_MS_ = 7 * 24 * 3600000;
 /* 8.9.1 (AUD-0001): antes, qualquer "24" no erro (código, id, hora) virava "mais de 7 dias" e a equipe desistia sem motivo.
  * Agora só frases de prazo da Meta/Zernio contam como recusa por prazo, e "7 dias" só aparece se a data da última mensagem do cliente confirmar. */
-const IG_PRAZO_RE_ = /\b24[ -]?(h\b|hours?\b|hour\b)|messaging window|outside (of )?(the )?(allowed |messaging )?window|allowed window|\b7[ -]?days?\b|janela/i;
+// "24 hours"/"7 days" só contam junto de "window" (ex.: "Try again in 24 hours" de limite de uso NÃO é prazo de resposta).
+const IG_PRAZO_RE_ = /\b(24[ -]?h(ours?)?|7[ -]?days?)\b[^.]{0,30}\bwindow|\bwindow\b[^.]{0,40}\b(24|7[ -]?days?)\b|messaging window|outside (of )?(the )?(allowed |messaging )?window|allowed window|janela/i;
 const igPassou7Dias_ = (conv) => !!(conv && conv.ult_entrada_em && Date.now() - Date.parse(conv.ult_entrada_em) > IG_JANELA_HUMANO_MS_);
 const igErroPrazo_ = (conv) => igPassou7Dias_(conv) ? 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' : (conv && conv.ult_entrada_em) ? 'O Instagram recusou por prazo de resposta, mas a última mensagem deste cliente tem menos de 7 dias. Tente de novo em instantes ou responda pelo app do Instagram.' : 'O Instagram recusou por prazo de resposta. Se o cliente escreveu há mais de 7 dias, responda pelo app do Instagram; senão, tente de novo em instantes.';
 async function enviarInstagram_(env, conv, mensagem, etiqueta = false) {
@@ -6716,12 +6717,12 @@ async function exportarMensagens_(env, q) {
   const anon = q.anon === '1';
   if (anon) {
     const part = new Map(), rotPart = (k) => { if (!k) return ''; if (!part.has(k)) part.set(k, 'Participante ' + (part.size + 1)); return part.get(k); };
-    const limpa = (t) => String(t || '').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]').replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[telefone]').replace(/https?:\/\/maps\.\S+/gi, '[localização]');
+    const limpa = (t) => String(t || '').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]').replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF]').replace(/\+?\d[\d\s().-]{6,}\d/g, '[telefone]').replace(/https?:\/\/maps\.\S+/gi, '[localização]');
     for (const m of linhas) {
       m.contato = (m.grupo ? 'grupo-' : 'cliente-') + m.conversa_id; m.nome = (m.grupo ? 'Grupo ' : 'Cliente ') + m.conversa_id;
       if (m.grupo) { const k = m.autor_fone || m.autor_nome; m.autor_nome = rotPart(k); m.autor_fone = ''; if (m.r_autor) m.r_autor = 'participante'; }
       m.texto = m.tipo === 'contato' ? '[cartão de contato]' : m.tipo === 'localização' ? '[localização]' : limpa(m.texto);
-      m.r_texto = limpa(m.r_texto); m.ctx_trecho = limpa(m.ctx_trecho); m.ctx_autor = '';
+      m.r_texto = m.r_tipo === 'contato' ? '[cartão de contato]' : m.r_tipo === 'localização' ? '[localização]' : limpa(m.r_texto); m.ctx_trecho = limpa(m.ctx_trecho); m.ctx_autor = '';
       if (m.midia_chave) m.midia_chave = 'sim';
     }
   }

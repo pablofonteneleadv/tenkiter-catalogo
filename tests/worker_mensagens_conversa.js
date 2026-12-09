@@ -226,7 +226,7 @@ function d1() {
   globalThis.fetch = async (u, init) => {
     if (String(u).startsWith('https://ig.fake/v23.0/me/messages')) {
       igEnv.push({ u: String(u), auth: new Headers(init.headers).get('Authorization'), b: JSON.parse(init.body) });
-      if (modoIg === 'erro24') return new Response(JSON.stringify({ error: { message: 'Temporary failure, trace AbC24xQ', code: 2, fbtrace_id: 'A24B' } }), { status: 400 });
+      if (modoIg === 'erro24') return new Response(JSON.stringify({ error: { message: 'API rate limit exceeded, trace AbC24xQ. Try again in 24 hours.', code: 2, fbtrace_id: 'A24B' } }), { status: 400 });
       if (modoIg === 'janela') return new Response(JSON.stringify({ error: { message: 'This message is sent outside of allowed window.', code: 10, error_subcode: 2534022 } }), { status: 400 });
       return new Response(JSON.stringify({ recipient_id: 'CLI9', message_id: 'IGSAIDA1' }));
     }
@@ -331,9 +331,11 @@ function d1() {
   chk('partes com o mesmo teto: mensagem nova no meio não entra e nenhuma falta', Number(teto) > 0 && idsT.join() === antesIds.join(), [idsT.length, antesIds.length]);
   chk('a exportação seguinte já traz a mensagem que chegou no meio', (await bruto('formato=txt')).t.includes('chegou no meio da exportação'));
   // 8.9.1 (LGPD): Anonimizar troca nome/número do cliente e apaga telefone, e-mail e CPF do texto; mantém o conteúdo da conversa
-  await wh('/wh/wafly/1/' + seg, msg('ANON1', '5588999990000', 'me chama no 88 99999-1234 ou ana@exemplo.com, CPF 123.456.789-09', { momment: em(41) }));
+  await wh('/wh/wafly/1/' + seg, msg('ANON1', '5588999990000', 'me chama no 88 99999-1234 ou 34567890 ou ana@exemplo.com, CPF 123.456.789-09', { momment: em(41) }));
+  await wh('/wh/wafly/1/' + seg, Object.assign(msg('CONT1', '5588999990000', '', { momment: em(42) }), { text: undefined, contact: { displayName: 'Prima Josefa', vCard: 'BEGIN:VCARD\nTEL:+5588988887777\nEND:VCARD' } }));
+  await wh('/wh/wafly/1/' + seg, msg('CONT2', '5588999990000', 'salvei sua prima', { fromMe: true, momment: em(43), referenceMessageId: 'CONT1' }));
   const an = await bruto('conversa=' + c.id + '&formato=txt&anon=1');
-  chk('anonimizado: sem nome, número, e-mail nem CPF do cliente', !/Maria|5588999990000|99999-1234|ana@exemplo|123\.456\.789/.test(an.t) && an.t.includes('Cliente ' + c.id) && an.t.includes('[telefone]') && an.t.includes('[e-mail]') && an.t.includes('[CPF]') && an.t.includes('Oi, tem o vestido?'), an.t.slice(0, 700));
+  chk('anonimizado: sem nome, número, e-mail nem CPF do cliente', !/Maria|Josefa|5588999990000|88988887777|99999-1234|34567890|ana@exemplo|123\.456\.789/.test(an.t) && an.t.includes('[cartão de contato]') && an.t.includes('Cliente ' + c.id) && an.t.includes('[telefone]') && an.t.includes('[e-mail]') && an.t.includes('[CPF]') && an.t.includes('Oi, tem o vestido?'), an.t.slice(0, 700));
   chk('anonimizado: nome do arquivo diz "anonimo"', /-anonimo/.test(an.r.headers.get('Content-Disposition')));
   const anCsv = await bruto('formato=csv&tipo=grupos&anon=1');
   chk('anonimizado em grupo: quem escreveu vira "Participante N"', /Participante 1/.test(anCsv.t) && !/Clientes TK/.test(anCsv.t), anCsv.t.slice(0, 500));
