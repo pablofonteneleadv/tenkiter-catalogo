@@ -260,9 +260,9 @@ function d1() {
   const csv = await bruto('conversa=' + c.id + '&formato=csv');
   const bomCsv = new Uint8Array(await (await w.fetch(ped('GET', '/msg/exportar?conversa=' + c.id + '&formato=csv', 'tk2.admin'), env, {})).arrayBuffer());
   chk('exportar CSV: cabeçalho, BOM e download', csv.r.status === 200 && bomCsv[0] === 0xEF && bomCsv[1] === 0xBB && bomCsv[2] === 0xBF && csv.t.replace(/^\uFEFF/, '').startsWith('canal;conversa;contato') && /attachment; filename="tenkiter-mensagens-conversa-\d+-\d{8}\.csv"/.test(csv.r.headers.get('Content-Disposition')), csv.r.headers.get('Content-Disposition'));
-  chk('CSV traz quem falou, status e a demora da primeira resposta (7 min)', /Vocês entregam\?/.test(csv.t) && /;loja;texto;"Sim, entregamos hoje";lida;;7\r/.test(csv.t), csv.t.slice(0, 900));
+  chk('CSV traz quem falou, status e a demora da primeira resposta (7 min)', /Vocês entregam\?/.test(csv.t) && /;loja;pelo celular;texto;"Sim, entregamos hoje";;;lida;;7\r/.test(csv.t) && csv.t.replace(/^\uFEFF/, '').startsWith('canal;conversa;contato;nome;grupo;id_mensagem;data_hora;quem;atendente;tipo;texto;midia;respondendo_a;'), csv.t.slice(0, 900));
   const txt = await bruto('conversa=' + c.id + '&formato=txt');
-  chk('exportar TXT para IA: título, horário de Fortaleza e demora', txt.t.includes('=== WhatsApp 1 · Maria') && txt.t.includes('[25/10/2026 17:00] Cliente: Oi, tem o vestido?') && txt.t.includes('Loja (respondeu em 7 min): Sim, entregamos hoje'), txt.t.slice(0, 600));
+  chk('exportar TXT para IA: título, horário de Fortaleza e demora', txt.t.includes('=== WhatsApp 1 · Maria') && /\[25\/10\/2026 17:00\] #\d+ Cliente: Oi, tem o vestido\?/.test(txt.t) && txt.t.includes('Loja · pelo celular (respondeu em 7 min): Sim, entregamos hoje'), txt.t.slice(0, 600));
   const js = JSON.parse((await bruto('canal=whatsapp1&formato=json')).t);
   chk('exportar JSON do canal inteiro com as conversas', js.conversas.length === 2 && js.conversas.every((x) => Array.isArray(x.mensagens)) && js.cortado === false);
   const tudo = await bruto('formato=csv');
@@ -283,6 +283,30 @@ function d1() {
   const soI = await bruto('formato=txt&tipo=individuais');
   chk('só individuais: nenhum grupo', soI.t.includes('=== WhatsApp 1 · Maria') && !soI.t.includes('(grupo)'));
   chk('lista de grupos exige login (401)', (await w.fetch(ped('GET', '/msg/exportar/grupos', ''), env, {})).status === 401);
+  // 8.9.0 (pedido do Pablo): auditoria — a que mensagem a resposta/reação se refere, e continuação exata quando passa do limite
+  await wh('/wh/wafly/1/' + seg, msg('R9', '5588999990000', 'Esse tem no M', { fromMe: true, momment: em(30), referenceMessageId: 'A1' }));
+  await wh('/wh/wafly/1/' + seg, Object.assign(msg('R10', '5588999990000', '', { momment: em(31) }), { text: undefined, reaction: { value: '❤️', referencedMessage: { messageId: 'R9', fromMe: true } } }));
+  const rea = await DB.prepare("SELECT ctx_tipo, ctx_ref, tipo FROM msg_mensagem WHERE ext_id='R10'").first();
+  chk('reação guarda a mensagem que recebeu o emoji', rea && rea.tipo === 'reação' && rea.ctx_ref === 'R9' && rea.ctx_tipo === 'resposta', rea);
+  const aud = await bruto('conversa=' + c.id + '&formato=csv');
+  chk('CSV diz a que mensagem a loja respondeu (id, quem, tipo e trecho)', /respondendo a #\d+ \(cliente, texto, 25\/10\/2026 17:00: ""Oi, tem o vestido\?""\)/.test(aud.t), aud.t.slice(-700));
+  chk('CSV diz a que mensagem o cliente reagiu', /reagiu a #\d+ \(loja, texto/.test(aud.t), aud.t.slice(-500));
+  const audT = await bruto('conversa=' + c.id + '&formato=txt');
+  chk('TXT mostra ↪ com a mensagem respondida', /↪ respondendo a #\d+ \(cliente, texto/.test(audT.t) && /↪ reagiu a #\d+/.test(audT.t), audT.t.slice(-600));
+  globalThis.TK_EXPORT_LIM_TESTE = 3;
+  const todosIds = []; let apos = 0, parte = 1, voltas = 0, ultimo = null;
+  do {
+    const p1 = await bruto('formato=json' + (apos ? '&apos=' + apos + '&parte=' + parte : ''));
+    const j1 = JSON.parse(p1.t); j1.conversas.forEach((cv) => cv.mensagens.forEach((m) => todosIds.push(m.id)));
+    ultimo = p1; apos = Number(p1.r.headers.get('X-TK-Parou')) || 0;
+    if (apos) chk('parte ' + parte + ' diz onde parou e quanto falta', p1.r.headers.get('X-TK-Cortado') === '1' && Number(p1.r.headers.get('X-TK-Faltam')) > 0 && decodeURIComponent(p1.r.headers.get('X-TK-Parou-Rotulo')).includes('mensagem de ') && j1.aviso.includes('#' + apos) && /-parte\d+\.json/.test(p1.r.headers.get('Content-Disposition')), [...p1.r.headers]);
+    parte++; voltas++;
+  } while (apos && voltas < 200);
+  delete globalThis.TK_EXPORT_LIM_TESTE;
+  const inteiro = JSON.parse((await bruto('formato=json')).t); const idsInteiro = []; inteiro.conversas.forEach((cv) => cv.mensagens.forEach((m) => idsInteiro.push(m.id)));
+  chk('continuação por partes não repete nem pula nenhuma mensagem', voltas > 2 && todosIds.length === idsInteiro.length && new Set(todosIds).size === todosIds.length && todosIds.join() === idsInteiro.join(), [voltas, todosIds.length, idsInteiro.length]);
+  chk('última parte sai sem corte', ultimo.r.headers.get('X-TK-Cortado') === '0' && !ultimo.r.headers.get('X-TK-Parou'));
+  chk('continuação com id inexistente: erro legível (400)', (await A('GET', '/msg/exportar?formato=csv&apos=999999999')).r.status === 400);
 
   // ---- métricas ----
   const met = (await A('GET', '/msg/metricas?canal=whatsapp1&dias=90')).j;
@@ -447,7 +471,7 @@ function d1() {
   const dIg = await w.fetch(ped('GET', '/msg/midia?id=' + im.id + '&ctx=1', 'tk2.admin'), env, {});
   chk('Instagram: story respondido servido pela rota autenticada', dIg.status === 200 && dIg.headers.get('content-type') === 'image/jpeg');
   const exp = await w.fetch(ped('GET', '/msg/exportar?formato=txt&conversa=' + cWa, 'tk2.admin'), env, {});
-  chk('exportação identifica fotos/vídeos/áudios como [imagem] etc. e nunca traz endereços de mídia', /\[imagem\]|\[vídeo\]|\[áudio\]/.test(await exp.text()));
+  chk('exportação identifica fotos/vídeos/áudios como [imagem] etc. e nunca traz endereços de mídia', /\[foto\]|\[vídeo|\[áudio/.test(await exp.text()));
   // ---- v2.10: aba "Todas", filtro "Lidas", leitura no celular e configuração ----
   const todas = await A('GET', '/msg/conversas?canal=todos');
   const canaisTodas = new Set(todas.j.conversas.map((x) => x.canal));
