@@ -272,7 +272,7 @@ function d1() {
   const csv = await bruto('conversa=' + c.id + '&formato=csv');
   const bomCsv = new Uint8Array(await (await w.fetch(ped('GET', '/msg/exportar?conversa=' + c.id + '&formato=csv', 'tk2.admin'), env, {})).arrayBuffer());
   chk('exportar CSV: cabeçalho, BOM e download', csv.r.status === 200 && bomCsv[0] === 0xEF && bomCsv[1] === 0xBB && bomCsv[2] === 0xBF && csv.t.replace(/^\uFEFF/, '').startsWith('canal;conversa;contato') && /attachment; filename="tenkiter-mensagens-conversa-\d+-\d{8}\.csv"/.test(csv.r.headers.get('Content-Disposition')), csv.r.headers.get('Content-Disposition'));
-  chk('CSV traz quem falou, status e a demora da primeira resposta (7 min)', /Vocês entregam\?/.test(csv.t) && /;loja;pelo celular;texto;"Sim, entregamos hoje";;;lida;;7\r/.test(csv.t) && csv.t.replace(/^\uFEFF/, '').startsWith('canal;conversa;contato;nome;grupo;id_mensagem;data_hora;quem;atendente;tipo;texto;midia;respondendo_a;'), csv.t.slice(0, 900));
+  chk('CSV traz quem falou, status e a demora da primeira resposta (7 min)', /Vocês entregam\?/.test(csv.t) && /;loja;pelo celular;texto;"Sim, entregamos hoje";;;;lida;;7\r/.test(csv.t) && csv.t.replace(/^\uFEFF/, '').startsWith('canal;conversa;contato;nome;grupo;id_mensagem;data_hora;quem;atendente;tipo;texto;transcricao_audio;midia;respondendo_a;'), csv.t.slice(0, 900));
   const txt = await bruto('conversa=' + c.id + '&formato=txt');
   chk('exportar TXT para IA: título, horário de Fortaleza e demora', txt.t.includes('=== WhatsApp 1 · Maria') && /\[25\/10\/2026 17:00\] #\d+ Cliente: Oi, tem o vestido\?/.test(txt.t) && txt.t.includes('Loja · pelo celular (respondeu em 7 min): Sim, entregamos hoje'), txt.t.slice(0, 600));
   const js = JSON.parse((await bruto('canal=whatsapp1&formato=json')).t);
@@ -341,6 +341,63 @@ function d1() {
   chk('anonimizado em grupo: quem escreveu vira "Participante N"', /Participante 1/.test(anCsv.t) && !/Clientes TK/.test(anCsv.t), anCsv.t.slice(0, 500));
   const semAnon = await bruto('conversa=' + c.id + '&formato=txt');
   chk('sem anonimizar continua com o nome do cliente', semAnon.t.includes('Maria'));
+  // ---- 8.10.0: transcrição de áudios (Workers AI simulado; nenhuma chamada real) ----
+  const aiCalls = []; let aiModo = 'ok';
+  env.AI = { run: async (modelo, inp) => { aiCalls.push({ modelo, inp }); if (aiModo === 'cota') throw new Error('3036: you have used up your daily free allocation of 10,000 neurons'); if (aiModo === 'erro') throw new Error('InferenceUpstreamError: bad input'); if (aiModo === 'ocupado') throw new Error('429 Too Many Requests: rate limit'); return { text: '  Oi, tem esse vestido no M?  ' }; } };
+  const OGG_T = new Uint8Array([79, 103, 103, 83, 0, 2, 0, 0, 1, 2, 3, 4]);
+  let nAud = 0;
+  const audio = async (conversa, quando, seg, bytes) => { nAud++; const chave = 'msg/202612/aud' + nAud + '.ogg'; await R2.put(chave, bytes || OGG_T, { httpMetadata: { contentType: 'audio/ogg' } }); const r = await DB.prepare("INSERT INTO msg_mensagem (conversa_id, canal, ext_id, direcao, tipo, texto, enviada_em, midia_chave, midia_mime, midia_seg) VALUES (?, 'whatsapp1', ?, 'entrada', 'áudio', '', ?, ?, 'audio/ogg', ?)").bind(conversa, 'AUD' + nAud, new Date(quando).toISOString(), chave, seg === undefined ? 7 : seg).run(); return r.meta.last_row_id; };
+  const estado = async (id) => DB.prepare('SELECT transcricao, transc_estado, status_em FROM msg_mensagem WHERE id=?').bind(id).first();
+  const cron = async (ms) => { const esp = []; await w.scheduled({ scheduledTime: ms || Date.now() }, env, { waitUntil: (p) => esp.push(p) }); await Promise.allSettled(esp); };
+  const aRec = await audio(c.id, Date.now() - 3600000), aVelho = await audio(c.id, Date.parse('2026-11-05T12:00:00Z')), aGrupo = await audio(gCli.id, Date.now() - 3600000);
+  await cron();
+  const tE1 = await estado(aRec), tE1v = await estado(aVelho);
+  chk('cron transcreve o áudio recente de cliente (texto limpo, marca a mudança para a tela ao vivo)', tE1.transc_estado === 'feito' && tE1.transcricao === 'Oi, tem esse vestido no M?' && !!tE1.status_em, tE1);
+  chk('Whisper turbo, em português, áudio em base64, com filtro de voz', aiCalls[0] && aiCalls[0].modelo === '@cf/openai/whisper-large-v3-turbo' && aiCalls[0].inp.language === 'pt' && aiCalls[0].inp.vad_filter === true && aiCalls[0].inp.audio === Buffer.from(OGG_T).toString('base64'), aiCalls[0] && { m: aiCalls[0].modelo, l: aiCalls[0].inp.language });
+  chk('recente tem prioridade: o histórico espera a próxima rodada', tE1v.transc_estado === '', tE1v);
+  await cron();
+  chk('histórico de cliente é transcrito com folga na cota', (await estado(aVelho)).transc_estado === 'feito');
+  const min3 = new Date(); min3.setUTCMinutes(3, 0, 0); await cron(min3.getTime());
+  chk('grupo nunca entra na fila automática (a cada 10 min vira manual: só pelo botão)', (await estado(aGrupo)).transc_estado === 'manual' && aiCalls.length === 2, [aiCalls.length, (await estado(aGrupo)).transc_estado]);
+  const uso1 = await DB.prepare('SELECT neurons, n FROM msg_transc_uso').first();
+  chk('uso do dia contado (mínimo de 10 s por áudio: 8 neurons cada)', uso1 && uso1.n === 2 && uso1.neurons === 16, uso1);
+  const aSemDur = await audio(c.id, Date.now() - 5000, 0, new Uint8Array(1500 * 700)); const nSD = aiCalls.length; await cron();
+  chk('áudio sem duração: estima pelo tamanho (700 s) e não manda para a IA automática', (await estado(aSemDur)).transc_estado === 'longo' && aiCalls.length === nSD, (await estado(aSemDur)));
+  const man = await A('POST', '/msg/transcrever', { id: aGrupo });
+  chk('botão Transcrever no grupo: transcreve sob demanda', man.j.ok && man.j.transcricao === 'Oi, tem esse vestido no M?' && aiCalls.length === 3, man.j);
+  const man2 = await A('POST', '/msg/transcrever', { id: aGrupo });
+  chk('pedir de novo não gasta cota (devolve o que já existe)', man2.j.ok && aiCalls.length === 3);
+  const txA = await bruto('conversa=' + c.id + '&formato=txt'), csA = await bruto('conversa=' + c.id + '&formato=csv');
+  chk('exportação traz a transcrição (TXT «…» e coluna no CSV)', txA.t.includes('[áudio de 0:07] «Oi, tem esse vestido no M?»') && /;texto;transcricao_audio;midia;/.test(csA.t) && csA.t.includes(';"Oi, tem esse vestido no M?";'), txA.t.slice(-400));
+  // teto diário próprio: perto do teto, nada sai e o áudio fica na fila
+  const hojeU = new Date().toISOString().slice(0, 10);
+  await DB.prepare('UPDATE msg_transc_uso SET neurons=2995 WHERE dia=?').bind(hojeU).run();
+  const aTeto = await audio(c.id, Date.now() - 60000); await cron();
+  chk('teto diário: áudio fica na fila sem chamar a IA', (await estado(aTeto)).transc_estado === '' && aiCalls.length === 3);
+  const manT = await A('POST', '/msg/transcrever', { id: aTeto });
+  chk('teto diário no botão: 429 com aviso de que sai depois das 21h', manT.r.status === 429 && /21h/.test(manT.j.erro) && (await estado(aTeto)).transc_estado === '', manT.j);
+  // cota da conta acabou (Fotos IA pode ter usado): marca o dia como esgotado e devolve o áudio para a fila
+  await DB.prepare('UPDATE msg_transc_uso SET neurons=0 WHERE dia=?').bind(hojeU).run(); aiModo = 'cota'; await cron();
+  const uCota = await DB.prepare('SELECT esgotado FROM msg_transc_uso WHERE dia=?').bind(hojeU).first();
+  chk('cota da conta esgotada: dia marcado e áudio volta para a fila', uCota.esgotado === 1 && (await estado(aTeto)).transc_estado === '', uCota);
+  const nAntes = aiCalls.length; await cron();
+  chk('com o dia esgotado, o cron não chama mais a IA', aiCalls.length === nAntes);
+  await DB.prepare('UPDATE msg_transc_uso SET esgotado=0, neurons=0 WHERE dia=?').bind(hojeU).run();
+  aiModo = 'ocupado'; await cron();
+  const uOc = await DB.prepare('SELECT esgotado, neurons FROM msg_transc_uso WHERE dia=?').bind(hojeU).first();
+  chk('limite momentâneo (429): não trava o dia, devolve o custo e o áudio volta para a fila', uOc.esgotado === 0 && uOc.neurons === 0 && (await estado(aTeto)).transc_estado === '', uOc);
+  aiModo = 'erro'; const manE = await A('POST', '/msg/transcrever', { id: aTeto });
+  chk('erro da IA: mensagem legível e áudio marcado para tentar de novo pelo botão', manE.r.status === 409 && !/Inference|\{/.test(manE.j.erro) && (await estado(aTeto)).transc_estado === 'erro', manE.j);
+  aiModo = 'ok'; const manOk = await A('POST', '/msg/transcrever', { id: aTeto });
+  chk('"Transcrever de novo" funciona depois do erro', manOk.j.ok && (await estado(aTeto)).transc_estado === 'feito');
+  await DB.prepare("INSERT INTO cfg (chave, valor) VALUES ('msg_transcrever','0') ON CONFLICT(chave) DO UPDATE SET valor='0'").run();
+  const aDesl = await audio(c.id, Date.now() - 30000), nDesl = aiCalls.length; await cron();
+  chk('desligado (cfg msg_transcrever=0): cron e botão param', aiCalls.length === nDesl && (await A('POST', '/msg/transcrever', { id: aDesl })).r.status === 409);
+  await DB.prepare("DELETE FROM cfg WHERE chave='msg_transcrever'").run();
+  const anT = await bruto('conversa=' + c.id + '&formato=txt&anon=1');
+  chk('anonimizar também limpa a transcrição', anT.t.includes('«Oi, tem esse vestido no M?»'));
+  chk('transcrever exige login (401)', (await w.fetch(ped('POST', '/msg/transcrever', '', { id: aRec }), env, {})).status === 401);
+  delete env.AI; await DB.prepare("DELETE FROM msg_mensagem WHERE ext_id LIKE 'AUD%'").run(); await DB.prepare('DELETE FROM msg_transc_uso').run();
 
   // ---- métricas ----
   const met = (await A('GET', '/msg/metricas?canal=whatsapp1&dias=90')).j;

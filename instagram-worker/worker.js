@@ -92,7 +92,7 @@ const DDL = [
 /* colunas acrescentadas depois (v3.7: leitura das fotos por IA) */
 const COLUNAS_NOVAS = ["ia_status TEXT DEFAULT ''", "ia_json TEXT DEFAULT ''", "ia_tent INTEGER DEFAULT 0", "ia_em TEXT DEFAULT ''", "preco_foto TEXT DEFAULT ''"];
 const inicializacoes_ = new WeakMap();
-const ESQUEMA_ = '20261103-fotos-postadas-1';
+const ESQUEMA_ = '20261209-transcricao-1';
 export async function garantirEsquemaFotoIA_(env) {
   // Feature guard independent of schema_ig_version: deployed databases may carry
   // the generic marker but still predate the per-photo request identity.
@@ -180,9 +180,11 @@ async function migrarEsquema_(env) {
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN repostado_de INTEGER').run(); } catch (e) { /* já existe */ }
   /* Mensagens v2: lidas/não lidas, quem falta responder, estado de entrega e quem enviou pelo painel. */
-  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
+  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   /* v2.13: histórico de encerramentos (motivo, quando e por quem): base das métricas e, depois, do termômetro de cada cliente */
   try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_transc_uso (dia TEXT PRIMARY KEY, neurons INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, esgotado INTEGER NOT NULL DEFAULT 0)").run();   // 8.10.0: uso diário da transcrição de áudios (teto próprio dentro da cota grátis da Cloudflare)
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_transc_fila ON msg_mensagem (transc_estado, tipo, enviada_em)').run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_status_ref (canal TEXT NOT NULL,ext_id TEXT NOT NULL,chave TEXT NOT NULL,mime TEXT NOT NULL,em TEXT NOT NULL,PRIMARY KEY(canal,ext_id))").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_google_nome (chave TEXT PRIMARY KEY,nome TEXT NOT NULL,pessoa TEXT NOT NULL,em TEXT NOT NULL)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_pessoa (id TEXT PRIMARY KEY,nome TEXT NOT NULL,whatsapp TEXT DEFAULT '',segundo TEXT DEFAULT '',em TEXT NOT NULL)").run();
@@ -484,6 +486,7 @@ function msgRecurso_(p, req, url) {
   if (/^\/msg\/funil/.test(p)) return 'funil';
   if (p === '/msg/metricas') return 'metricas';
   if (p === '/msg/exportar' || p === '/msg/exportar/grupos') return 'exportar';
+  if (p === '/msg/transcrever') return 'responder';   // 8.10.0: transcrever um áudio sob demanda (grupos ou o que a fila não fez)
   if (['/msg/resumo','/msg/conversas','/msg/mensagens','/msg/novidades','/msg/lida','/msg/contagem','/msg/stories','/msg/mobile/subscription','/msg/config','/msg/tempo-real/ticket'].includes(p)) return 'acessar';
   return 'configuracoes';
 }
@@ -5633,7 +5636,7 @@ const MSG_ATENDIDO_SQL_ = "(msg_conversa.grupo=1 OR msg_conversa.atendido_em<>''
 const MSG_ESPERA_SQL_="(msg_conversa.grupo=0 AND msg_conversa.encerrada_em='' AND (msg_conversa.nao_lidas>0 OR msg_conversa.ult_dir='entrada' OR EXISTS(SELECT 1 FROM msg_mensagem entrada WHERE entrada.conversa_id=msg_conversa.id AND entrada.direcao='entrada' AND entrada.cortesia=0 AND entrada.enviada_em>COALESCE((SELECT MAX(h.enviada_em) FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente')),'') AND entrada.enviada_em>COALESCE((SELECT MAX(f.em) FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id),''))))";
 const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status";
 const MSG_Q_ = (c) => "(SELECT q." + c + " FROM msg_mensagem q WHERE q.canal=msg_mensagem.canal AND q.ext_id=msg_mensagem.ctx_ref AND msg_mensagem.ctx_ref<>'' LIMIT 1)";
-const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
+const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, transcricao, transc_estado, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
 async function msgContagens_(env, canal, tipo) {
   const fields={esperando:"encerrada_em='' AND grupo=0 AND NOT "+MSG_ATENDIDO_SQL_,em_atendimento:"encerrada_em='' AND grupo=0 AND "+MSG_ATENDIDO_SQL_,conversas:"(grupo=1 OR encerrada_em='')",nao_lidas:"encerrada_em='' AND nao_lidas>0",sem_resposta:MSG_ESPERA_SQL_,grupos:"grupo=1",individuais:"encerrada_em='' AND grupo=0",encerradas:"grupo=0 AND encerrada_em<>''",ambos:"encerrada_em='' AND pessoa<>'' AND "+MSG_OUTRO_SQL_+" IS NOT NULL"};
   const key="CASE WHEN grupo=1 THEN 'grupo:'||id ELSE COALESCE(NULLIF("+MSG_IDENTIDADE_SQL_+",''),'conversa:'||id) END";
@@ -6664,6 +6667,92 @@ async function receberAnexo_(env, req, url) {
   const chave = await guardarMidiaMsg_(env, buf, mime, 'out');     // out/ = o único prefixo de mensagens com leitura pública (a Wafly e a Meta abrem o link)
   return [200, { ok: true, anexo: chave, tipo: tipo, mime: mime, bytes: buf.byteLength }];
 }
+/* ---- 8.10.0: transcrição de áudios (Cloudflare Workers AI, Whisper Large v3 Turbo) ----
+ * Custo: 46,63 neurons por minuto de áudio; a conta tem 10.000 neurons grátis por dia (zera 00:00 UTC = 21h em Fortaleza), dividida com a Fotos IA.
+ * Por isso a transcrição tem teto próprio (TRANSC_TETO_DIA_) e conta cada áudio com no mínimo 10 s (estimativa pessimista).
+ * Automático: só conversas individuais (clientes), recebidas e enviadas, mais novas primeiro. Histórico: até a reserva de dia e até o teto à noite.
+ * Grupos: só sob demanda (botão "Transcrever"). Desligar tudo: cfg msg_transcrever = '0'. */
+const TRANSC_MODELO_ = '@cf/openai/whisper-large-v3-turbo', TRANSC_NEURON_MIN_ = 46.63, TRANSC_TETO_DIA_ = 3000, TRANSC_RESERVA_DIA_ = 1500, TRANSC_INICIO_ = '2026-10-25T00:00:00.000Z';
+const TRANSC_MAX_SEG_AUTO_ = 600, TRANSC_MAX_SEG_ = 1800, TRANSC_MAX_BYTES_ = 20 * 1048576;
+const TRANSC_PROMPT_ = 'Atendimento por WhatsApp da TENKiTER Modas, loja de roupas em Crateús, Ceará. Tamanhos P, M, G, GG, numeração. Pix, entrega, frete, vestido, conjunto, blusa, calça, short, cropped.';
+const transcCusto_ = (seg) => Math.ceil(Math.max(Number(seg) || 0, 10) / 60 * TRANSC_NEURON_MIN_);
+const transcDia_ = (ms) => new Date(ms || Date.now()).toISOString().slice(0, 10);
+const b64Buf_ = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+async function transcUso_(env, dia) { return (await env.DB.prepare('SELECT neurons, n, erros, esgotado FROM msg_transc_uso WHERE dia=?').bind(dia).first()) || { neurons: 0, n: 0, erros: 0, esgotado: 0 }; }
+/** Transcreve 1 áudio já guardado no R2. Nunca lança: devolve {ok, texto} ou {ok:false, limite?, erro}. */
+async function transcreverAudio_(env, m, opcoes) {
+  const manual = !!(opcoes && opcoes.manual), agoraMs = (opcoes && opcoes.agoraMs) || Date.now(), dia = transcDia_(agoraMs);
+  if (!env.AI || typeof env.AI.run !== 'function') return { ok: false, erro: 'A transcrição ainda não está ligada neste servidor.' };
+  if (m.tipo !== 'áudio') return { ok: false, erro: 'Só dá para transcrever áudio.' };
+  if (!m.midia_chave) return { ok: false, erro: 'O arquivo deste áudio ainda não chegou. Tente de novo em instantes.' };
+  const seg = Number(m.midia_seg) || 0;
+  if (seg > (manual ? TRANSC_MAX_SEG_ : TRANSC_MAX_SEG_AUTO_)) { if (!manual) await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='longo' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run(); return { ok: false, erro: 'Áudio longo demais para transcrever (até ' + Math.round(TRANSC_MAX_SEG_ / 60) + ' min).' }; }
+  const uso = await transcUso_(env, dia);
+  if (uso.esgotado || uso.neurons + transcCusto_(seg) > TRANSC_TETO_DIA_) return { ok: false, limite: true, erro: 'A cota de transcrição de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
+  const obj = await env.MIDIA.get(m.midia_chave);
+  if (!obj) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='erro' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Não achei o arquivo deste áudio.' }; }
+  const buf = await obj.arrayBuffer();
+  if (!buf.byteLength || buf.byteLength > TRANSC_MAX_BYTES_) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='erro' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Arquivo de áudio vazio ou grande demais.' }; }
+  // duração: a registrada ou, se faltar/for menor, a estimada pelo tamanho (áudio do WhatsApp ~16 kbit/s = 2 KB/s; sem duração, 1,5 KB/s, mais pessimista)
+  const segEst = Math.max(seg, buf.byteLength / (seg ? 2000 : 1500));
+  if (segEst > (manual ? TRANSC_MAX_SEG_ : TRANSC_MAX_SEG_AUTO_)) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='longo' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Áudio longo demais para transcrever (até ' + Math.round(TRANSC_MAX_SEG_ / 60) + ' min).' }; }
+  const custo = transcCusto_(segEst);
+  // reserva ATÔMICA antes de chamar a IA: só passa se couber no teto (duas execuções do cron nunca estouram juntas)
+  await env.DB.prepare('INSERT INTO msg_transc_uso (dia) VALUES (?) ON CONFLICT(dia) DO NOTHING').bind(dia).run();
+  const reserva = await env.DB.prepare('UPDATE msg_transc_uso SET neurons=neurons+?, n=n+1 WHERE dia=? AND esgotado=0 AND neurons+?<=?').bind(custo, dia, custo, TRANSC_TETO_DIA_).run();
+  if (!reserva.meta || !reserva.meta.changes) return { ok: false, limite: true, erro: 'A cota de transcrição de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
+  let out;
+  try { out = await env.AI.run(TRANSC_MODELO_, { audio: b64Buf_(buf), task: 'transcribe', language: 'pt', vad_filter: true, initial_prompt: TRANSC_PROMPT_ }); }
+  catch (e) {
+    const msg = String((e && e.message) || e || '');
+    if (/rate.?limit|too many|429|capacity|overloaded/i.test(msg) && !/neuron|daily|allocation/i.test(msg)) {   // limite momentâneo: devolve o custo e tenta no próximo minuto (não trava o dia)
+      await env.DB.prepare('UPDATE msg_transc_uso SET neurons=MAX(0, neurons-?), n=MAX(0, n-1) WHERE dia=?').bind(custo, dia).run();
+      await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run();
+      return { ok: false, limite: true, momentaneo: true, erro: 'A IA está ocupada agora. Tente de novo em 1 minuto.' };
+    }
+    if (/neuron|daily free|allocation|quota|3036|4006/i.test(msg)) {   // cota da conta acabou (Fotos IA pode ter usado): para até o dia virar
+      await env.DB.prepare('UPDATE msg_transc_uso SET esgotado=1 WHERE dia=?').bind(dia).run();
+      await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run();
+      try { console.log(JSON.stringify({ evento: 'tk_transcricao_cota', dia })); } catch (_) {}
+      return { ok: false, limite: true, erro: 'A cota de IA de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
+    }
+    await env.DB.prepare('UPDATE msg_transc_uso SET erros=erros+1 WHERE dia=?').bind(dia).run();
+    await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='erro' WHERE id=?").bind(m.id).run();
+    try { console.log(JSON.stringify({ evento: 'tk_transcricao_erro', id: m.id, mime: String(m.midia_mime || '').slice(0, 40), bytes: buf.byteLength, erro: msg.slice(0, 120) })); } catch (_) {}
+    return { ok: false, erro: 'Não consegui transcrever este áudio agora. Tente de novo mais tarde.' };
+  }
+  const texto = String((out && out.text) || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
+  const em = agora();
+  await env.DB.prepare('UPDATE msg_mensagem SET transcricao=?, transc_estado=?, status_em=? WHERE id=?').bind(texto, texto ? 'feito' : 'vazio', em, m.id).run();
+  await env.DB.prepare('UPDATE msg_conversa SET atualizada_em=? WHERE id=?').bind(em, m.conversa_id).run();
+  return { ok: true, texto: texto, vazio: !texto };
+}
+/** Cron (a cada minuto): até 3 áudios. Recentes (48 h) sempre; histórico só enquanto houver folga (reserva de dia; à noite até o teto). */
+async function transcreverFila_(env, agoraMs) {
+  if (!env.AI || typeof env.AI.run !== 'function') return;
+  await iniciar(env);
+  if ((await cfgGet(env, 'msg_transcrever')) === '0') return;
+  const dia = transcDia_(agoraMs), uso = await transcUso_(env, dia);
+  if (uso.esgotado || uso.neurons >= TRANSC_TETO_DIA_) return;
+  // a cada 10 min: áudio de grupo sai da fila automática ('manual' = só pelo botão) e áudio sem arquivo há mais de 1 dia vira 'sem_arquivo';
+  // assim a fila só tem candidatos reais e a consulta de cada minuto continua pequena.
+  if (new Date(agoraMs).getUTCMinutes() % 10 === 3) {
+    await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='manual' WHERE transc_estado='' AND tipo='áudio' AND conversa_id IN (SELECT id FROM msg_conversa WHERE grupo=1)").run();
+    await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='sem_arquivo' WHERE transc_estado='' AND tipo='áudio' AND midia_chave='' AND enviada_em<?").bind(new Date(agoraMs - 86400000).toISOString()).run();
+  }
+  // processamento que caiu no meio (mais de 10 min) volta para a fila
+  await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE tipo='áudio' AND transc_estado LIKE 'processando:%' AND CAST(substr(transc_estado,13) AS INTEGER) < ?").bind(agoraMs - 600000).run();
+  const base = "SELECT m.id, m.conversa_id, m.tipo, m.midia_chave, m.midia_mime, m.midia_seg FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE m.transc_estado='' AND m.tipo='áudio' AND m.enviada_em>=? AND m.midia_chave<>'' AND c.grupo=0 ORDER BY m.enviada_em DESC LIMIT 3";
+  let fila = (await env.DB.prepare(base).bind(new Date(agoraMs - 48 * 3600000).toISOString()).all()).results || [];
+  const noite = new Date(agoraMs).getUTCHours() < 9;   // 21h às 6h em Fortaleza
+  if (!fila.length && (noite || uso.neurons < TRANSC_RESERVA_DIA_)) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];
+  for (const m of fila) {
+    const pega = await env.DB.prepare("UPDATE msg_mensagem SET transc_estado=? WHERE id=? AND transc_estado=''").bind('processando:' + agoraMs, m.id).run();
+    if (!pega.meta || !pega.meta.changes) continue;
+    const r = await transcreverAudio_(env, m, { agoraMs });
+    if (r.limite) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run(); break; }
+  }
+}
 /* ---- exportação ---- */
 const fusoLocal_ = (iso) => { const d = new Date(Date.parse(iso) - 3 * 3600000); return isNaN(d) ? '' : d.toISOString(); };       // Fortaleza (UTC-3, sem horário de verão)
 const dataBR_ = (iso) => { const s = fusoLocal_(iso); return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ' + s.slice(11, 16) : ''; };
@@ -6710,7 +6799,7 @@ async function exportarMensagens_(env, q) {
   }
   const LIM = Math.min(20000, Number(globalThis.TK_EXPORT_LIM_TESTE) || 20000);   // só os testes mudam (corte pequeno para testar a continuação)
   // 8.9.0: para auditar o atendimento, cada linha diz a que mensagem respondia (r.*), a mídia e quem da equipe enviou.
-  const rs = await env.DB.prepare('SELECT m.id, m.conversa_id, m.canal, m.direcao, m.tipo, m.texto, m.enviada_em, m.status, m.por, m.atendente_id, m.autor_nome, m.autor_fone, m.midia_chave, m.midia_mime, m.midia_seg, m.midia_url, m.ctx_tipo, m.ctx_autor, m.ctx_trecho, r.id AS r_id, r.direcao AS r_dir, r.tipo AS r_tipo, substr(r.texto,1,90) AS r_texto, r.enviada_em AS r_em, r.autor_nome AS r_autor, c.contato, ' + MSG_NOME_SQL_.replace(/msg_conversa/g,'c') + ' AS nome, c.grupo FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id LEFT JOIN msg_mensagem r ON m.ctx_ref<>\'\' AND r.canal=m.canal AND r.ext_id=m.ctx_ref' + (onde.length ? ' WHERE ' + onde.join(' AND ') : '') + ' ORDER BY m.conversa_id, m.enviada_em, m.id LIMIT ' + (LIM + 1)).bind(...args).all();
+  const rs = await env.DB.prepare('SELECT m.id, m.conversa_id, m.canal, m.direcao, m.tipo, m.texto, m.transcricao, m.enviada_em, m.status, m.por, m.atendente_id, m.autor_nome, m.autor_fone, m.midia_chave, m.midia_mime, m.midia_seg, m.midia_url, m.ctx_tipo, m.ctx_autor, m.ctx_trecho, r.id AS r_id, r.direcao AS r_dir, r.tipo AS r_tipo, substr(r.texto,1,90) AS r_texto, r.enviada_em AS r_em, r.autor_nome AS r_autor, c.contato, ' + MSG_NOME_SQL_.replace(/msg_conversa/g,'c') + ' AS nome, c.grupo FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id LEFT JOIN msg_mensagem r ON m.ctx_ref<>\'\' AND r.canal=m.canal AND r.ext_id=m.ctx_ref' + (onde.length ? ' WHERE ' + onde.join(' AND ') : '') + ' ORDER BY m.conversa_id, m.enviada_em, m.id LIMIT ' + (LIM + 1)).bind(...args).all();
   let linhas = rs.results; const cortou = linhas.length > LIM; if (cortou) linhas = linhas.slice(0, LIM);
   // 8.9.1 (LGPD): "Anonimizar" para levar o arquivo a ferramentas externas (ex.: NotebookLM). Troca nome e número do cliente por "Cliente <nº da conversa>",
   // participantes de grupo por "Participante N", e apaga do texto telefones, e-mails, CPF, cartão de contato e endereço de localização. A equipe mantém o nome.
@@ -6722,7 +6811,7 @@ async function exportarMensagens_(env, q) {
       m.contato = (m.grupo ? 'grupo-' : 'cliente-') + m.conversa_id; m.nome = (m.grupo ? 'Grupo ' : 'Cliente ') + m.conversa_id;
       if (m.grupo) { const k = m.autor_fone || m.autor_nome; m.autor_nome = rotPart(k); m.autor_fone = ''; if (m.r_autor) m.r_autor = 'participante'; }
       m.texto = m.tipo === 'contato' ? '[cartão de contato]' : m.tipo === 'localização' ? '[localização]' : limpa(m.texto);
-      m.r_texto = m.r_tipo === 'contato' ? '[cartão de contato]' : m.r_tipo === 'localização' ? '[localização]' : limpa(m.r_texto); m.ctx_trecho = limpa(m.ctx_trecho); m.ctx_autor = '';
+      m.transcricao = limpa(m.transcricao); m.r_texto = m.r_tipo === 'contato' ? '[cartão de contato]' : m.r_tipo === 'localização' ? '[localização]' : limpa(m.r_texto); m.ctx_trecho = limpa(m.ctx_trecho); m.ctx_autor = '';
       if (m.midia_chave) m.midia_chave = 'sim';
     }
   }
@@ -6760,12 +6849,12 @@ async function exportarMensagens_(env, q) {
   const avisoFim = parou ? 'Parte ' + parte + ' parou no limite de ' + LIM.toLocaleString('pt-BR') + ' mensagens, na mensagem #' + parou.id + ': ' + parou.rotulo + '. Faltam ' + parou.faltam + '. Gere a parte ' + (parte + 1) + ' na tela de exportação para continuar dali.' : '';
   let corpo, tipo;
   if (formato === 'csv') {
-    const cab = ['canal', 'conversa', 'contato', 'nome', 'grupo', 'id_mensagem', 'data_hora', 'quem', 'atendente', 'tipo', 'texto', 'midia', 'respondendo_a', 'status', 'enviado_por_final', 'demora_primeira_resposta_min'];
-    corpo = '﻿' + cab.join(';') + '\r\n' + linhas.map((m) => [MSG_NOME_CANAL_[m.canal] || m.canal, m.conversa_id, m.contato, m.nome, m.grupo ? 'sim' : 'não', m.id, dataBR_(m.enviada_em), m.direcao === 'saida' ? 'loja' : (autorDe_(m) || 'cliente'), atendenteDe_(m), m.tipo, m.texto, midiaDe_(m), respondeDe_(m), m.direcao === 'saida' ? (ROTULO_STATUS_[m.status] || m.status || '') : '', m.por || '', m.demora_min].map(csvCelula_).join(';')).join('\r\n') + (linhas.length ? '\r\n' : '');
+    const cab = ['canal', 'conversa', 'contato', 'nome', 'grupo', 'id_mensagem', 'data_hora', 'quem', 'atendente', 'tipo', 'texto', 'transcricao_audio', 'midia', 'respondendo_a', 'status', 'enviado_por_final', 'demora_primeira_resposta_min'];
+    corpo = '﻿' + cab.join(';') + '\r\n' + linhas.map((m) => [MSG_NOME_CANAL_[m.canal] || m.canal, m.conversa_id, m.contato, m.nome, m.grupo ? 'sim' : 'não', m.id, dataBR_(m.enviada_em), m.direcao === 'saida' ? 'loja' : (autorDe_(m) || 'cliente'), atendenteDe_(m), m.tipo, m.texto, m.transcricao || '', midiaDe_(m), respondeDe_(m), m.direcao === 'saida' ? (ROTULO_STATUS_[m.status] || m.status || '') : '', m.por || '', m.demora_min].map(csvCelula_).join(';')).join('\r\n') + (linhas.length ? '\r\n' : '');
     tipo = 'text/csv; charset=utf-8';
   } else if (formato === 'json') {
     const porConv = new Map();
-    for (const m of linhas) { if (!porConv.has(m.conversa_id)) porConv.set(m.conversa_id, { conversa: m.conversa_id, canal: MSG_NOME_CANAL_[m.canal] || m.canal, contato: m.contato, nome: m.nome, grupo: !!m.grupo, mensagens: [] }); porConv.get(m.conversa_id).mensagens.push({ id: m.id, data_hora: dataBR_(m.enviada_em), iso: m.enviada_em, quem: m.direcao === 'saida' ? (m.por === 'auto' ? 'loja (automática)' : 'loja') : (autorDe_(m) || 'cliente'), atendente: atendenteDe_(m) || undefined, tipo: m.tipo, texto: m.texto, midia: midiaDe_(m) || undefined, respondendo_a: respondeDe_(m) || undefined, status: m.direcao === 'saida' ? (m.status || '') : undefined, demora_primeira_resposta_min: m.demora_min === '' ? undefined : m.demora_min }); }
+    for (const m of linhas) { if (!porConv.has(m.conversa_id)) porConv.set(m.conversa_id, { conversa: m.conversa_id, canal: MSG_NOME_CANAL_[m.canal] || m.canal, contato: m.contato, nome: m.nome, grupo: !!m.grupo, mensagens: [] }); porConv.get(m.conversa_id).mensagens.push({ id: m.id, data_hora: dataBR_(m.enviada_em), iso: m.enviada_em, quem: m.direcao === 'saida' ? (m.por === 'auto' ? 'loja (automática)' : 'loja') : (autorDe_(m) || 'cliente'), atendente: atendenteDe_(m) || undefined, tipo: m.tipo, texto: m.texto, transcricao_audio: m.transcricao || undefined, midia: midiaDe_(m) || undefined, respondendo_a: respondeDe_(m) || undefined, status: m.direcao === 'saida' ? (m.status || '') : undefined, demora_primeira_resposta_min: m.demora_min === '' ? undefined : m.demora_min }); }
     corpo = JSON.stringify({ exportado_em: agora(), fuso: 'America/Fortaleza (UTC-3)', parte: parte, cortado: cortou, parou: parou || undefined, aviso: avisoFim || undefined, conversas: Array.from(porConv.values()) }, null, 1); tipo = 'application/json; charset=utf-8';
   } else {
     const partes = []; let atual = null;
@@ -6774,9 +6863,9 @@ async function exportarMensagens_(env, q) {
       const at = atendenteDe_(m);
       const quem = m.direcao === 'saida' ? (m.por === 'auto' ? 'Loja (automática)' : 'Loja' + (at ? ' · ' + at : '')) + (m.demora_min !== '' ? ' (respondeu em ' + m.demora_min + ' min)' : '') : (autorDe_(m) || 'Cliente');
       const rp = respondeDe_(m), rotMidia = (MIDIA_ROT_[m.tipo] || m.tipo) + (MIDIA_ROT_[m.tipo] ? seg_(m.midia_seg) : '');
-      partes.push('[' + dataBR_(m.enviada_em) + '] #' + m.id + ' ' + quem + ': ' + ((m.texto || '') + (m.tipo && m.tipo !== 'texto' ? (m.texto ? ' ' : '') + '[' + rotMidia + ']' : '')).replace(/\n/g, '\n    ') + (rp ? '\n    ↪ ' + rp : ''));
+      partes.push('[' + dataBR_(m.enviada_em) + '] #' + m.id + ' ' + quem + ': ' + ((m.texto || '') + (m.tipo && m.tipo !== 'texto' ? (m.texto ? ' ' : '') + '[' + rotMidia + ']' : '') + (m.transcricao ? ' «' + m.transcricao + '»' : '')).replace(/\n/g, '\n    ') + (rp ? '\n    ↪ ' + rp : ''));
     }
-    corpo = '﻿# Conversas da TENKiTER Modas (horário de Fortaleza)' + (parte > 1 ? ' · parte ' + parte : '') + '\n# "Cliente" = quem escreveu para a loja; "Loja (nome)" = quem da equipe respondeu; #número = id da mensagem; ↪ = a que mensagem a resposta ou reação se refere.\n\n' + partes.join('\n') + '\n' + (avisoFim ? '\n# ' + avisoFim + '\n' : ''); tipo = 'text/plain; charset=utf-8';
+    corpo = '﻿# Conversas da TENKiTER Modas (horário de Fortaleza)' + (parte > 1 ? ' · parte ' + parte : '') + '\n# "Cliente" = quem escreveu para a loja; "Loja (nome)" = quem da equipe respondeu; #número = id da mensagem; ↪ = a que mensagem a resposta ou reação se refere; «…» = transcrição automática do áudio.\n\n' + partes.join('\n') + '\n' + (avisoFim ? '\n# ' + avisoFim + '\n' : ''); tipo = 'text/plain; charset=utf-8';
   }
   return { corpo: corpo, tipo: tipo, nome: nome, cortado: cortou, total: linhas.length, parou: parou, parte: parte, teto: teto };
 }
@@ -7829,7 +7918,8 @@ export default {
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));                      // a cada minuto: mensagens agendadas que chegaram na hora
     ctx.waitUntil(dispararPostagens_(env));                                   // a cada minuto: publica o que está na hora
-    ctx.waitUntil(processarFotoIA(env));                                      // a cada minuto: 1 imagem da fila de Fotos com IA (se já puder: cota/limite do dia)
+    ctx.waitUntil(transcreverFila_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:transcricao')));   // 8.10.0: até 3 áudios por minuto, com teto diário próprio
+    ctx.waitUntil(processarFotoIA(env));                                    // a cada minuto: 1 imagem da fila de Fotos com IA (se já puder: cota/limite do dia)
     ctx.waitUntil(filaContatosAuto_(env));
     ctx.waitUntil((async()=>{await iniciar(env);await processarFilaNomesGoogle_(env,3);})().catch(falhou_('cron:fila_nomes_google')));                                    // a cada minuto: até 5 números novos viram "TM Cliente …" no Google (se ligado)
     // Sincroniza uma página do Google por minuto, de forma independente da conta de atendente aberta.
@@ -8599,6 +8689,21 @@ export default {
         const auto = req.method === 'POST' ? await salvarMsgAuto_(env, await req.json().catch(() => ({}))) : await msgAuto_(env);
         let diag = null; try { diag = JSON.parse((await cfgGet(env, 'msg_auto_diag')) || 'null'); } catch (e) { diag = null; }
         return J({ ok: true, auto: auto, agora: horarioLoja_(Date.now(), auto.feriados, auto.expediente), ultimo: diag });
+      }
+      if (p === '/msg/transcrever' && req.method === 'POST') {   // 8.10.0: botão "Transcrever" (grupos, ou áudio que a fila não fez); mesmo teto diário
+        let d = {}; try { d = await req.json(); } catch (_) { d = {}; }
+        const id = Number(d && d.id) || 0;
+        if (!Number.isSafeInteger(id) || id < 1) return J({ ok: false, erro: 'Escolha um áudio.' }, 400);
+        if ((await cfgGet(env, 'msg_transcrever')) === '0') return J({ ok: false, erro: 'A transcrição está desligada.' }, 409);
+        const m = await env.DB.prepare('SELECT id, conversa_id, tipo, midia_chave, midia_mime, midia_seg, transcricao, transc_estado FROM msg_mensagem WHERE id=?').bind(id).first();
+        if (!m) return J({ ok: false, erro: 'Não achei este áudio.' }, 404);
+        if (m.transc_estado === 'feito' || m.transc_estado === 'vazio') return J({ ok: true, transcricao: m.transcricao, vazio: m.transc_estado === 'vazio' });
+        if (/^processando/.test(m.transc_estado)) return J({ ok: false, erro: 'Este áudio já está sendo transcrito. Aguarde alguns segundos.' }, 409);
+        const pega = await env.DB.prepare("UPDATE msg_mensagem SET transc_estado=? WHERE id=? AND transc_estado NOT LIKE 'processando%'").bind('processando:' + Date.now(), id).run();
+        if (!pega.meta || !pega.meta.changes) return J({ ok: false, erro: 'Este áudio já está sendo transcrito. Aguarde alguns segundos.' }, 409);
+        const r = await transcreverAudio_(env, m, { manual: true });
+        if (!r.ok) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado=? WHERE id=? AND transc_estado LIKE 'processando%'").bind(r.limite ? '' : 'erro', id).run(); return J({ ok: false, erro: r.erro }, r.limite ? 429 : 409); }
+        return J({ ok: true, transcricao: r.texto, vazio: r.vazio });
       }
       if (p === '/msg/exportar/grupos' && req.method === 'GET') {   // 7.99.0: lista para escolher quais grupos entram na exportação
         const g = await env.DB.prepare('SELECT c.id, c.canal, ' + MSG_NOME_SQL_.replace(/msg_conversa/g, 'c') + ' AS nome, c.contato, (SELECT COUNT(*) FROM msg_mensagem m WHERE m.conversa_id=c.id) AS mensagens FROM msg_conversa c WHERE c.grupo=1 ORDER BY mensagens DESC LIMIT 200').all();
