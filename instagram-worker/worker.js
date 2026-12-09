@@ -5725,12 +5725,16 @@ async function enviarWaflyGenerico_(env, conv, caminho, corpo, limiteMs) {
 /** Zernio: lista as contas conectadas (confere a chave sem enviar nada). Erros em português, sem repassar o corpo da resposta. */
 async function zernioContas_(chave) {
   try {
-    const r = await fetch('https://zernio.com/api/v1/accounts?platform=instagram', { headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    // 09/12/2026: API v2 primeiro (lista com limit, id em vez de _id); se a v2 recusar ou mudar o formato, a v1 (suportada até 07/03/2027) responde.
+    let r = await fetch(ZERNIO_API2_ + '/accounts?limit=100', { headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }).catch(() => null);
+    if (r && r.ok) { const j2 = await r.json().catch(() => null), l2 = zLista_(j2, 'accounts'); if (l2) return { ok: true, contas: l2, v: 2 }; }
+    else if (r && r.body) await r.body.cancel();
+    r = await fetch(ZERNIO_API_ + '/accounts?platform=instagram', { headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     if (r.status === 401 || r.status === 403) { if (r.body) await r.body.cancel(); return { ok: false, cod: 400, erro: 'O Zernio recusou essa chave. Confira se copiou a chave inteira em Settings → API Keys.' }; }
     if (!r.ok) { if (r.body) await r.body.cancel(); return { ok: false, cod: 502, erro: 'O Zernio não respondeu direito agora (HTTP ' + r.status + '). Tente de novo em alguns minutos.' }; }
     const j = await r.json().catch(() => null);
     if (!j || !Array.isArray(j.accounts)) return { ok: false, cod: 502, erro: 'O Zernio respondeu num formato inesperado. Tente de novo.' };
-    return { ok: true, contas: j.accounts };
+    return { ok: true, contas: j.accounts, v: 1 };
   } catch (e) { return { ok: false, cod: 502, erro: 'Sem resposta do Zernio agora. Tente de novo.' }; }
 }
 async function enviarTextoWhats_(env, conv, texto, cit) {
@@ -5809,6 +5813,12 @@ async function enviarMidiaInstagram_(env, conv, anexo, automatico=false) {
  * Recebe: /wh/zernio/<segredo> com assinatura HMAC-SHA256 (X-Zernio-Signature); responde 200 na hora e grava em segundo plano.
  * Envia: POST /v1/inbox/conversations/{conversa}/messages; depois de 24 h, tenta de novo com HUMAN_AGENT (resposta digitada por pessoa, até 7 dias). */
 const ZERNIO_API_ = 'https://zernio.com/api/v1';
+/* 09/12/2026: API v2 do Zernio (mesma chave). Leituras e envio vão pela v2; a v1 fica como volta de segurança
+ * (leitura: qualquer falha; envio: só quando a v2 recusa o FORMATO do pedido, nunca em queda/5xx, para não duplicar mensagem).
+ * O aviso de mensagens (webhook) continua na v1: a v2 ainda não documenta message.received/sent nos avisos dela. */
+const ZERNIO_API2_ = 'https://api.zernio.com/v2';
+const zLista_ = (j, k) => Array.isArray(j && j.data) ? j.data : Array.isArray(j && j[k]) ? j[k] : Array.isArray(j && j.items) ? j.items : null;
+const zV2Recusou_ = (r) => [404, 405, 410].includes(r.status) || (r.status === 400 || r.status === 422) && /unknown_field|invalid_field|missing_required|not_supported/i.test(String((r.j && r.j.error && (r.j.error.code || r.j.error.type)) || ''));
 /* ---- v2.19: cofre das chaves guardadas NESTE servidor (D1). A senha da conta é conferida pelo Apps Script (abrirCofre, com o freio de
  * tentativas dele); o código de abertura vale 5 min, fica no KV por pessoa e serve para os dois lados (as chaves do Apps Script e estas). ---- */
 const COFRE_W_ = {
@@ -5861,11 +5871,27 @@ async function zernioCfg_(env) {
   try { conta = JSON.parse((await cfgGet(env, 'zernio_conta')) || 'null'); } catch (e) { conta = null; }
   return chave && conta && conta.id ? { chave: chave, conta: conta } : null;
 }
-async function zernioApi_(chave, metodo, caminho, corpo, limiteMs) {
+async function zernioApi_(chave, metodo, caminho, corpo, limiteMs, base) {
   try {
-    const r = await fetch(ZERNIO_API_ + caminho, { method: metodo, signal: AbortSignal.timeout(limiteMs || 15000), headers: { Authorization: 'Bearer ' + chave, Accept: 'application/json', 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
+    const h = { Authorization: 'Bearer ' + chave, Accept: 'application/json', 'Content-Type': 'application/json' };
+    if (base === ZERNIO_API2_ && metodo === 'POST') h['Idempotency-Key'] = crypto.randomUUID();   // a v2 exige em envios
+    const r = await fetch((base || ZERNIO_API_) + caminho, { method: metodo, signal: AbortSignal.timeout(limiteMs || 15000), headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
     return { ok: r.ok, status: r.status, j: await r.json().catch(() => null) };
   } catch (e) { return { ok: false, status: 0, j: null }; }
+}
+/** Mensagens de uma conversa (mais novas primeiro): v2, e a v1 se a v2 falhar. null = nenhuma das duas respondeu. */
+async function zernioMensagens_(z, cid, limite, ms) {
+  const r2 = await zernioApi_(z.chave, 'GET', '/conversations/' + encodeURIComponent(cid) + '/messages?limit=' + limite + '&sort=sent-desc', null, ms, ZERNIO_API2_);
+  const l2 = r2.ok ? zLista_(r2.j, 'messages') : null; if (l2) return l2;
+  const r1 = await zernioApi_(z.chave, 'GET', '/inbox/conversations/' + encodeURIComponent(cid) + '/messages?accountId=' + encodeURIComponent(z.conta.id) + '&limit=' + limite + '&sortOrder=desc', null, ms);
+  return r1.ok && r1.j && Array.isArray(r1.j.messages) ? r1.j.messages : null;
+}
+/** Dados da conversa (nome, @ e foto de quem escreveu): v2, e a v1 se a v2 falhar. */
+async function zernioConversa_(z, cid) {
+  const r2 = await zernioApi_(z.chave, 'GET', '/conversations/' + encodeURIComponent(cid), null, 8000, ZERNIO_API2_);
+  if (r2.ok && r2.j && typeof r2.j === 'object') return r2.j.data || r2.j.conversation || r2.j;
+  const r1 = await zernioApi_(z.chave, 'GET', '/inbox/conversations/' + encodeURIComponent(cid) + '?accountId=' + encodeURIComponent(z.conta.id), null, 8000);
+  return (r1.ok && r1.j && (r1.j.conversation || r1.j.data || r1.j)) || {};
 }
 /** Liga (ou atualiza) o aviso de mensagens do Zernio para este servidor, só para o Instagram escolhido. */
 async function ligarAvisoZernio_(env, origem, z) {
@@ -6041,8 +6067,7 @@ async function confirmarCvIg_(env, z, m, snd, cid) {
   let foto = /^https:\/\//i.test(String(snd.picture || '')) ? String(snd.picture).slice(0, 1000) : '';
   const pf = snd.instagramProfile || {}, segue = pf.isFollower === true ? 1 : pf.isFollower === false ? 0 : -1;
   if ((!usuario || !foto) && cid) {                                             // o aviso nem sempre traz a foto: a conversa no Zernio traz
-    const r = await zernioApi_(z.chave, 'GET', '/inbox/conversations/' + encodeURIComponent(cid) + '?accountId=' + encodeURIComponent(z.conta.id), null, 8000);
-    const c = (r.ok && r.j && (r.j.conversation || r.j.data || r.j)) || {};
+    const c = await zernioConversa_(z, cid);
     if (!usuario) usuario = String(c.participantUsername || '').replace(/^@/, '').slice(0, 60);
     if (!nome) nome = String(c.participantName || '').slice(0, 80);
     if (!foto && /^https:\/\//i.test(String(c.participantPicture || ''))) foto = String(c.participantPicture).slice(0, 1000);
@@ -6087,8 +6112,7 @@ async function processarEventoZernio_(env, b, basico=false) {
     return nova;
   }
   if (entrada && cid) {      // resposta a story: o aviso não traz, a lista de mensagens traz storyReply (link vence ~24 h: a mídia é copiada agora)
-    const r = await zernioApi_(z.chave, 'GET', '/inbox/conversations/' + encodeURIComponent(cid) + '/messages?accountId=' + encodeURIComponent(z.conta.id) + '&limit=10&sortOrder=desc', null, 8000);
-    const lista = r.ok && r.j && Array.isArray(r.j.messages) ? r.j.messages : [];
+    const lista = (await zernioMensagens_(z, cid, 10, 8000)) || [];
     const mm = lista.find((x) => x && (String(x.id) === m.extId || String(x.id) === String(msg.id) || String(x.platformMessageId) === m.extId));
     const sr = msg.storyReply || (msg.metadata && msg.metadata.storyReply) || (mm && mm.storyReply);
     if (sr) {
@@ -6106,10 +6130,10 @@ async function repararContextoInstagram_(env,id){
   if(!c||c.canal!=='instagram')return {ok:true,atualizadas:0};
   const z=await zernioCfg_(env), link=await env.DB.prepare('SELECT conversa FROM msg_zernio_conv WHERE contato=?').bind(c.contato).first();
   if(!z||!link)return {ok:true,atualizadas:0};
-  const r=await zernioApi_(z.chave,'GET','/inbox/conversations/'+encodeURIComponent(link.conversa)+'/messages?accountId='+encodeURIComponent(z.conta.id)+'&limit=100&sortOrder=desc',null,15000);
-  if(!r.ok)return {ok:false,erro:'Não foi possível atualizar os stories do Instagram agora.'};
+  const lista=await zernioMensagens_(z,link.conversa,100,15000);
+  if(!lista)return {ok:false,erro:'Não foi possível atualizar os stories do Instagram agora.'};
   let count=0;
-  for(const m of (r.j&&Array.isArray(r.j.messages)?r.j.messages:[])){
+  for(const m of lista){
     const sr=m.storyReply||(m.metadata&&m.metadata.storyReply);if(!sr)continue;
     const saved=await env.DB.prepare("SELECT id,ctx_chave FROM msg_mensagem WHERE conversa_id=? AND (ext_id=? OR ext_id=?) AND ctx_chave='' LIMIT 1").bind(id,String(m.id||''),String(m.platformMessageId||'')).first();if(!saved)continue;
     const po=sr.storyId?await env.DB.prepare("SELECT id FROM postagem WHERE ig_id=? AND status='publicado' LIMIT 1").bind(String(sr.storyId)).first():null;
@@ -6125,10 +6149,17 @@ async function enviarZernio_(env, z, conv, corpo, podeHumano=true) {
   const x = await env.DB.prepare('SELECT conversa FROM msg_zernio_conv WHERE contato=?').bind(conv.contato).first();
   if (!x) return { ok: false, erro: 'Esta conversa ainda não chegou pelo Zernio. Responda pelo app do Instagram; quando o cliente escrever de novo, ela passa a sair por aqui.' };
   const caminho = '/inbox/conversations/' + encodeURIComponent(x.conversa) + '/messages', base = Object.assign({ accountId: z.conta.id }, corpo);
-  let r = await zernioApi_(z.chave, 'POST', caminho, base, 40000);
+  // v2: POST /messages com conversationId. Se a v2 recusar o formato (nada foi enviado), a mesma mensagem sai pela v1.
+  let v = 2;
+  const enviar = async (extra) => {
+    if (v === 2) { const r2 = await zernioApi_(z.chave, 'POST', '/messages', Object.assign({ conversationId: x.conversa }, extra || {}, corpo), 40000, ZERNIO_API2_); if (!zV2Recusou_(r2)) return r2; v = 1; }
+    return zernioApi_(z.chave, 'POST', caminho, Object.assign({}, extra || {}, base), 40000);
+  };
+  let r = await enviar(null);
   const texto = JSON.stringify(r.j || {});
-  if (podeHumano && !r.ok && r.status >= 400 && r.status < 500 && IG_PRAZO_RE_.test(texto)) r = await zernioApi_(z.chave, 'POST', caminho, Object.assign({ messagingType: 'MESSAGE_TAG', messageTag: 'HUMAN_AGENT' }, base), 40000);
-  const id = r.j && r.j.data && (r.j.data.messageId || (Array.isArray(r.j.data.messageIds) && r.j.data.messageIds[0]));
+  if (podeHumano && !r.ok && r.status >= 400 && r.status < 500 && IG_PRAZO_RE_.test(texto)) r = await enviar({ messagingType: 'MESSAGE_TAG', messageTag: 'HUMAN_AGENT' });
+  try { await cfgSet(env, 'zernio_api_envio', JSON.stringify({ em: agora(), v: v, http: r.status })); } catch (e) { /* registro é conforto */ }
+  const dd = r.j && (r.j.data || r.j), id = dd && (dd.messageId || (Array.isArray(dd.messageIds) && dd.messageIds[0]));
   if (r.ok && id) return { ok: true, extId: String(id) };
   if (r.ok) return { ok: false, incerto: true, erro: 'O Zernio respondeu sem confirmar o envio. Confira no Instagram antes de tentar de novo.' };
   // 07/12: o Instagram recusa (403) fora da janela de 7 dias; antes isso aparecia como "chave recusada" e assustava a equipe.
@@ -8059,7 +8090,7 @@ export default {
         if (!usarGuardada && (chave.length < 20 || chave.length > 300 || /\s/.test(chave))) return J({ ok: false, erro: 'Cole a chave de API completa do Zernio (Settings → API Keys).' }, 400);
         const r = await zernioContas_(chave);
         if (!r.ok) return J({ ok: false, erro: r.erro }, r.cod || 400);
-        const contas = r.contas.filter((x) => x && x.platform === 'instagram').map((x) => ({ id: String(x._id || ''), usuario: String(x.username || x.displayName || '').slice(0, 60) })).filter((x) => x.id);
+        const contas = r.contas.filter((x) => x && x.platform === 'instagram').map((x) => ({ id: String(x.id || x._id || ''), usuario: String(x.username || x.displayName || '').slice(0, 60) })).filter((x) => x.id);
         let atual = null; try { atual = JSON.parse((await cfgGet(env, 'zernio_conta')) || 'null'); } catch (e) { atual = null; }
         let conta;
         if (typeof d.escolher === 'string') { conta = contas.find((x) => x.id === d.escolher); if (!conta) return J({ ok: false, erro: 'Esse Instagram não está conectado no Zernio.' }, 400); }

@@ -807,14 +807,22 @@ function d1() {
   globalThis.fetch = fZ;
 
   // ---- v2.18: Instagram Direct pelo Zernio (aviso assinado, story respondido, envio) ----
-  const zEnvios = [], zHooks = []; let zJanela = false;
+  const zEnvios = [], zHooks = []; let zJanela = false, zV2 = 'ok';   // zV2: 'ok' | 'recusa' (formato) | 'cai' (5xx)
   const fZ2 = globalThis.fetch;
   globalThis.fetch = async (u, init) => {
     u = String(u);
     if (u.startsWith('https://zernio.com/api/v1/accounts')) return new Response(JSON.stringify({ accounts: [{ _id: 'acc_t', platform: 'instagram', username: 'tenkitermodasceara' }] }));
     if (u.startsWith('https://zernio.com/api/v1/webhooks/settings')) { zHooks.push({ m: init.method, b: init.body ? JSON.parse(init.body) : null, u }); return new Response(JSON.stringify({ success: true, webhook: { _id: 'wh_1' } })); }
+    if (u === 'https://api.zernio.com/v2/messages' && /"conv_9"/.test(init.body)) {
+      const b = JSON.parse(init.body); b._v = 2; b._idem = (init.headers || {})['Idempotency-Key'] || ''; zEnvios.push(b);
+      if (zV2 === 'recusa') return new Response(JSON.stringify({ error: { code: 'unknown_field', message: 'Unknown field', retryable: false } }), { status: 400 });
+      if (zV2 === 'cai') return new Response(JSON.stringify({ error: { code: 'internal_error', retryable: true } }), { status: 503 });
+      if (zJanela && !b.messageTag) return new Response(JSON.stringify({ error: { code: 'invalid_resource_state', message: 'Message sent outside the 24 hour window' } }), { status: 400 });
+      return new Response(JSON.stringify({ conversationId: 'conv_9', messageId: 'mid_out_' + zEnvios.length, messageIds: ['mid_out_' + zEnvios.length] }));
+    }
+    if (/^https:\/\/api\.zernio\.com\/v2\/conversations\/conv_9\/messages\?/.test(u) && zV2 === 'ok') return new Response(JSON.stringify({ data: [{ id: 'mid_story', storyReply: { storyId: 'IGSTORY1', storyUrl: 'https://cdn.fake/story.jpg' } }, { id: 'mid_txt' }], pagination: { hasMore: false, nextCursor: null } }));
     if (/\/inbox\/conversations\/conv_9\/messages\?/.test(u)) return new Response(JSON.stringify({ messages: [{ id: 'mid_story', storyReply: { storyId: 'IGSTORY1', storyUrl: 'https://cdn.fake/story.jpg' } }, { id: 'mid_txt' }] }));
-    if (/\/inbox\/conversations\/conv_9\/messages$/.test(u)) { const b = JSON.parse(init.body); zEnvios.push(b); if (zJanela && !b.messageTag) return new Response(JSON.stringify({ error: 'Message sent outside the 24 hour window' }), { status: 400 }); return new Response(JSON.stringify({ success: true, data: { messageId: 'mid_out_' + zEnvios.length, conversationId: 'conv_9' } })); }
+    if (/\/inbox\/conversations\/conv_9\/messages$/.test(u)) { const b = JSON.parse(init.body); b._v = 1; zEnvios.push(b); if (zJanela && !b.messageTag) return new Response(JSON.stringify({ error: 'Message sent outside the 24 hour window' }), { status: 400 }); return new Response(JSON.stringify({ success: true, data: { messageId: 'mid_out_' + zEnvios.length, conversationId: 'conv_9' } })); }
     if (u === 'https://cdn.fake/story.jpg' || u === 'https://cdn.fake/mencao.jpg') return new Response(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]), { headers: { 'Content-Type': 'image/jpeg' } });
     return fZ2(u, init);
   };
@@ -863,6 +871,8 @@ function d1() {
     const fCv = globalThis.fetch, cvEnvios = []; let cvDetalhe = 0;
     globalThis.fetch = async (u, init) => {
       u = String(u);
+      if (u === 'https://api.zernio.com/v2/messages' && /"conv_cv\d?"/.test(init.body)) { cvEnvios.push(JSON.parse(init.body)); return new Response(JSON.stringify({ conversationId: 'x', messageId: 'mid_cvout_' + cvEnvios.length })); }
+      if (/^https:\/\/api\.zernio\.com\/v2\/conversations\/conv_cv2$/.test(u)) { cvDetalhe++; return new Response(JSON.stringify({ id: 'conv_cv2', participantUsername: 'joana.cv', participantName: 'Joana', participantPicture: 'https://cdn.fake/joana.jpg' })); }
       if (/\/inbox\/conversations\/conv_cv\d?\/messages$/.test(u)) { cvEnvios.push(JSON.parse(init.body)); return new Response(JSON.stringify({ success: true, data: { messageId: 'mid_cvout_' + cvEnvios.length } })); }
       if (/\/inbox\/conversations\/conv_cv\d?\/messages\?/.test(u)) return new Response(JSON.stringify({ messages: [] }));
       if (/\/inbox\/conversations\/conv_cv2\?/.test(u)) { cvDetalhe++; return new Response(JSON.stringify({ participantUsername: 'joana.cv', participantName: 'Joana', participantPicture: 'https://cdn.fake/joana.jpg' })); }
@@ -904,7 +914,7 @@ function d1() {
   const zvApi=(await A('GET','/msg/mensagens?conversa='+zc1.id)).j.mensagens.find(x=>x.id===zv.id);
   chk('API informa tipo vídeo no contexto para o APK',zvApi.ctx_mtipo==='video'&&zvApi.ctx_midia===1,zvApi);
   await DB.prepare("UPDATE msg_mensagem SET ctx_chave='',ctx_tipo='' WHERE id=?").bind(zv.id).run();
-  const repairFetch=globalThis.fetch;globalThis.fetch=async(u,init)=>/\/inbox\/conversations\/conv_9\/messages\?/.test(String(u))?Response.json({messages:[{id:'mid_story_video',storyReply:{storyId:'EXTERNAL-VIDEO',storyUrl:'https://cdn.fake/context-video.mp4'}}]}):repairFetch(u,init);
+  const repairFetch=globalThis.fetch;globalThis.fetch=async(u,init)=>/\/conversations\/conv_9\/messages\?/.test(String(u))?Response.json({messages:[{id:'mid_story_video',storyReply:{storyId:'EXTERNAL-VIDEO',storyUrl:'https://cdn.fake/context-video.mp4'}}]}):repairFetch(u,init);
   const repaired=await A('POST','/msg/contexto',{conversa:zc1.id});
   chk('contexto de vídeo antigo pode ser recuperado sem responder ao cliente',repaired.j.ok&&repaired.j.atualizadas===1&&(await DB.prepare('SELECT ctx_chave FROM msg_mensagem WHERE id=?').bind(zv.id).first()).ctx_chave.endsWith('.mp4'),repaired.j);globalThis.fetch=repairFetch;
   await DB.prepare("UPDATE postagem SET ig_id='OUTRO' WHERE id=?").bind(poId).run();
@@ -915,19 +925,27 @@ function d1() {
   const zmen = await DB.prepare("SELECT tipo, midia_chave FROM msg_mensagem WHERE ext_id='mid_menc'").first();
   chk('menção da loja no story do cliente: tipo "menção em story" com a imagem guardada', zmen && zmen.tipo === 'menção em story' && zmen.midia_chave !== '', zmen);
   const zenv = await A('POST', '/msg/enviar', { conversa: zc1.id, texto: 'Oi Bia! Custa R$ 76,49 à vista.', idLocal: 'zernio-0001' });
-  chk('responder pelo painel sai pelo Zernio, na conversa certa, com o Instagram escolhido', zenv.j.ok && zEnvios.length === 1 && zEnvios[0].accountId === 'acc_t' && zEnvios[0].message === 'Oi Bia! Custa R$ 76,49 à vista.' && !zEnvios[0].messageTag, [zenv.j, zEnvios]);
+  chk('responder pelo painel sai pelo Zernio, na conversa certa, com o Instagram escolhido', zenv.j.ok && zEnvios.length === 1 && zEnvios[0]._v === 2 && zEnvios[0].conversationId === 'conv_9' && zEnvios[0].message === 'Oi Bia! Custa R$ 76,49 à vista.' && !zEnvios[0].messageTag, [zenv.j, zEnvios]);
+  chk('API v2 do Zernio: envio leva Idempotency-Key e registra a versão usada', zEnvios[0]._idem.length >= 32 && JSON.parse((await DB.prepare("SELECT valor FROM cfg WHERE chave='zernio_api_envio'").first()).valor).v === 2);
   await zPost({ id: 'ev_eco', event: 'message.sent', account: { accountId: 'acc_t' }, message: { id: 'z5', conversationId: 'conv_9', platform: 'instagram', platformMessageId: 'mid_out_1', direction: 'outgoing', text: 'Oi Bia! Custa R$ 76,49 à vista.', attachments: [], sender: { id: 'LOJA' }, sentAt: '2026-10-27T15:05:00.000Z' } });
   chk('o eco do que o painel enviou não duplica a mensagem', (await DB.prepare("SELECT COUNT(*) n FROM msg_mensagem WHERE conversa_id=? AND texto='Oi Bia! Custa R$ 76,49 à vista.'").bind(zc1.id).first()).n === 1);
   await zPost({ id: 'ev_app', event: 'message.sent', account: { accountId: 'acc_t' }, message: { id: 'z6', conversationId: 'conv_9', platform: 'instagram', platformMessageId: 'mid_app', direction: 'outgoing', text: 'Respondi pelo celular', attachments: [], sender: { id: 'LOJA' }, sentAt: '2026-10-27T15:06:00.000Z' } });
   chk('resposta dada pelo app do Instagram também aparece na conversa (como enviada)', !!(await DB.prepare("SELECT 1 FROM msg_mensagem WHERE ext_id='mid_app' AND direcao='saida' AND conversa_id=?").bind(zc1.id).first()));
   zJanela = true;
   const zenv2 = await A('POST', '/msg/enviar', { conversa: zc1.id, texto: 'Ainda tem?', idLocal: 'zernio-0002' });
-  chk('depois de 24 h: tenta de novo com HUMAN_AGENT (resposta digitada por pessoa) e envia', zenv2.j.ok && zEnvios.length === 3 && zEnvios[2].messageTag === 'HUMAN_AGENT' && zEnvios[2].messagingType === 'MESSAGE_TAG', zEnvios.slice(-2));
+  chk('depois de 24 h: tenta de novo com HUMAN_AGENT (resposta digitada por pessoa) e envia', zenv2.j.ok && zEnvios.length === 3 && zEnvios[2]._v === 2 && zEnvios[2].messageTag === 'HUMAN_AGENT' && zEnvios[2].messagingType === 'MESSAGE_TAG' && zEnvios[1]._idem !== zEnvios[2]._idem, zEnvios.slice(-2));
   zJanela = false;
+  zV2 = 'recusa';
+  const zenvV1 = await A('POST', '/msg/enviar', { conversa: zc1.id, texto: 'Pela v1', idLocal: 'zernio-0004' });
+  chk('v2 recusa o formato: a mesma mensagem sai pela v1 (uma única entrega)', zenvV1.j.ok && zEnvios.length === 5 && zEnvios[3]._v === 2 && zEnvios[4]._v === 1 && zEnvios[4].accountId === 'acc_t' && zEnvios[4].message === 'Pela v1' && JSON.parse((await DB.prepare("SELECT valor FROM cfg WHERE chave='zernio_api_envio'").first()).valor).v === 1, zEnvios.slice(-2));
+  zV2 = 'cai';
+  const zenvCai = await A('POST', '/msg/enviar', { conversa: zc1.id, texto: 'Servidor caiu', idLocal: 'zernio-0005' });
+  chk('v2 fora do ar (5xx): não repete pela v1 para não duplicar; avisa para conferir', !zenvCai.j.ok && zEnvios.length === 6 && zEnvios[5]._v === 2 && /Confira no Instagram/.test(zenvCai.j.erro || ''), [zenvCai.j, zEnvios.length]);
+  zV2 = 'ok';
   await DB.prepare("INSERT OR IGNORE INTO msg_conversa (canal, contato, nome, grupo, total, ultima_em) VALUES ('instagram', 'IGSID_SEMZ', 'Sem Zernio', 0, 1, '2026-10-27T10:00:00Z')").run();
   const semZ = (await DB.prepare("SELECT id FROM msg_conversa WHERE contato='IGSID_SEMZ'").first()).id;
   const zenv3 = await A('POST', '/msg/enviar', { conversa: semZ, texto: 'oi', idLocal: 'zernio-0003' });
-  chk('conversa antiga que nunca veio pelo Zernio: explica em português (nada é enviado)', zenv3.r.status === 409 && /ainda não chegou pelo Zernio/.test(zenv3.j.erro) && zEnvios.length === 3, zenv3.j);
+  chk('conversa antiga que nunca veio pelo Zernio: explica em português (nada é enviado)', zenv3.r.status === 409 && /ainda não chegou pelo Zernio/.test(zenv3.j.erro) && zEnvios.length === 6, zenv3.j);
   // v7.38.2: diagnóstico das entregas do Zernio (sem chave nem segredo na resposta)
   const fDg = globalThis.fetch; let dgAtivo = true; const dgTestes = [];
   globalThis.fetch = async (u, init) => {

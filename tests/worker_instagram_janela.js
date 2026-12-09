@@ -10,8 +10,8 @@ let envios=[],aoRecusar=null,modoZ='padrao',pode=true;
 global.fetch=async(u,opt)=>{u=String(u);
  if(u==='https://backend.test')return Response.json({ok:true,sessao:'tk3.5588999999999.'+Math.floor(Date.now()/1000+30*86400)+'.renovada-simulada',usuario:{nome:'Ana Teste',permissoes:pode?['gerir_acessos']:[]}});
  if(/\/send-(text|image)$/.test(u)){envios.push({via:'wafly',...JSON.parse(opt.body)});return Response.json({messageId:'w-'+envios.length});}
- if(/\/inbox\/conversations\/.+\/messages$/.test(u)){const b=JSON.parse(opt.body);envios.push({via:'zernio',...b});
-   const cv=sqlite.prepare('SELECT ult_entrada_em FROM msg_conversa WHERE id=?').get(Number((u.match(/zc-(\d+)/)||[])[1]));const fora=cv&&Date.now()-Date.parse(cv.ult_entrada_em)>=24*3600000;
+ if(/\/inbox\/conversations\/.+\/messages$/.test(u)||u==='https://api.zernio.com/v2/messages'){const b=JSON.parse(opt.body);envios.push({via:'zernio',...b});
+   const cv=sqlite.prepare('SELECT ult_entrada_em FROM msg_conversa WHERE id=?').get(Number(((u+' '+(b.conversationId||'')).match(/zc-(\d+)/)||[])[1]));const fora=cv&&Date.now()-Date.parse(cv.ult_entrada_em)>=24*3600000;
    if(!b.messageTag&&fora)return Response.json({error:'Message sent outside of allowed window (24 hours)'},{status:400});
    if(b.messageTag&&modoZ==='sete')return Response.json({error:'Outside 7 days window'},{status:400});
    return Response.json({data:{messageId:'z-'+envios.length}});}

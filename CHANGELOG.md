@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.9.2 — Instagram Direct pela API v2 do Zernio (a v1 fica de reserva)
+
+- O Zernio lançou a API v2 (e-mail de 09/12; v1 com suporte até 07/03/2027). Agora o Worker usa a v2 (`https://api.zernio.com/v2`, mesma chave) para conferir a conta, ler a conversa e as mensagens (story respondido, @ e foto da candidata) e **enviar** (`POST /messages` com `conversationId` e `Idempotency-Key`; depois de 24 h repete com `HUMAN_AGENT`).
+- Volta segura para a v1: leitura volta em qualquer falha; envio só volta quando a v2 recusa o formato do pedido (400/422 de campo, 404/405/410), nunca em queda ou 5xx, para não mandar a mesma mensagem duas vezes. A versão usada no último envio fica em `cfg.zernio_api_envio` (sem dados do cliente).
+- O aviso de mensagens novas (webhook) continua na v1: a v2 ainda não documenta `message.received`/`message.sent` nos avisos dela. Fica para o próximo passo, antes de 07/03/2027.
+- Testes: `worker_mensagens_conversa.js` 508 ok (era 505: envio pela v2 com Idempotency-Key, v2 recusa → sai pela v1 uma vez só, v2 fora do ar → não repete); `worker_instagram_janela.js` com o envio da v2.
+
 ## 8.9.1 — Correções da auditoria de 09/12 (Direct, WhatsApp 503, troca de conta) e exportação anonimizada
 
 - **Direct (AUD-0001):** antes, qualquer "24" no erro do Instagram/Zernio (código, id, horário) virava "já passaram mais de 7 dias" e a equipe desistia sem motivo. Agora só frases de prazo da Meta/Zernio contam, e "mais de 7 dias" só aparece quando a data da última mensagem do cliente confirma; dentro dos 7 dias a tela diz que o Instagram recusou por prazo e sugere tentar de novo ou responder pelo app. Queda de rede/servidor do Zernio é tratada antes ("sem confirmação"). A conversa passou a carregar `ult_entrada_em` no envio (o aviso de 7 dias do Zernio nunca tinha essa data).
