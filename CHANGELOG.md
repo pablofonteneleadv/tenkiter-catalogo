@@ -7,8 +7,9 @@
 - Cota: a conta tem 10.000 neurons grátis por dia (zera 21h em Fortaleza), dividida com a Fotos IA. A transcrição tem teto próprio de 3.000 neurons/dia (contagem pessimista: mínimo de 10 s por áudio, 46,63 neurons/min) em `msg_transc_uso`. Novembro inteiro deu ~450 min (média 15 min/dia, pico 49). Se a cota da conta acabar, o dia é marcado como esgotado e a fila espera a virada. Áudios acima de 10 min ficam para o botão (até 30 min).
 - Histórico: áudios de clientes desde 25/10 entram com a folga do dia (até 1.500 neurons de dia; até o teto das 21h às 6h).
 - Exportação: coluna `transcricao_audio` (CSV/JSON) e «…» no TXT; anonimizar também limpa a transcrição.
-- Desligar: `cfg msg_transcrever = '0'` (fila e botão param). Esquema `20261209-transcricao-1`: colunas `transcricao`, `transc_estado`, tabela `msg_transc_uso`, índice `ix_msg_transc`.
-- Testes: `worker_mensagens_conversa.js` 523 ok (fila, prioridade do recente, grupo fora, teto, cota esgotada, erro legível, botão, desligar, exportação, login); `mensagens_transcricao_ui.py` novo (320/390/1440, axe).
+- Desligar: `cfg msg_transcrever = '0'` (fila e botão param). Esquema `20261209-transcricao-1`: colunas `transcricao`, `transc_estado`, tabela `msg_transc_uso`, índice `ix_msg_transc_fila (transc_estado, tipo, enviada_em)`.
+- Revisão independente (Codex): reserva da cota agora é atômica no SQL (duas execuções nunca passam do teto); áudio sem duração tem o custo estimado pelo tamanho do arquivo; a cada 10 min os áudios de grupo saem da fila automática (`manual`) e os sem arquivo há 1 dia viram `sem_arquivo`, para a consulta de cada minuto continuar pequena; limite momentâneo (429) devolve o custo e tenta no minuto seguinte, sem travar o dia.
+- Testes: `worker_mensagens_conversa.js` 525 ok (fila, prioridade do recente, grupo fora, teto, cota esgotada, erro legível, botão, desligar, exportação, login); `mensagens_transcricao_ui.py` novo (320/390/1440, axe).
 
 ## 8.9.1 — Correções da auditoria de 09/12 (Direct, WhatsApp 503, troca de conta) e exportação anonimizada
 

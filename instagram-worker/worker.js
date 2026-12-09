@@ -184,7 +184,7 @@ async function migrarEsquema_(env) {
   /* v2.13: histórico de encerramentos (motivo, quando e por quem): base das métricas e, depois, do termômetro de cada cliente */
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_transc_uso (dia TEXT PRIMARY KEY, neurons INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, esgotado INTEGER NOT NULL DEFAULT 0)").run();   // 8.10.0: uso diário da transcrição de áudios (teto próprio dentro da cota grátis da Cloudflare)
-    await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_transc ON msg_mensagem (tipo, transc_estado, id)').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_transc_fila ON msg_mensagem (transc_estado, tipo, enviada_em)').run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_status_ref (canal TEXT NOT NULL,ext_id TEXT NOT NULL,chave TEXT NOT NULL,mime TEXT NOT NULL,em TEXT NOT NULL,PRIMARY KEY(canal,ext_id))").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_google_nome (chave TEXT PRIMARY KEY,nome TEXT NOT NULL,pessoa TEXT NOT NULL,em TEXT NOT NULL)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_pessoa (id TEXT PRIMARY KEY,nome TEXT NOT NULL,whatsapp TEXT DEFAULT '',segundo TEXT DEFAULT '',em TEXT NOT NULL)").run();
@@ -6687,19 +6687,30 @@ async function transcreverAudio_(env, m, opcoes) {
   if (!m.midia_chave) return { ok: false, erro: 'O arquivo deste áudio ainda não chegou. Tente de novo em instantes.' };
   const seg = Number(m.midia_seg) || 0;
   if (seg > (manual ? TRANSC_MAX_SEG_ : TRANSC_MAX_SEG_AUTO_)) { if (!manual) await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='longo' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run(); return { ok: false, erro: 'Áudio longo demais para transcrever (até ' + Math.round(TRANSC_MAX_SEG_ / 60) + ' min).' }; }
-  const custo = transcCusto_(seg), uso = await transcUso_(env, dia);
-  if (uso.esgotado || uso.neurons + custo > TRANSC_TETO_DIA_) return { ok: false, limite: true, erro: 'A cota de transcrição de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
+  const uso = await transcUso_(env, dia);
+  if (uso.esgotado || uso.neurons + transcCusto_(seg) > TRANSC_TETO_DIA_) return { ok: false, limite: true, erro: 'A cota de transcrição de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
   const obj = await env.MIDIA.get(m.midia_chave);
   if (!obj) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='erro' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Não achei o arquivo deste áudio.' }; }
   const buf = await obj.arrayBuffer();
   if (!buf.byteLength || buf.byteLength > TRANSC_MAX_BYTES_) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='erro' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Arquivo de áudio vazio ou grande demais.' }; }
-  // reserva o custo ANTES de chamar a IA (duas execuções do cron nunca passam juntas do teto)
-  await env.DB.prepare('INSERT INTO msg_transc_uso (dia, neurons, n) VALUES (?, ?, 1) ON CONFLICT(dia) DO UPDATE SET neurons=neurons+excluded.neurons, n=n+1').bind(dia, custo).run();
+  // duração: a registrada ou, se faltar/for menor, a estimada pelo tamanho (áudio do WhatsApp ~16 kbit/s = 2 KB/s; sem duração, 1,5 KB/s, mais pessimista)
+  const segEst = Math.max(seg, buf.byteLength / (seg ? 2000 : 1500));
+  if (segEst > (manual ? TRANSC_MAX_SEG_ : TRANSC_MAX_SEG_AUTO_)) { await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='longo' WHERE id=?").bind(m.id).run(); return { ok: false, erro: 'Áudio longo demais para transcrever (até ' + Math.round(TRANSC_MAX_SEG_ / 60) + ' min).' }; }
+  const custo = transcCusto_(segEst);
+  // reserva ATÔMICA antes de chamar a IA: só passa se couber no teto (duas execuções do cron nunca estouram juntas)
+  await env.DB.prepare('INSERT INTO msg_transc_uso (dia) VALUES (?) ON CONFLICT(dia) DO NOTHING').bind(dia).run();
+  const reserva = await env.DB.prepare('UPDATE msg_transc_uso SET neurons=neurons+?, n=n+1 WHERE dia=? AND esgotado=0 AND neurons+?<=?').bind(custo, dia, custo, TRANSC_TETO_DIA_).run();
+  if (!reserva.meta || !reserva.meta.changes) return { ok: false, limite: true, erro: 'A cota de transcrição de hoje acabou. O áudio fica na fila e é transcrito depois das 21h.' };
   let out;
   try { out = await env.AI.run(TRANSC_MODELO_, { audio: b64Buf_(buf), task: 'transcribe', language: 'pt', vad_filter: true, initial_prompt: TRANSC_PROMPT_ }); }
   catch (e) {
     const msg = String((e && e.message) || e || '');
-    if (/neuron|daily free|allocation|quota|3036|4006|rate.?limit|too many/i.test(msg)) {   // cota da conta acabou (Fotos IA pode ter usado): para até o dia virar
+    if (/rate.?limit|too many|429|capacity|overloaded/i.test(msg) && !/neuron|daily|allocation/i.test(msg)) {   // limite momentâneo: devolve o custo e tenta no próximo minuto (não trava o dia)
+      await env.DB.prepare('UPDATE msg_transc_uso SET neurons=MAX(0, neurons-?), n=MAX(0, n-1) WHERE dia=?').bind(custo, dia).run();
+      await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run();
+      return { ok: false, limite: true, momentaneo: true, erro: 'A IA está ocupada agora. Tente de novo em 1 minuto.' };
+    }
+    if (/neuron|daily free|allocation|quota|3036|4006/i.test(msg)) {   // cota da conta acabou (Fotos IA pode ter usado): para até o dia virar
       await env.DB.prepare('UPDATE msg_transc_uso SET esgotado=1 WHERE dia=?').bind(dia).run();
       await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE id=? AND transc_estado LIKE 'processando%'").bind(m.id).run();
       try { console.log(JSON.stringify({ evento: 'tk_transcricao_cota', dia })); } catch (_) {}
@@ -6723,9 +6734,15 @@ async function transcreverFila_(env, agoraMs) {
   if ((await cfgGet(env, 'msg_transcrever')) === '0') return;
   const dia = transcDia_(agoraMs), uso = await transcUso_(env, dia);
   if (uso.esgotado || uso.neurons >= TRANSC_TETO_DIA_) return;
+  // a cada 10 min: áudio de grupo sai da fila automática ('manual' = só pelo botão) e áudio sem arquivo há mais de 1 dia vira 'sem_arquivo';
+  // assim a fila só tem candidatos reais e a consulta de cada minuto continua pequena.
+  if (new Date(agoraMs).getUTCMinutes() % 10 === 3) {
+    await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='manual' WHERE transc_estado='' AND tipo='áudio' AND conversa_id IN (SELECT id FROM msg_conversa WHERE grupo=1)").run();
+    await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='sem_arquivo' WHERE transc_estado='' AND tipo='áudio' AND midia_chave='' AND enviada_em<?").bind(new Date(agoraMs - 86400000).toISOString()).run();
+  }
   // processamento que caiu no meio (mais de 10 min) volta para a fila
   await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE tipo='áudio' AND transc_estado LIKE 'processando:%' AND CAST(substr(transc_estado,13) AS INTEGER) < ?").bind(agoraMs - 600000).run();
-  const base = "SELECT m.id, m.conversa_id, m.tipo, m.midia_chave, m.midia_mime, m.midia_seg FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE m.tipo='áudio' AND m.transc_estado='' AND m.midia_chave<>'' AND c.grupo=0 AND m.enviada_em>=? ORDER BY m.id DESC LIMIT 3";
+  const base = "SELECT m.id, m.conversa_id, m.tipo, m.midia_chave, m.midia_mime, m.midia_seg FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE m.transc_estado='' AND m.tipo='áudio' AND m.enviada_em>=? AND m.midia_chave<>'' AND c.grupo=0 ORDER BY m.enviada_em DESC LIMIT 3";
   let fila = (await env.DB.prepare(base).bind(new Date(agoraMs - 48 * 3600000).toISOString()).all()).results || [];
   const noite = new Date(agoraMs).getUTCHours() < 9;   // 21h às 6h em Fortaleza
   if (!fila.length && (noite || uso.neurons < TRANSC_RESERVA_DIA_)) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];

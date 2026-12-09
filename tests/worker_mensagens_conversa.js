@@ -343,12 +343,12 @@ function d1() {
   chk('sem anonimizar continua com o nome do cliente', semAnon.t.includes('Maria'));
   // ---- 8.10.0: transcrição de áudios (Workers AI simulado; nenhuma chamada real) ----
   const aiCalls = []; let aiModo = 'ok';
-  env.AI = { run: async (modelo, inp) => { aiCalls.push({ modelo, inp }); if (aiModo === 'cota') throw new Error('3036: you have used up your daily free allocation of 10,000 neurons'); if (aiModo === 'erro') throw new Error('InferenceUpstreamError: bad input'); return { text: '  Oi, tem esse vestido no M?  ' }; } };
+  env.AI = { run: async (modelo, inp) => { aiCalls.push({ modelo, inp }); if (aiModo === 'cota') throw new Error('3036: you have used up your daily free allocation of 10,000 neurons'); if (aiModo === 'erro') throw new Error('InferenceUpstreamError: bad input'); if (aiModo === 'ocupado') throw new Error('429 Too Many Requests: rate limit'); return { text: '  Oi, tem esse vestido no M?  ' }; } };
   const OGG_T = new Uint8Array([79, 103, 103, 83, 0, 2, 0, 0, 1, 2, 3, 4]);
   let nAud = 0;
-  const audio = async (conversa, quando, seg) => { nAud++; const chave = 'msg/202612/aud' + nAud + '.ogg'; await R2.put(chave, OGG_T, { httpMetadata: { contentType: 'audio/ogg' } }); const r = await DB.prepare("INSERT INTO msg_mensagem (conversa_id, canal, ext_id, direcao, tipo, texto, enviada_em, midia_chave, midia_mime, midia_seg) VALUES (?, 'whatsapp1', ?, 'entrada', 'áudio', '', ?, ?, 'audio/ogg', ?)").bind(conversa, 'AUD' + nAud, new Date(quando).toISOString(), chave, seg || 7).run(); return r.meta.last_row_id; };
+  const audio = async (conversa, quando, seg, bytes) => { nAud++; const chave = 'msg/202612/aud' + nAud + '.ogg'; await R2.put(chave, bytes || OGG_T, { httpMetadata: { contentType: 'audio/ogg' } }); const r = await DB.prepare("INSERT INTO msg_mensagem (conversa_id, canal, ext_id, direcao, tipo, texto, enviada_em, midia_chave, midia_mime, midia_seg) VALUES (?, 'whatsapp1', ?, 'entrada', 'áudio', '', ?, ?, 'audio/ogg', ?)").bind(conversa, 'AUD' + nAud, new Date(quando).toISOString(), chave, seg === undefined ? 7 : seg).run(); return r.meta.last_row_id; };
   const estado = async (id) => DB.prepare('SELECT transcricao, transc_estado, status_em FROM msg_mensagem WHERE id=?').bind(id).first();
-  const cron = async () => { const esp = []; await w.scheduled({ scheduledTime: Date.now() }, env, { waitUntil: (p) => esp.push(p) }); await Promise.allSettled(esp); };
+  const cron = async (ms) => { const esp = []; await w.scheduled({ scheduledTime: ms || Date.now() }, env, { waitUntil: (p) => esp.push(p) }); await Promise.allSettled(esp); };
   const aRec = await audio(c.id, Date.now() - 3600000), aVelho = await audio(c.id, Date.parse('2026-11-05T12:00:00Z')), aGrupo = await audio(gCli.id, Date.now() - 3600000);
   await cron();
   const tE1 = await estado(aRec), tE1v = await estado(aVelho);
@@ -357,9 +357,12 @@ function d1() {
   chk('recente tem prioridade: o histórico espera a próxima rodada', tE1v.transc_estado === '', tE1v);
   await cron();
   chk('histórico de cliente é transcrito com folga na cota', (await estado(aVelho)).transc_estado === 'feito');
-  chk('grupo nunca entra na fila automática', (await estado(aGrupo)).transc_estado === '' && aiCalls.length === 2, aiCalls.length);
+  const min3 = new Date(); min3.setUTCMinutes(3, 0, 0); await cron(min3.getTime());
+  chk('grupo nunca entra na fila automática (a cada 10 min vira manual: só pelo botão)', (await estado(aGrupo)).transc_estado === 'manual' && aiCalls.length === 2, [aiCalls.length, (await estado(aGrupo)).transc_estado]);
   const uso1 = await DB.prepare('SELECT neurons, n FROM msg_transc_uso').first();
   chk('uso do dia contado (mínimo de 10 s por áudio: 8 neurons cada)', uso1 && uso1.n === 2 && uso1.neurons === 16, uso1);
+  const aSemDur = await audio(c.id, Date.now() - 5000, 0, new Uint8Array(1500 * 700)); const nSD = aiCalls.length; await cron();
+  chk('áudio sem duração: estima pelo tamanho (700 s) e não manda para a IA automática', (await estado(aSemDur)).transc_estado === 'longo' && aiCalls.length === nSD, (await estado(aSemDur)));
   const man = await A('POST', '/msg/transcrever', { id: aGrupo });
   chk('botão Transcrever no grupo: transcreve sob demanda', man.j.ok && man.j.transcricao === 'Oi, tem esse vestido no M?' && aiCalls.length === 3, man.j);
   const man2 = await A('POST', '/msg/transcrever', { id: aGrupo });
@@ -380,6 +383,9 @@ function d1() {
   const nAntes = aiCalls.length; await cron();
   chk('com o dia esgotado, o cron não chama mais a IA', aiCalls.length === nAntes);
   await DB.prepare('UPDATE msg_transc_uso SET esgotado=0, neurons=0 WHERE dia=?').bind(hojeU).run();
+  aiModo = 'ocupado'; await cron();
+  const uOc = await DB.prepare('SELECT esgotado, neurons FROM msg_transc_uso WHERE dia=?').bind(hojeU).first();
+  chk('limite momentâneo (429): não trava o dia, devolve o custo e o áudio volta para a fila', uOc.esgotado === 0 && uOc.neurons === 0 && (await estado(aTeto)).transc_estado === '', uOc);
   aiModo = 'erro'; const manE = await A('POST', '/msg/transcrever', { id: aTeto });
   chk('erro da IA: mensagem legível e áudio marcado para tentar de novo pelo botão', manE.r.status === 409 && !/Inference|\{/.test(manE.j.erro) && (await estado(aTeto)).transc_estado === 'erro', manE.j);
   aiModo = 'ok'; const manOk = await A('POST', '/msg/transcrever', { id: aTeto });
