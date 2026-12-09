@@ -199,13 +199,31 @@
   }
   function abrirExportacaoGestor_(predef){
     const corpo=gaveta_('Exportar conversas');if(!corpo)return;
-    const f=el('form','ms-auto');f.innerHTML='<label>Canal<select name="canal" class="ms-copia"><option value="">Todos os canais</option><option value="whatsapp1">WhatsApp 1</option><option value="whatsapp2">WhatsApp 2</option><option value="instagram">Instagram</option></select></label><label>Formato<select name="formato" class="ms-copia"><option value="csv">CSV</option><option value="txt">TXT para análise</option><option value="json">JSON</option></select></label><label>Conversas<select name="tipo" class="ms-copia"><option value="">Todas</option><option value="grupos">Só grupos</option><option value="individuais">Só individuais (clientes)</option></select></label><fieldset class="ms-exp-grupos" hidden><legend>Grupos que entram (desmarque os que não quer)</legend><p class="ms-dica">Carregando os grupos…</p></fieldset><label>De<input type="date" name="de" class="ms-copia"></label><label>Até<input type="date" name="ate" class="ms-copia"></label><button type="submit" class="ms-btn prim">Gerar arquivo</button><p class="ms-dica" role="status"></p>';
+    /* 8.9.0 (pedido do Pablo): tela compacta. Canal e formato lado a lado, atalhos de período (Hoje, 3 dias, 7 dias, 1 mês, 3 meses) e De/Até numa linha só.
+     * Quando o arquivo para em 20 mil, esta tela volta com "Gerar parte N", que continua exatamente da mensagem onde a anterior parou. */
+    const f=el('form','ms-auto ms-exp');f.innerHTML='<div class="ms-exp-lin"><label>Canal<select name="canal" class="ms-copia"><option value="">Todos</option><option value="whatsapp1">WhatsApp 1</option><option value="whatsapp2">WhatsApp 2</option><option value="instagram">Instagram</option></select></label><label>Formato<select name="formato" class="ms-copia"><option value="csv">CSV</option><option value="txt">TXT para análise</option><option value="json">JSON</option></select></label></div><label>Conversas<select name="tipo" class="ms-copia"><option value="">Todas</option><option value="grupos">Só grupos</option><option value="individuais">Só individuais (clientes)</option></select></label><fieldset class="ms-exp-grupos" hidden><legend>Grupos que entram (desmarque os que não quer)</legend><p class="ms-dica">Carregando os grupos…</p></fieldset><fieldset class="ms-exp-per"><legend>Período</legend><div class="ms-agenda-atalhos ms-exp-atalhos" role="group" aria-label="Período rápido"></div><div class="ms-exp-lin"><label>De<input type="date" name="de" class="ms-copia"></label><label>Até<input type="date" name="ate" class="ms-copia"></label></div></fieldset><p class="ms-exp-cont" role="status" hidden></p><button type="submit" class="ms-btn prim">Gerar arquivo</button><p class="ms-dica" role="status"></p>';
+    const st=f.querySelector('.ms-dica[role=status]'),contEl=f.querySelector('.ms-exp-cont'),bt=f.querySelector('button[type=submit]'),at=f.querySelector('.ms-exp-atalhos');
+    /* dia civil de Fortaleza (o servidor corta os dias no horário da loja), qualquer que seja o fuso do aparelho */
+    const hojeLoja=()=>{let s='';try{s=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}catch(e){s=new Date(Date.now()-3*3600000).toISOString().slice(0,10);}return new Date(s+'T12:00:00Z');};
+    const ymd=d=>d.toISOString().slice(0,10);
+    const PER=[['hoje','Hoje',0],['3d','3 dias',3],['7d','7 dias',7],['1m','1 mês','m1'],['3m','3 meses','m3']];
+    const inicioDe=v=>{const d=hojeLoja();if(v===0)return d;if(typeof v==='number'){d.setUTCDate(d.getUTCDate()-(v-1));return d;}d.setUTCMonth(d.getUTCMonth()-Number(v.slice(1)));d.setUTCDate(d.getUTCDate()+1);return d;};
+    const marcar=k=>at.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.per===k)));
+    PER.forEach(([k,rot,v])=>{const b=el('button','ms-btn',rot);b.type='button';b.dataset.per=k;b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>{f.elements.de.value=ymd(inicioDe(v));f.elements.ate.value=ymd(hojeLoja());marcar(k);esquecerCont();});at.appendChild(b);});
+    /* continuação: vale só para a MESMA escolha; mexeu em qualquer filtro, volta a ser um arquivo novo */
+    let cont=null;const chaveFiltros=()=>['canal','formato','tipo','de','ate'].map(k=>f.elements[k].value).join('|');
+    function esquecerCont(){if(!cont)return;cont=null;contEl.hidden=true;contEl.textContent='';bt.textContent='Gerar arquivo';}
+    function mostrarCont(c){cont={...c,chave:chaveFiltros()};contEl.hidden=false;contEl.textContent='Parte '+(c.parte-1)+' parou na mensagem #'+c.apos+': '+c.rotulo+'. Faltam '+Number(c.faltam||0).toLocaleString('pt-BR')+' mensagens.';bt.textContent='Gerar parte '+c.parte+' (continua dali)';}
     /* 7.99.0: "Só grupos" mostra a lista de grupos para tirar os que não interessam (ex.: Grupo Clientes); ficam fora do arquivo pelo parâmetro excluir. */
-    const fsG=f.querySelector('.ms-exp-grupos');let gruposCarregados=false;
-    f.elements.tipo.addEventListener('change',async()=>{fsG.hidden=f.elements.tipo.value!=='grupos';if(fsG.hidden||gruposCarregados)return;gruposCarregados=true;const r=await worker_('/msg/exportar/grupos','GET');fsG.querySelector('.ms-dica')?.remove();if(!r.ok||!Array.isArray(r.grupos)||!r.grupos.length){fsG.appendChild(el('p','ms-dica',r.ok?'Nenhum grupo gravado ainda.':(r.erro||'Não consegui carregar os grupos agora.')));return;}r.grupos.forEach(g=>{const l=el('label','ms-exp-grupo');const c=document.createElement('input');c.type='checkbox';c.checked=!/clientes/i.test(g.nome);c.value=String(g.id);c.dataset.grupo='1';l.appendChild(c);l.appendChild(document.createTextNode(' '+g.nome+' · '+g.canal+' · '+g.mensagens+' msg'));fsG.appendChild(l);});});
-    if(predef&&typeof predef==='object'){for(const k of ['canal','formato','tipo','de','ate'])if(predef[k]&&f.elements[k])f.elements[k].value=predef[k];if(predef.aviso)f.querySelector('[role=status]').textContent=predef.aviso;if(f.elements.tipo.value==='grupos')f.elements.tipo.dispatchEvent(new Event('change'));}
-    f.addEventListener('submit',async ev=>{ev.preventDefault();const d=new FormData(f),de=d.get('de'),ate=d.get('ate');if(de&&ate&&de>ate){f.querySelector('[role=status]').textContent='Confira a ordem das datas.';return;}const b=f.querySelector('button[type=submit]');b.disabled=true;try{const q=new URLSearchParams();for(const [k,v]of d)if(v)q.set(k,v);if(d.get('tipo')==='grupos'){const fora=[...fsG.querySelectorAll('input[data-grupo]:not(:checked)')].map(x=>x.value);if(fora.length)q.set('excluir',fora.join(','));}await baixar(q.toString(),'as conversas');}finally{if(b.isConnected)b.disabled=false;}});corpo.appendChild(f);
+    const fsG=f.querySelector('.ms-exp-grupos');let gruposCarregados=false;const exclPre=predef&&(predef.excluir||predef.apos)?String(predef.excluir||'').split(',').filter(Boolean):null;   /* continuação: mantém exatamente os grupos da parte anterior (lista vazia = todos) */
+    f.elements.tipo.addEventListener('change',async()=>{fsG.hidden=f.elements.tipo.value!=='grupos';if(fsG.hidden||gruposCarregados)return;gruposCarregados=true;const r=await worker_('/msg/exportar/grupos','GET');fsG.querySelector('.ms-dica')?.remove();if(!r.ok||!Array.isArray(r.grupos)||!r.grupos.length){fsG.appendChild(el('p','ms-dica',r.ok?'Nenhum grupo gravado ainda.':(r.erro||'Não consegui carregar os grupos agora.')));return;}r.grupos.forEach(g=>{const l=el('label','ms-exp-grupo');const c=document.createElement('input');c.type='checkbox';c.checked=exclPre?!exclPre.includes(String(g.id)):!/clientes/i.test(g.nome);c.value=String(g.id);c.dataset.grupo='1';c.addEventListener('change',esquecerCont);l.appendChild(c);l.appendChild(document.createTextNode(' '+g.nome+' · '+g.canal+' · '+g.mensagens+' msg'));fsG.appendChild(l);});});
+    for(const k of ['canal','formato','tipo'])f.elements[k].addEventListener('change',esquecerCont);
+    for(const k of ['de','ate'])f.elements[k].addEventListener('change',()=>{marcar('');esquecerCont();});
+    if(predef&&typeof predef==='object'){for(const k of ['canal','formato','tipo','de','ate'])if(predef[k]&&f.elements[k])f.elements[k].value=predef[k];if(predef.per&&!predef.de)at.querySelector('[data-per="'+predef.per+'"]')?.click();if(predef.aviso)st.textContent=predef.aviso;if(f.elements.tipo.value==='grupos')f.elements.tipo.dispatchEvent(new Event('change'));if(predef.apos)mostrarCont(predef);}
+    f.addEventListener('submit',async ev=>{ev.preventDefault();const d=new FormData(f),de=d.get('de'),ate=d.get('ate');if(de&&ate&&de>ate){st.textContent='A data "De" precisa ser antes da "Até".';return;}bt.disabled=true;try{const q=new URLSearchParams();for(const [k,v]of d)if(v)q.set(k,v);if(d.get('tipo')==='grupos'){const fora=[...fsG.querySelectorAll('input[data-grupo]:not(:checked)')].map(x=>x.value);if(fora.length)q.set('excluir',fora.join(','));}if(cont&&cont.chave===chaveFiltros()){q.set('apos',String(cont.apos));q.set('parte',String(cont.parte));q.delete('excluir');if(cont.excluir)q.set('excluir',String(cont.excluir));}st.textContent='';const res=await baixar(q.toString(),'as conversas');if(cont&&res&&res.ok&&!res.cortado&&bt.isConnected){esquecerCont();st.textContent='Pronto: a parte '+res.parte+' foi a última.';}}finally{if(bt.isConnected)bt.disabled=false;}});corpo.appendChild(f);
   }
+  /* 8.9.0: "Tudo"/"Este canal" do menu abre a tela de filtros já com a escolha (antes rodava direto e sempre passava de 20 mil). */
+  function exportarComFiltros_(params){const pp=new URLSearchParams(params||''),pre={per:'7d'};for(const k of ['canal','formato','tipo'])if(pp.get(k))pre[k]=pp.get(k);abrirExportacaoGestor_(pre);}
   async function gestorAcao_(acao){
     if(!podeGestorTotal_())return;
     const simples={leitura:'leitura-cfg',respostas:'resp-editar',automacoes:'auto-cfg',etapas:'funil',agenda:'agenda-painel',sincronizar:'atualizar',conversas:'inicio',permissoes:'app-permissoes','atualizar-app':'app-atualizar'};
@@ -562,6 +580,18 @@
       .ms-agenda-rot { display: block; margin: 4px 0 6px; font-size: 0.85rem; font-weight: 700; color: #2b261f; }
       .ms-agenda textarea.ms-copia { font: inherit; font-size: 0.95rem; line-height: 1.35; resize: vertical; min-height: 104px; background: #fff; }
       .ms-agenda-atalhos { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+      /* 8.9.0: exportar compacto (rótulo pequeno em cima, dois campos por linha, atalhos de período do mesmo estilo do Agendar) */
+      .ms-exp { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
+      .ms-exp label, .ms-exp legend { display: block; margin: 0; font-size: 0.8rem; font-weight: 700; color: #2b261f; }
+      .ms-exp label > .ms-copia { display: block; margin-top: 3px; min-height: 44px; font-size: 0.95rem; padding: 8px 10px; background: #fff; }
+      .ms-exp-lin { display: flex; gap: 8px; } .ms-exp-lin > label { flex: 1 1 0; min-width: 0; }
+      .ms-exp fieldset.ms-exp-per { border: 0; margin: 0; padding: 0; min-inline-size: 0; } .ms-exp-per legend { padding: 0; margin-bottom: 4px; }
+      .ms-exp-atalhos { gap: 6px; margin: 0 0 6px; } .ms-exp-atalhos .ms-btn { flex: 1 1 0; min-width: 0; padding: 6px 4px; font-size: 0.85rem; white-space: nowrap; }
+      .ms-exp input[type=date] { width: 100%; min-width: 0; }
+      .ms-exp > .ms-btn.prim { min-height: 48px; }
+      .ms-exp-cont { margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff4e8; border-left: 3px solid var(--laranja, #E67E22); font-size: 0.85rem; color: #4a2700; line-height: 1.35; }
+      .ms-exp-cont[hidden] { display: none; }
+      .ms-exp > .ms-dica { padding: 0; } .ms-exp > .ms-dica:empty { display: none; }
       .ms-agenda-atalhos .ms-btn { flex: 1 1 auto; font-weight: 600; background: #f3efe6; border: 1px solid transparent; }
       .ms-agenda-atalhos .ms-btn[aria-pressed=true] { background: #fff4e8; border-color: var(--laranja, #E67E22); color: #5c2e00; }
       .ms-agenda input[type=datetime-local] { width: 100%; min-height: 44px; font: inherit; font-size: 0.95rem; background: #fff; box-sizing: border-box; }
@@ -3753,10 +3783,16 @@
       const blob = await r.blob(), total = r.headers.get('X-TK-Total'), cortado = r.headers.get('X-TK-Cortado') === '1';
       const nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'mensagens.txt';
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      aviso_('Arquivo pronto (' + (total || '0') + ' mensagens)' + (cortado ? '. Havia mais de 20 mil: escolha as datas (e, se quiser, só os grupos) para exportar o restante.' : '.'));
-      // 7.99.0: o aviso mandava usar um filtro que esta tela não tinha. Agora abre a exportação com os filtros, já com a escolha de agora.
-      if (cortado && !/(^|&)conversa=/.test(params)) { const pp = new URLSearchParams(params), pre = {}; for (const k of ['canal', 'formato', 'tipo', 'de', 'ate']) if (pp.get(k)) pre[k] = pp.get(k); pre.aviso = 'O arquivo anterior parou em 20 mil mensagens. Escolha um período menor (De/Até) e gere de novo.'; setTimeout(() => abrirExportacaoGestor_(pre), 400); }
+      const qtd = Number(total || 0).toLocaleString('pt-BR'), parte = Number(r.headers.get('X-TK-Parte')) || 1, parouId = Number(r.headers.get('X-TK-Parou')) || 0;
+      let parouRot = ''; try { parouRot = decodeURIComponent(r.headers.get('X-TK-Parou-Rotulo') || ''); } catch (x) { /* rótulo ilegível: fica só o número */ }
+      const faltam = Number(r.headers.get('X-TK-Faltam')) || 0;
+      // 8.9.0: diz onde parou e reabre a exportação pronta para gerar a próxima parte a partir dali (mesmos filtros).
+      if (cortado && parouId) aviso_((parte > 1 ? 'Parte ' + parte : 'Parte 1') + ' pronta: ' + qtd + ' mensagens, até ' + (parouRot || 'a mensagem #' + parouId) + '. Faltam ' + faltam.toLocaleString('pt-BR') + ': gere a parte ' + (parte + 1) + '.');
+      else aviso_((parte > 1 ? 'Parte ' + parte + ' pronta (última)' : 'Arquivo pronto') + ' (' + qtd + ' mensagens).');
+      if (cortado && parouId && !/(^|&)conversa=/.test(params)) { const pp = new URLSearchParams(params), pre = { apos: parouId, parte: parte + 1, rotulo: parouRot || 'mensagem #' + parouId, faltam: faltam }; for (const k of ['canal', 'formato', 'tipo', 'de', 'ate', 'excluir']) if (pp.get(k)) pre[k] = pp.get(k); setTimeout(() => abrirExportacaoGestor_(pre), 400); }
+      return { ok: true, cortado: cortado && !!parouId, parte: parte };
     } catch (e) { aviso_('Sem conexão. Não foi possível exportar agora.'); }
+    return { ok: false };
   }
   async function copiarParaIA() {
     if (!aberta) return;
@@ -4194,7 +4230,7 @@
     else if (a === 'outra-conta') { lembrarSessao_(); limparSessao(); location.reload(); }
     else if (a === 'menu-geral') abrirMais_();
     else if (a === 'menu-conversa' && aberta) abrirMenu(b, [...(aberta.grupo ? [] : [['Ficha do cliente…', 'ficha']]), ['Agendar mensagem…', 'agenda-abrir'], ['Enviar áudio de arquivo', 'anexar-audio'], ['Gravar vídeo', 'gravar-video'], '-', ['Copiar conversa para IA', 'copiar-ia'], ['Exportar esta conversa (TXT)', 'exp', { params: 'formato=txt&conversa=' + aberta.id, rotulo: 'a conversa' }], ['Exportar esta conversa (CSV)', 'exp', { params: 'formato=csv&conversa=' + aberta.id, rotulo: 'a conversa' }], '-', ['Marcar como não lida', 'nao-lida'], ...(aberta.grupo?[]:[aberta.encerrada_em ? ['Reabrir conversa', 'reabrir'] : ['Encerrar conversa', 'encerrar']])]);
-    else if (a === 'exp') baixar(b.dataset.params, b.dataset.rotulo);
+    else if (a === 'exp') { if (/(^|&)conversa=/.test(b.dataset.params || '')) baixar(b.dataset.params, b.dataset.rotulo); else exportarComFiltros_(b.dataset.params); }
     else if (a === 'copiar-ia') copiarParaIA();
     else if (a === 'painel') abrirPainel(30);
     else if (a === 'painel-dias') abrirPainel(Number(b.dataset.dias));

@@ -3933,7 +3933,9 @@ function normalizarWafly_(b) {
   const context = b.contextInfo || node.contextInfo || {};
   const statusInfo = b.statusReply && typeof b.statusReply==='object' ? b.statusReply : node.statusReply && typeof node.statusReply==='object' ? node.statusReply : {};
   const quoted = b.quotedMessage || b.referenceMessage || node.quotedMessage || node.referenceMessage || context.quotedMessage || statusInfo.quotedMessage || statusInfo.message || statusInfo;
-  const ref = String(b.referenceMessageId || node.referenceMessageId || context.stanzaId || statusInfo.referenceMessageId || statusInfo.messageId || statusInfo.id || quoted.messageId || '').slice(0, 200);
+  // 8.9.0: a reação aponta a mensagem que recebeu o emoji (antes ficava só o emoji, sem saber a quê)
+  const reacaoAlvo = tipo === 'reação' && b.reaction && typeof b.reaction === 'object' ? (b.reaction.referencedMessage || b.reaction.reactionMessage || {}) : {};
+  const ref = String(reacaoAlvo.messageId || reacaoAlvo.id || b.referenceMessageId || node.referenceMessageId || context.stanzaId || statusInfo.referenceMessageId || statusInfo.messageId || statusInfo.id || quoted.messageId || '').slice(0, 200);
   const statusReply = b.isStatusReply === true || node.isStatusReply === true || b.statusReply===true || Object.keys(statusInfo).length>0 || context.remoteJid === 'status@broadcast' || quoted.remoteJid === 'status@broadcast';
   const mediaContext = quoted.video || quoted.videoMessage || quoted.image || quoted.imageMessage || quoted;
   const ctxUrl = statusReply ? [mediaContext.videoUrl,mediaContext.imageUrl,mediaContext.url,mediaContext.fileUrl,statusInfo.mediaUrl,statusInfo.videoUrl,statusInfo.imageUrl,statusInfo.url,statusInfo.media&&statusInfo.media.url].find(x=>typeof x==='string'&&/^https:\/\//i.test(x)) || '' : '';
@@ -6683,34 +6685,73 @@ async function exportarMensagens_(env, q) {
   const dia = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
   if (dia(q.de)) { onde.push('m.enviada_em>=?'); args.push(dia(q.de) + 'T03:00:00.000Z'); }
   if (dia(q.ate)) { onde.push('m.enviada_em<?'); args.push(new Date(Date.parse(dia(q.ate) + 'T03:00:00.000Z') + 86400000).toISOString()); }
-  const LIM = 20000;
-  const rs = await env.DB.prepare('SELECT m.id, m.conversa_id, m.canal, m.direcao, m.tipo, m.texto, m.enviada_em, m.status, m.por, m.autor_nome, m.autor_fone, c.contato, ' + MSG_NOME_SQL_.replace(/msg_conversa/g,'c') + ' AS nome, c.grupo FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id' + (onde.length ? ' WHERE ' + onde.join(' AND ') : '') + ' ORDER BY m.conversa_id, m.enviada_em, m.id LIMIT ' + (LIM + 1)).bind(...args).all();
+  /* 8.9.0 (pedido do Pablo): o arquivo para em 20 mil, mas diz ONDE parou e a próxima parte continua dali (apos = id da última mensagem da parte anterior).
+   * A ordem é a mesma do arquivo (conversa, hora, id), então a continuação não repete nem pula nenhuma mensagem. */
+  const filtros = onde.slice(), argsFiltro = args.slice();
+  const apos = Number(q.apos) || 0, parte = Math.min(99, Math.max(1, Number(q.parte) || 1));
+  if (apos) {
+    if (!Number.isSafeInteger(apos) || apos < 1) return { erro: 'Não consegui continuar de onde parou. Gere o arquivo de novo.' };
+    const ref = await env.DB.prepare('SELECT conversa_id, enviada_em FROM msg_mensagem WHERE id=?').bind(apos).first();
+    if (!ref) return { erro: 'Não achei onde o arquivo anterior parou. Gere o arquivo de novo, sem continuar.' };
+    onde.push('(m.conversa_id>? OR (m.conversa_id=? AND (m.enviada_em>? OR (m.enviada_em=? AND m.id>?))))'); args.push(ref.conversa_id, ref.conversa_id, ref.enviada_em, ref.enviada_em, apos);
+  }
+  const LIM = Math.min(20000, Number(globalThis.TK_EXPORT_LIM_TESTE) || 20000);   // só os testes mudam (corte pequeno para testar a continuação)
+  // 8.9.0: para auditar o atendimento, cada linha diz a que mensagem respondia (r.*), a mídia e quem da equipe enviou.
+  const rs = await env.DB.prepare('SELECT m.id, m.conversa_id, m.canal, m.direcao, m.tipo, m.texto, m.enviada_em, m.status, m.por, m.atendente_id, m.autor_nome, m.autor_fone, m.midia_chave, m.midia_mime, m.midia_seg, m.midia_url, m.ctx_tipo, m.ctx_autor, m.ctx_trecho, r.id AS r_id, r.direcao AS r_dir, r.tipo AS r_tipo, substr(r.texto,1,90) AS r_texto, r.enviada_em AS r_em, r.autor_nome AS r_autor, c.contato, ' + MSG_NOME_SQL_.replace(/msg_conversa/g,'c') + ' AS nome, c.grupo FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id LEFT JOIN msg_mensagem r ON m.ctx_ref<>\'\' AND r.canal=m.canal AND r.ext_id=m.ctx_ref' + (onde.length ? ' WHERE ' + onde.join(' AND ') : '') + ' ORDER BY m.conversa_id, m.enviada_em, m.id LIMIT ' + (LIM + 1)).bind(...args).all();
   let linhas = rs.results; const cortou = linhas.length > LIM; if (cortou) linhas = linhas.slice(0, LIM);
+  let parou = null;
+  if (cortou) {
+    const u = linhas[linhas.length - 1];
+    const resto = await env.DB.prepare('SELECT COUNT(*) AS n FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE ' + filtros.concat('(m.conversa_id>? OR (m.conversa_id=? AND (m.enviada_em>? OR (m.enviada_em=? AND m.id>?))))').join(' AND ')).bind(...argsFiltro, u.conversa_id, u.conversa_id, u.enviada_em, u.enviada_em, u.id).first();
+    parou = { id: u.id, conversa: u.conversa_id, rotulo: rotuloContato_(u) + ' (' + (MSG_NOME_CANAL_[u.canal] || u.canal) + '), mensagem de ' + dataBR_(u.enviada_em), faltam: Number(resto && resto.n) || 0 };
+  }
   // v2.9: em grupo, "quem" é o nome (ou número) de quem mandou; nas conversas individuais continua "cliente"
   const autorDe_ = (m) => (m.grupo && (m.autor_nome || m.autor_fone)) ? (m.autor_nome || '+' + m.autor_fone) : '';
+  // 8.9.0: nome de quem da equipe enviou (mesma tabela da assinatura); "pelo celular" = enviada fora do app, direto no aparelho da loja
+  const equipe = new Map();
+  try { for (const x of ((await env.DB.prepare("SELECT chave, valor FROM cfg WHERE chave LIKE 'msg_atendente_%'").all()).results || [])) { const k = String(x.chave).slice(14).replace(/\D/g, ''); if (k && x.valor) { equipe.set(k, String(x.valor)); equipe.set('fim' + k.slice(-4), String(x.valor)); } } } catch (_) { /* sem nomes: fica o código */ }
+  const atendenteDe_ = (m) => m.direcao !== 'saida' ? '' : m.por === 'auto' ? 'automática' : (equipe.get(String(m.atendente_id || '').replace(/\D/g, '')) || (m.por ? equipe.get('fim' + String(m.por).slice(-4)) || 'equipe ' + m.por : 'pelo celular'));
+  const MIDIA_ROT_ = { 'imagem': 'foto', 'vídeo': 'vídeo', 'áudio': 'áudio', 'figurinha': 'figurinha', 'documento': 'documento', 'menção em story': 'menção em story', 'reel': 'reel', 'compartilhamento': 'publicação compartilhada' };
+  const seg_ = (s) => { s = Number(s) || 0; return s > 0 ? ' de ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; };
+  const midiaDe_ = (m) => { const rot = MIDIA_ROT_[m.tipo]; if (!rot && !m.midia_chave && !m.midia_url) return ''; return (rot || m.tipo) + seg_(m.midia_seg) + (m.midia_mime ? ' (' + m.midia_mime + ')' : '') + (m.midia_chave ? ' · arquivo guardado ' + m.midia_chave : m.midia_url ? ' · arquivo ainda não copiado' : ' · arquivo não recebido'); };
+  const curto_ = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const respondeDe_ = (m) => {
+    const verbo = m.tipo === 'reação' ? 'reagiu a ' : 'respondendo a ';
+    if (m.ctx_tipo === 'story') return verbo + 'story/status' + (m.ctx_trecho ? ': "' + curto_(m.ctx_trecho, 60) + '"' : '');
+    if (m.ctx_tipo === 'link') return 'veio de link/anúncio';
+    if (m.ctx_tipo !== 'resposta') return '';
+    if (!m.r_id) return verbo + 'mensagem antiga (não gravada)' + (m.ctx_trecho ? ': "' + curto_(m.ctx_trecho, 60) + '"' : '');
+    const dono = m.r_dir === 'saida' ? 'loja' : (m.grupo && m.r_autor ? m.r_autor : 'cliente');
+    const oque = m.r_tipo && m.r_tipo !== 'texto' ? (MIDIA_ROT_[m.r_tipo] || m.r_tipo) : 'texto';
+    return verbo + '#' + m.r_id + ' (' + dono + ', ' + oque + ', ' + dataBR_(m.r_em) + (m.r_texto ? ': "' + curto_(m.r_texto, 60) + '"' : '') + ')';
+  };
   comDemora_(linhas);
   const formato = ['csv', 'txt', 'json'].includes(q.formato) ? q.formato : 'csv', hoje = fusoLocal_(agora()).slice(0, 10).replace(/-/g, '');
   const escopo = conversa ? 'conversa-' + conversa : (canal || 'todos-os-canais') + (q.tipo === 'grupos' ? '-grupos' : q.tipo === 'individuais' ? '-individuais' : '');
-  const nome = 'tenkiter-mensagens-' + escopo + '-' + hoje + '.' + formato;
+  const periodo = (dia(q.de) || dia(q.ate)) ? '-' + (dia(q.de) || 'inicio').replace(/-/g, '') + '-a-' + (dia(q.ate) || 'hoje').replace(/-/g, '') : '';
+  const nome = 'tenkiter-mensagens-' + escopo + periodo + '-' + hoje + (parte > 1 || cortou ? '-parte' + parte : '') + '.' + formato;
+  const avisoFim = parou ? 'Parte ' + parte + ' parou no limite de ' + LIM.toLocaleString('pt-BR') + ' mensagens, na mensagem #' + parou.id + ': ' + parou.rotulo + '. Faltam ' + parou.faltam + '. Gere a parte ' + (parte + 1) + ' na tela de exportação para continuar dali.' : '';
   let corpo, tipo;
   if (formato === 'csv') {
-    const cab = ['canal', 'conversa', 'contato', 'nome', 'grupo', 'data_hora', 'quem', 'tipo', 'texto', 'status', 'enviado_por_final', 'demora_primeira_resposta_min'];
-    corpo = '﻿' + cab.join(';') + '\r\n' + linhas.map((m) => [MSG_NOME_CANAL_[m.canal] || m.canal, m.conversa_id, m.contato, m.nome, m.grupo ? 'sim' : 'não', dataBR_(m.enviada_em), m.direcao === 'saida' ? 'loja' : (autorDe_(m) || 'cliente'), m.tipo, m.texto, m.direcao === 'saida' ? (ROTULO_STATUS_[m.status] || m.status || '') : '', m.por || '', m.demora_min].map(csvCelula_).join(';')).join('\r\n') + (linhas.length ? '\r\n' : '');
+    const cab = ['canal', 'conversa', 'contato', 'nome', 'grupo', 'id_mensagem', 'data_hora', 'quem', 'atendente', 'tipo', 'texto', 'midia', 'respondendo_a', 'status', 'enviado_por_final', 'demora_primeira_resposta_min'];
+    corpo = '﻿' + cab.join(';') + '\r\n' + linhas.map((m) => [MSG_NOME_CANAL_[m.canal] || m.canal, m.conversa_id, m.contato, m.nome, m.grupo ? 'sim' : 'não', m.id, dataBR_(m.enviada_em), m.direcao === 'saida' ? 'loja' : (autorDe_(m) || 'cliente'), atendenteDe_(m), m.tipo, m.texto, midiaDe_(m), respondeDe_(m), m.direcao === 'saida' ? (ROTULO_STATUS_[m.status] || m.status || '') : '', m.por || '', m.demora_min].map(csvCelula_).join(';')).join('\r\n') + (linhas.length ? '\r\n' : '');
     tipo = 'text/csv; charset=utf-8';
   } else if (formato === 'json') {
     const porConv = new Map();
-    for (const m of linhas) { if (!porConv.has(m.conversa_id)) porConv.set(m.conversa_id, { conversa: m.conversa_id, canal: MSG_NOME_CANAL_[m.canal] || m.canal, contato: m.contato, nome: m.nome, grupo: !!m.grupo, mensagens: [] }); porConv.get(m.conversa_id).mensagens.push({ data_hora: dataBR_(m.enviada_em), iso: m.enviada_em, quem: m.direcao === 'saida' ? (m.por === 'auto' ? 'loja (automática)' : 'loja') : (autorDe_(m) || 'cliente'), tipo: m.tipo, texto: m.texto, status: m.direcao === 'saida' ? (m.status || '') : undefined, demora_primeira_resposta_min: m.demora_min === '' ? undefined : m.demora_min }); }
-    corpo = JSON.stringify({ exportado_em: agora(), fuso: 'America/Fortaleza (UTC-3)', cortado: cortou, conversas: Array.from(porConv.values()) }, null, 1); tipo = 'application/json; charset=utf-8';
+    for (const m of linhas) { if (!porConv.has(m.conversa_id)) porConv.set(m.conversa_id, { conversa: m.conversa_id, canal: MSG_NOME_CANAL_[m.canal] || m.canal, contato: m.contato, nome: m.nome, grupo: !!m.grupo, mensagens: [] }); porConv.get(m.conversa_id).mensagens.push({ id: m.id, data_hora: dataBR_(m.enviada_em), iso: m.enviada_em, quem: m.direcao === 'saida' ? (m.por === 'auto' ? 'loja (automática)' : 'loja') : (autorDe_(m) || 'cliente'), atendente: atendenteDe_(m) || undefined, tipo: m.tipo, texto: m.texto, midia: midiaDe_(m) || undefined, respondendo_a: respondeDe_(m) || undefined, status: m.direcao === 'saida' ? (m.status || '') : undefined, demora_primeira_resposta_min: m.demora_min === '' ? undefined : m.demora_min }); }
+    corpo = JSON.stringify({ exportado_em: agora(), fuso: 'America/Fortaleza (UTC-3)', parte: parte, cortado: cortou, parou: parou || undefined, aviso: avisoFim || undefined, conversas: Array.from(porConv.values()) }, null, 1); tipo = 'application/json; charset=utf-8';
   } else {
     const partes = []; let atual = null;
     for (const m of linhas) {
       if (m.conversa_id !== atual) { atual = m.conversa_id; partes.push((partes.length ? '\n' : '') + '=== ' + (MSG_NOME_CANAL_[m.canal] || m.canal) + ' · ' + rotuloContato_(m) + (m.grupo ? ' (grupo)' : '') + ' ===') ; }
-      const quem = m.direcao === 'saida' ? (m.por === 'auto' ? 'Loja (automática)' : 'Loja') + (m.demora_min !== '' ? ' (respondeu em ' + m.demora_min + ' min)' : '') : (autorDe_(m) || 'Cliente');
-      partes.push('[' + dataBR_(m.enviada_em) + '] ' + quem + ': ' + ((m.texto || '') + (m.tipo && m.tipo !== 'texto' ? (m.texto ? ' ' : '') + '[' + m.tipo + ']' : '')).replace(/\n/g, '\n    '));
+      const at = atendenteDe_(m);
+      const quem = m.direcao === 'saida' ? (m.por === 'auto' ? 'Loja (automática)' : 'Loja' + (at ? ' · ' + at : '')) + (m.demora_min !== '' ? ' (respondeu em ' + m.demora_min + ' min)' : '') : (autorDe_(m) || 'Cliente');
+      const rp = respondeDe_(m), rotMidia = (MIDIA_ROT_[m.tipo] || m.tipo) + (MIDIA_ROT_[m.tipo] ? seg_(m.midia_seg) : '');
+      partes.push('[' + dataBR_(m.enviada_em) + '] #' + m.id + ' ' + quem + ': ' + ((m.texto || '') + (m.tipo && m.tipo !== 'texto' ? (m.texto ? ' ' : '') + '[' + rotMidia + ']' : '')).replace(/\n/g, '\n    ') + (rp ? '\n    ↪ ' + rp : ''));
     }
-    corpo = '﻿# Conversas da TENKiTER Modas (horário de Fortaleza)\n# "Cliente" = quem escreveu para a loja; "Loja" = respostas da equipe.\n\n' + partes.join('\n') + '\n'; tipo = 'text/plain; charset=utf-8';
+    corpo = '﻿# Conversas da TENKiTER Modas (horário de Fortaleza)' + (parte > 1 ? ' · parte ' + parte : '') + '\n# "Cliente" = quem escreveu para a loja; "Loja (nome)" = quem da equipe respondeu; #número = id da mensagem; ↪ = a que mensagem a resposta ou reação se refere.\n\n' + partes.join('\n') + '\n' + (avisoFim ? '\n# ' + avisoFim + '\n' : ''); tipo = 'text/plain; charset=utf-8';
   }
-  return { corpo: corpo, tipo: tipo, nome: nome, cortado: cortou, total: linhas.length };
+  return { corpo: corpo, tipo: tipo, nome: nome, cortado: cortou, total: linhas.length, parou: parou, parte: parte };
 }
 /* ---- métricas de atendimento (base para a auditoria) ---- */
 /* ---------------------------------------------------------------------------
@@ -8537,10 +8578,12 @@ export default {
         return J({ ok: true, grupos: (g.results || []).map((x) => ({ id: x.id, canal: MSG_NOME_CANAL_[x.canal] || x.canal, nome: String(x.nome || x.contato || 'Grupo').slice(0, 80), mensagens: Number(x.mensagens) || 0 })) });
       }
       if (p === '/msg/exportar' && req.method === 'GET') {
-        const q = {}; for (const k of ['canal', 'conversa', 'formato', 'de', 'ate', 'tipo', 'excluir']) q[k] = url.searchParams.get(k) || '';
+        const q = {}; for (const k of ['canal', 'conversa', 'formato', 'de', 'ate', 'tipo', 'excluir', 'apos', 'parte']) q[k] = url.searchParams.get(k) || '';
         const x = await exportarMensagens_(env, q);
         if (x.erro) return J({ ok: false, erro: x.erro }, 400);
-        const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado');
+        const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('X-TK-Parte', String(x.parte || 1));
+        if (x.parou) { h2.set('X-TK-Parou', String(x.parou.id)); h2.set('X-TK-Parou-Rotulo', encodeURIComponent(x.parou.rotulo)); h2.set('X-TK-Faltam', String(x.parou.faltam)); }
+        h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam');
         return new Response(x.corpo, { status: 200, headers: h2 });
       }
       if (p === '/msg/metricas' && req.method === 'GET') {

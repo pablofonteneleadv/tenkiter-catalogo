@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.9.0 — Exportar conversas: filtro primeiro, atalhos de período, continuação por partes e registro para auditoria
+
+- "Tudo (CSV, três canais)", "Tudo (JSON)" e "Este canal" no menu Mais agora abrem a tela de exportação (antes rodavam direto e sempre paravam em 20 mil). A tela já vem com "7 dias" marcado. "Exportar esta conversa" continua baixando direto.
+- Tela compacta: Canal e Formato lado a lado; atalhos **Hoje, 3 dias, 7 dias, 1 mês, 3 meses**; De e Até na mesma linha. Mexer na data à mão desmarca o atalho.
+- Quando passa de 20 mil, o aviso diz **onde parou** (mensagem #id, contato, canal, data/hora) e quantas faltam; a tela volta com "Gerar parte 2 (continua dali)", que começa exatamente na mensagem seguinte (sem repetir nem pular). Mudar qualquer filtro volta a ser arquivo novo. O próprio arquivo TXT/JSON também traz o aviso de onde parou; o nome do arquivo leva o período e a parte.
+- Registro para auditoria: o CSV ganhou `id_mensagem`, `atendente` (nome de quem da equipe enviou; "automática"; "pelo celular" quando foi enviada direto no aparelho), `midia` (foto/áudio/vídeo com duração, formato e se o arquivo está guardado) e `respondendo_a` (a que mensagem a resposta ou a reação se refere: #id, cliente/loja, tipo e trecho; ou story/status). O TXT para IA mostra `#id`, "Loja · Nome" e uma linha `↪` com a mensagem respondida. JSON idem.
+- Reações do WhatsApp passam a guardar a mensagem que recebeu o emoji (`reaction.referencedMessage.messageId`); antes ficava só o emoji. Vale para reações novas.
+- Testes: `worker_mensagens_conversa.js` (resposta citada, reação, continuação em 6 partes sem repetir/pular, id inválido) e `mensagens_exportar_ui.py` novo (320/390/1440, axe).
+
 ## 8.8.6 — Status do WhatsApp: recusa do conversor da Wafly tenta de novo sozinha
 
 - Em 08/12, a partir do fim da tarde, a Wafly recusou todos os vídeos do Status 1 e 2 (HTTP 422 `INVALID_STATUS_MEDIA`, "não foi possível preparar a mídia", `publicationAttempted=false`). Os vídeos estavam dentro dos limites (MP4 H.264 + AAC, 8 a 25 s, até 9,4 MB) e eram idênticos em formato aos que a própria Wafly aceitou às 14h49; o Grupo publicou os mesmos arquivos. A falha é do conversor da Wafly, não do vídeo.

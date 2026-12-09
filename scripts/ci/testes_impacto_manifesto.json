@@ -242,6 +242,9 @@
     "tests/mensagens_gestor_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_exportar_ui.py": [
+      "mensagens"
+    ],
     "tests/mensagens_grupos_busca_ui.py": [
       "mensagens"
     ],
