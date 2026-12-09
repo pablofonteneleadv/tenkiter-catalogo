@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.10.1 — Instagram Direct pela API v2 do Zernio (a v1 fica de reserva)
+
+- O Zernio lançou a API v2 (e-mail de 09/12; v1 com suporte até 07/03/2027). Agora o Worker usa a v2 (`https://api.zernio.com/v2`, mesma chave) para conferir a conta, ler a conversa e as mensagens (story respondido, @ e foto da candidata) e **enviar** (`POST /messages` com `conversationId` e `Idempotency-Key`; depois de 24 h repete com `HUMAN_AGENT`).
+- Volta segura para a v1: leitura volta em qualquer falha; envio só volta quando a v2 recusa o formato do pedido (400/422 de campo, 404/405/410), nunca em queda ou 5xx, para não mandar a mesma mensagem duas vezes. A versão usada no último envio fica em `cfg.zernio_api_envio` (sem dados do cliente).
+- O aviso de mensagens novas (webhook) continua na v1: a v2 ainda não documenta `message.received`/`message.sent` nos avisos dela. Fica para o próximo passo, antes de 07/03/2027.
+- Testes: `worker_mensagens_conversa.js` 508 ok (era 505: envio pela v2 com Idempotency-Key, v2 recusa → sai pela v1 uma vez só, v2 fora do ar → não repete); `worker_instagram_janela.js` com o envio da v2.
+
 ## 8.10.0 — Transcrição de áudios (IA grátis da Cloudflare, com teto próprio)
 
 - Áudios das conversas com clientes (recebidos e enviados) são transcritos sozinhos pelo Whisper Large v3 Turbo do Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo`, português, filtro de voz e vocabulário da loja). A fila roda no cron de cada minuto (até 3 áudios por minuto, mais novos primeiro); o texto aparece embaixo do áudio ("Transcrição") e chega ao vivo. Nada provisório enquanto espera.
