@@ -245,6 +245,9 @@
     "tests/mensagens_exportar_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_transcricao_ui.py": [
+      "mensagens"
+    ],
     "tests/nav_sessao_trocada_ui.py": [
       "catalogo",
       "infra"

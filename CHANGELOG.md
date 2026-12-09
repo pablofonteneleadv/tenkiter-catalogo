@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.10.0 — Transcrição de áudios (IA grátis da Cloudflare, com teto próprio)
+
+- Áudios das conversas com clientes (recebidos e enviados) são transcritos sozinhos pelo Whisper Large v3 Turbo do Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo`, português, filtro de voz e vocabulário da loja). A fila roda no cron de cada minuto (até 3 áudios por minuto, mais novos primeiro); o texto aparece embaixo do áudio ("Transcrição") e chega ao vivo. Nada provisório enquanto espera.
+- Grupos internos: só sob demanda, pelo botão **Transcrever** no áudio. Áudio que falhou ganha **Transcrever de novo**.
+- Cota: a conta tem 10.000 neurons grátis por dia (zera 21h em Fortaleza), dividida com a Fotos IA. A transcrição tem teto próprio de 3.000 neurons/dia (contagem pessimista: mínimo de 10 s por áudio, 46,63 neurons/min) em `msg_transc_uso`. Novembro inteiro deu ~450 min (média 15 min/dia, pico 49). Se a cota da conta acabar, o dia é marcado como esgotado e a fila espera a virada. Áudios acima de 10 min ficam para o botão (até 30 min).
+- Histórico: áudios de clientes desde 25/10 entram com a folga do dia (até 1.500 neurons de dia; até o teto das 21h às 6h).
+- Exportação: coluna `transcricao_audio` (CSV/JSON) e «…» no TXT; anonimizar também limpa a transcrição.
+- Desligar: `cfg msg_transcrever = '0'` (fila e botão param). Esquema `20261209-transcricao-1`: colunas `transcricao`, `transc_estado`, tabela `msg_transc_uso`, índice `ix_msg_transc`.
+- Testes: `worker_mensagens_conversa.js` 523 ok (fila, prioridade do recente, grupo fora, teto, cota esgotada, erro legível, botão, desligar, exportação, login); `mensagens_transcricao_ui.py` novo (320/390/1440, axe).
+
 ## 8.9.1 — Correções da auditoria de 09/12 (Direct, WhatsApp 503, troca de conta) e exportação anonimizada
 
 - **Direct (AUD-0001):** antes, qualquer "24" no erro do Instagram/Zernio (código, id, horário) virava "já passaram mais de 7 dias" e a equipe desistia sem motivo. Agora só frases de prazo da Meta/Zernio contam, e "mais de 7 dias" só aparece quando a data da última mensagem do cliente confirma; dentro dos 7 dias a tela diz que o Instagram recusou por prazo e sugere tentar de novo ou responder pelo app. Queda de rede/servidor do Zernio é tratada antes ("sem confirmação"). A conversa passou a carregar `ult_entrada_em` no envio (o aviso de 7 dias do Zernio nunca tinha essa data).
