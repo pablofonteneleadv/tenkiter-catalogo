@@ -185,6 +185,9 @@
     fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sessao', whatsapp: s.whatsapp, sessao: s.sessao }) })
       .then((r) => r.json())
       .then((j) => {
+        // 8.9.1 (AUD-0005): se trocou de conta (ou saiu) enquanto a resposta vinha, ela é da conta anterior: ignora, não desenha nem grava.
+        const atual = sessao();
+        if (!atual || atual.whatsapp !== s.whatsapp || atual.sessao !== s.sessao) return;
         if (j?.ok && j.usuario && Array.isArray(j.usuario.permissoes)) { perms = j.usuario.permissoes; gravarCache(perms); desenhar(); }
         else if (j && (j.sessaoInvalida || j.inativa)) { perms = []; try { localStorage.removeItem(CHAVE_CACHE); } catch (e) {} desenhar(); }
       })

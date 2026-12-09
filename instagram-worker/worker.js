@@ -5700,17 +5700,19 @@ async function enviarWaflyGenerico_(env, conv, caminho, corpo, limiteMs) {
   const slot = conv.canal === 'whatsapp1' ? 1 : 2, cfg = await cfgWafly_(env, slot);
   if (!cfg) return { ok: false, erro: 'Cadastre o Wafly ' + slot + ' em Conexões antes de responder por aqui.' };
   try {
-    // 07/12 (queda da Wafly): 503 vem do portão da Wafly antes de chegar ao WhatsApp, então a mensagem com certeza NÃO saiu
-    // (502/504 podem ter passado adiante: continuam "sem confirmação").
-    // Tenta de novo sozinho (1 s e 3 s); se continuar fora, devolve "não enviada" (seguro reenviar) em vez de "sem confirmação".
-    let r, t0 = Date.now();
-    for (const espera of [0, 1000, 3000]) {
-      if (espera) await new Promise((ok) => setTimeout(ok, espera));
+    // 07/12 (queda da Wafly): o 503 costuma vir do portão da Wafly antes de chegar ao WhatsApp.
+    // 8.9.1 (AUD-0003): mas nada garante isso (um 503 não prova que o pedido não foi aplicado). Para não mandar a mesma mensagem 2 ou 3 vezes
+    // ao cliente: no máximo UMA nova tentativa, e só quando o 503 voltou rápido (recusa imediata do portão, sem processamento).
+    // Se continuar 503, fica "sem confirmação" (confira antes de reenviar), nunca "NÃO foi enviada".
+    let r, t0 = Date.now(), tentativas = 0;
+    for (const espera of [0, 1500]) {
+      if (espera) { if (Date.now() - t0 > 2000) break; await new Promise((ok) => setTimeout(ok, espera)); }
+      tentativas++;
       r = await fetch(waflyUrl_(cfg, caminho), { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(limiteMs || 25000), headers: { 'Client-Token': cfg.clientToken, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ phone: conv.contato }, corpo)) });
       if (r.status !== 503) break;
     }
-    try { if (!r.ok) console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: r.status, ms: Date.now() - t0 })); } catch (_) {}
-    if (r.status === 503) return { ok: false, erro: 'O WhatsApp ' + slot + ' está fora do ar agora (Wafly). A mensagem NÃO foi enviada; tente de novo em instantes ou responda pelo celular.' };
+    try { if (!r.ok) console.log(JSON.stringify({ evento: 'tk_wafly_envio', slot, http: r.status, ms: Date.now() - t0, tentativas })); } catch (_) {}
+    if (r.status === 503) return { ok: false, incerto: true, erro: 'O WhatsApp ' + slot + ' está instável agora (Wafly). Provavelmente a mensagem não saiu: confira no WhatsApp antes de tentar de novo, ou responda pelo celular.' };
     const j = await r.json().catch(() => ({}));
     const id = String((j && (j.messageId || j.id || j.zaapId)) || '');
     if (r.ok && id && !(j && (j.error || j.value === false))) return { ok: true, extId: id };
@@ -5775,6 +5777,11 @@ async function enviarMidiaWhats_(env, conv, anexo, legenda, cit) {
 /** v7.69: janela REAL do Instagram = 24 h da última mensagem do cliente; com a etiqueta HUMAN_AGENT (resposta de uma pessoa) vale até 7 dias.
  *  Tenta normal e, se a Meta recusar por prazo, repete uma vez com HUMAN_AGENT. Só depois dos 7 dias a recusa vira erro. */
 const IG_JANELA_HUMANO_MS_ = 7 * 24 * 3600000;
+/* 8.9.1 (AUD-0001): antes, qualquer "24" no erro (código, id, hora) virava "mais de 7 dias" e a equipe desistia sem motivo.
+ * Agora só frases de prazo da Meta/Zernio contam como recusa por prazo, e "7 dias" só aparece se a data da última mensagem do cliente confirmar. */
+const IG_PRAZO_RE_ = /\b24[ -]?(h\b|hours?\b|hour\b)|messaging window|outside (of )?(the )?(allowed |messaging )?window|allowed window|\b7[ -]?days?\b|janela/i;
+const igPassou7Dias_ = (conv) => !!(conv && conv.ult_entrada_em && Date.now() - Date.parse(conv.ult_entrada_em) > IG_JANELA_HUMANO_MS_);
+const igErroPrazo_ = (conv) => igPassou7Dias_(conv) ? 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' : (conv && conv.ult_entrada_em) ? 'O Instagram recusou por prazo de resposta, mas a última mensagem deste cliente tem menos de 7 dias. Tente de novo em instantes ou responda pelo app do Instagram.' : 'O Instagram recusou por prazo de resposta. Se o cliente escreveu há mais de 7 dias, responda pelo app do Instagram; senão, tente de novo em instantes.';
 async function enviarInstagram_(env, conv, mensagem, etiqueta = false) {
   const tk = await cfgGet(env, 'ig_token');
   if (!tk) return { ok: false, erro: 'O Instagram não está conectado. Conecte em Produtos para aceitar → Conectar.' };
@@ -5784,7 +5791,7 @@ async function enviarInstagram_(env, conv, mensagem, etiqueta = false) {
     if (r.ok && j && j.message_id) return { ok: true, extId: String(j.message_id) };
     if (r.ok) return { ok: false, incerto: true, erro: 'O Instagram respondeu sem confirmar. Confira no app antes de tentar de novo.' };
     const e = (j && j.error) || {}, msg = String(e.message || '');
-    if (e.code === 10 || /window|24|outside/i.test(msg)) return etiqueta ? { ok: false, erro: 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' } : enviarInstagram_(env, conv, mensagem, true);
+    if (e.code === 10 || IG_PRAZO_RE_.test(msg)) return etiqueta ? { ok: false, erro: igErroPrazo_(conv) } : enviarInstagram_(env, conv, mensagem, true);
     if (e.code === 190) return { ok: false, erro: 'O Instagram desconectou. Reconecte em Produtos para aceitar → Conectar.' };
     if (e.code === 200 || e.code === 3 || /permission/i.test(msg)) return { ok: false, erro: 'Falta a permissão de mensagens do Instagram no app da Meta (instagram_business_manage_messages).' };
     if (r.status >= 500) return { ok: false, incerto: true, erro: 'Sem confirmação do Instagram. Confira no app antes de tentar de novo.' };
@@ -6119,15 +6126,15 @@ async function enviarZernio_(env, z, conv, corpo, podeHumano=true) {
   const caminho = '/inbox/conversations/' + encodeURIComponent(x.conversa) + '/messages', base = Object.assign({ accountId: z.conta.id }, corpo);
   let r = await zernioApi_(z.chave, 'POST', caminho, base, 40000);
   const texto = JSON.stringify(r.j || {});
-  if (podeHumano && !r.ok && r.status >= 400 && r.status < 500 && /24|window|outside|janela/i.test(texto)) r = await zernioApi_(z.chave, 'POST', caminho, Object.assign({ messagingType: 'MESSAGE_TAG', messageTag: 'HUMAN_AGENT' }, base), 40000);
+  if (podeHumano && !r.ok && r.status >= 400 && r.status < 500 && IG_PRAZO_RE_.test(texto)) r = await zernioApi_(z.chave, 'POST', caminho, Object.assign({ messagingType: 'MESSAGE_TAG', messageTag: 'HUMAN_AGENT' }, base), 40000);
   const id = r.j && r.j.data && (r.j.data.messageId || (Array.isArray(r.j.data.messageIds) && r.j.data.messageIds[0]));
   if (r.ok && id) return { ok: true, extId: String(id) };
   if (r.ok) return { ok: false, incerto: true, erro: 'O Zernio respondeu sem confirmar o envio. Confira no Instagram antes de tentar de novo.' };
   // 07/12: o Instagram recusa (403) fora da janela de 7 dias; antes isso aparecia como "chave recusada" e assustava a equipe.
-  if (r.status !== 401 && /24|window|outside|7 days|7-day|janela/i.test(JSON.stringify(r.j || {}))) return { ok: false, erro: 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' };
+  if (r.status === 0 || r.status >= 500) return { ok: false, incerto: true, erro: 'Sem confirmação do Zernio. Confira no Instagram antes de tentar de novo.' };   // 8.9.1: queda de rede/servidor vem antes de qualquer leitura de prazo
+  if (r.status !== 401 && IG_PRAZO_RE_.test(JSON.stringify(r.j || {}))) return { ok: false, erro: igErroPrazo_(conv) };
   if (r.status === 401) return { ok: false, erro: 'O Zernio não aceitou a chave. Confira em Conexões → Instagram Direct · Zernio.' };
-  if (r.status === 403) return { ok: false, erro: (conv.ult_entrada_em && Date.now() - Date.parse(conv.ult_entrada_em) > 7 * 86400000) ? 'Já passaram mais de 7 dias da última mensagem deste cliente. O Instagram não deixa responder por aqui.' : 'O Instagram não permitiu responder esta conversa agora. Responda pelo app do Instagram.' };
-  if (r.status === 0 || r.status >= 500) return { ok: false, incerto: true, erro: 'Sem confirmação do Zernio. Confira no Instagram antes de tentar de novo.' };
+  if (r.status === 403) return { ok: false, erro: igPassou7Dias_(conv) ? igErroPrazo_(conv) : 'O Instagram não permitiu responder esta conversa agora. Responda pelo app do Instagram.' };
   return { ok: false, erro: 'O Instagram recusou a mensagem (HTTP ' + r.status + '). Tente de novo em instantes.' };
 }
 const MSG_ANEXO_RE_ = /^out\/\d{6}\/[a-f0-9]{24}\.[a-z0-9]{2,4}$/;
@@ -6137,7 +6144,7 @@ async function responderMensagem_(env, whats, d) {
   if (!id) return [400, { ok: false, erro: 'Escolha uma conversa.' }];
   if (!texto && !chaveAnexo) return [400, { ok: false, erro: 'Escreva a mensagem antes de enviar.' }];
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(idLocal)) return [400, { ok: false, erro: 'Atualize a página e tente de novo.' }];
-  const conv = await env.DB.prepare('SELECT id, canal, contato, nome, grupo FROM msg_conversa WHERE id=?').bind(id).first();
+  const conv = await env.DB.prepare('SELECT id, canal, contato, nome, grupo, ult_entrada_em FROM msg_conversa WHERE id=?').bind(id).first();
   if (!conv) return [404, { ok: false, erro: 'Conversa não encontrada.' }];
   let anexo = null;
   if (chaveAnexo) {
@@ -6687,6 +6694,11 @@ async function exportarMensagens_(env, q) {
   if (dia(q.ate)) { onde.push('m.enviada_em<?'); args.push(new Date(Date.parse(dia(q.ate) + 'T03:00:00.000Z') + 86400000).toISOString()); }
   /* 8.9.0 (pedido do Pablo): o arquivo para em 20 mil, mas diz ONDE parou e a próxima parte continua dali (apos = id da última mensagem da parte anterior).
    * A ordem é a mesma do arquivo (conversa, hora, id), então a continuação não repete nem pula nenhuma mensagem. */
+  // 8.9.1: "foto" do momento da parte 1 (teto = maior id existente). As partes seguintes usam o mesmo teto, então mensagem que chega no meio
+  // não entra numa parte e falta em outra: todas as partes descrevem o mesmo instante. O que chegou depois vai na próxima exportação.
+  let teto = Number(q.teto) || 0;
+  if (!Number.isSafeInteger(teto) || teto < 1) teto = Number((await env.DB.prepare('SELECT MAX(id) AS n FROM msg_mensagem').first() || {}).n) || 0;
+  if (teto) { onde.push('m.id<=?'); args.push(teto); }
   const filtros = onde.slice(), argsFiltro = args.slice();
   const apos = Number(q.apos) || 0, parte = Math.min(99, Math.max(1, Number(q.parte) || 1));
   if (apos) {
@@ -6699,6 +6711,20 @@ async function exportarMensagens_(env, q) {
   // 8.9.0: para auditar o atendimento, cada linha diz a que mensagem respondia (r.*), a mídia e quem da equipe enviou.
   const rs = await env.DB.prepare('SELECT m.id, m.conversa_id, m.canal, m.direcao, m.tipo, m.texto, m.enviada_em, m.status, m.por, m.atendente_id, m.autor_nome, m.autor_fone, m.midia_chave, m.midia_mime, m.midia_seg, m.midia_url, m.ctx_tipo, m.ctx_autor, m.ctx_trecho, r.id AS r_id, r.direcao AS r_dir, r.tipo AS r_tipo, substr(r.texto,1,90) AS r_texto, r.enviada_em AS r_em, r.autor_nome AS r_autor, c.contato, ' + MSG_NOME_SQL_.replace(/msg_conversa/g,'c') + ' AS nome, c.grupo FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id LEFT JOIN msg_mensagem r ON m.ctx_ref<>\'\' AND r.canal=m.canal AND r.ext_id=m.ctx_ref' + (onde.length ? ' WHERE ' + onde.join(' AND ') : '') + ' ORDER BY m.conversa_id, m.enviada_em, m.id LIMIT ' + (LIM + 1)).bind(...args).all();
   let linhas = rs.results; const cortou = linhas.length > LIM; if (cortou) linhas = linhas.slice(0, LIM);
+  // 8.9.1 (LGPD): "Anonimizar" para levar o arquivo a ferramentas externas (ex.: NotebookLM). Troca nome e número do cliente por "Cliente <nº da conversa>",
+  // participantes de grupo por "Participante N", e apaga do texto telefones, e-mails, CPF, cartão de contato e endereço de localização. A equipe mantém o nome.
+  const anon = q.anon === '1';
+  if (anon) {
+    const part = new Map(), rotPart = (k) => { if (!k) return ''; if (!part.has(k)) part.set(k, 'Participante ' + (part.size + 1)); return part.get(k); };
+    const limpa = (t) => String(t || '').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]').replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[telefone]').replace(/https?:\/\/maps\.\S+/gi, '[localização]');
+    for (const m of linhas) {
+      m.contato = (m.grupo ? 'grupo-' : 'cliente-') + m.conversa_id; m.nome = (m.grupo ? 'Grupo ' : 'Cliente ') + m.conversa_id;
+      if (m.grupo) { const k = m.autor_fone || m.autor_nome; m.autor_nome = rotPart(k); m.autor_fone = ''; if (m.r_autor) m.r_autor = 'participante'; }
+      m.texto = m.tipo === 'contato' ? '[cartão de contato]' : m.tipo === 'localização' ? '[localização]' : limpa(m.texto);
+      m.r_texto = limpa(m.r_texto); m.ctx_trecho = limpa(m.ctx_trecho); m.ctx_autor = '';
+      if (m.midia_chave) m.midia_chave = 'sim';
+    }
+  }
   let parou = null;
   if (cortou) {
     const u = linhas[linhas.length - 1];
@@ -6713,7 +6739,7 @@ async function exportarMensagens_(env, q) {
   const atendenteDe_ = (m) => m.direcao !== 'saida' ? '' : m.por === 'auto' ? 'automática' : (equipe.get(String(m.atendente_id || '').replace(/\D/g, '')) || (m.por ? equipe.get('fim' + String(m.por).slice(-4)) || 'equipe ' + m.por : 'pelo celular'));
   const MIDIA_ROT_ = { 'imagem': 'foto', 'vídeo': 'vídeo', 'áudio': 'áudio', 'figurinha': 'figurinha', 'documento': 'documento', 'menção em story': 'menção em story', 'reel': 'reel', 'compartilhamento': 'publicação compartilhada' };
   const seg_ = (s) => { s = Number(s) || 0; return s > 0 ? ' de ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; };
-  const midiaDe_ = (m) => { const rot = MIDIA_ROT_[m.tipo]; if (!rot && !m.midia_chave && !m.midia_url) return ''; return (rot || m.tipo) + seg_(m.midia_seg) + (m.midia_mime ? ' (' + m.midia_mime + ')' : '') + (m.midia_chave ? ' · arquivo guardado ' + m.midia_chave : m.midia_url ? ' · arquivo ainda não copiado' : ' · arquivo não recebido'); };
+  const midiaDe_ = (m) => { const rot = MIDIA_ROT_[m.tipo]; if (!rot && !m.midia_chave && !m.midia_url) return ''; return (rot || m.tipo) + seg_(m.midia_seg) + (m.midia_mime ? ' (' + m.midia_mime + ')' : '') + (m.midia_chave ? ' · arquivo guardado' + (anon ? '' : ' ' + m.midia_chave) : m.midia_url ? ' · arquivo ainda não copiado' : ' · arquivo não recebido'); };
   const curto_ = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const respondeDe_ = (m) => {
     const verbo = m.tipo === 'reação' ? 'reagiu a ' : 'respondendo a ';
@@ -6729,7 +6755,7 @@ async function exportarMensagens_(env, q) {
   const formato = ['csv', 'txt', 'json'].includes(q.formato) ? q.formato : 'csv', hoje = fusoLocal_(agora()).slice(0, 10).replace(/-/g, '');
   const escopo = conversa ? 'conversa-' + conversa : (canal || 'todos-os-canais') + (q.tipo === 'grupos' ? '-grupos' : q.tipo === 'individuais' ? '-individuais' : '');
   const periodo = (dia(q.de) || dia(q.ate)) ? '-' + (dia(q.de) || 'inicio').replace(/-/g, '') + '-a-' + (dia(q.ate) || 'hoje').replace(/-/g, '') : '';
-  const nome = 'tenkiter-mensagens-' + escopo + periodo + '-' + hoje + (parte > 1 || cortou ? '-parte' + parte : '') + '.' + formato;
+  const nome = 'tenkiter-mensagens-' + escopo + periodo + '-' + hoje + (anon ? '-anonimo' : '') + (parte > 1 || cortou ? '-parte' + parte : '') + '.' + formato;
   const avisoFim = parou ? 'Parte ' + parte + ' parou no limite de ' + LIM.toLocaleString('pt-BR') + ' mensagens, na mensagem #' + parou.id + ': ' + parou.rotulo + '. Faltam ' + parou.faltam + '. Gere a parte ' + (parte + 1) + ' na tela de exportação para continuar dali.' : '';
   let corpo, tipo;
   if (formato === 'csv') {
@@ -6751,7 +6777,7 @@ async function exportarMensagens_(env, q) {
     }
     corpo = '﻿# Conversas da TENKiTER Modas (horário de Fortaleza)' + (parte > 1 ? ' · parte ' + parte : '') + '\n# "Cliente" = quem escreveu para a loja; "Loja (nome)" = quem da equipe respondeu; #número = id da mensagem; ↪ = a que mensagem a resposta ou reação se refere.\n\n' + partes.join('\n') + '\n' + (avisoFim ? '\n# ' + avisoFim + '\n' : ''); tipo = 'text/plain; charset=utf-8';
   }
-  return { corpo: corpo, tipo: tipo, nome: nome, cortado: cortou, total: linhas.length, parou: parou, parte: parte };
+  return { corpo: corpo, tipo: tipo, nome: nome, cortado: cortou, total: linhas.length, parou: parou, parte: parte, teto: teto };
 }
 /* ---- métricas de atendimento (base para a auditoria) ---- */
 /* ---------------------------------------------------------------------------
@@ -8458,7 +8484,7 @@ export default {
         const r = await env.DB.prepare('UPDATE msg_conversa SET nao_lidas=?, atualizada_em=? WHERE id=?').bind(d.naoLida === true ? 1 : 0, agora(), id).run();
         let celular;
         if (d.naoLida !== true && d.celular === true) {
-          const conv = await env.DB.prepare('SELECT id, canal, contato, grupo FROM msg_conversa WHERE id=?').bind(id).first();
+          const conv = await env.DB.prepare('SELECT id, canal, contato, grupo, ult_entrada_em FROM msg_conversa WHERE id=?').bind(id).first();
           if (conv && (await msgCfg_(env)).lerCelular[conv.canal]) celular = await confirmarLeituraCelular_(env, conv);
           else celular = { ok: false, desligado: true };
         }
@@ -8578,12 +8604,12 @@ export default {
         return J({ ok: true, grupos: (g.results || []).map((x) => ({ id: x.id, canal: MSG_NOME_CANAL_[x.canal] || x.canal, nome: String(x.nome || x.contato || 'Grupo').slice(0, 80), mensagens: Number(x.mensagens) || 0 })) });
       }
       if (p === '/msg/exportar' && req.method === 'GET') {
-        const q = {}; for (const k of ['canal', 'conversa', 'formato', 'de', 'ate', 'tipo', 'excluir', 'apos', 'parte']) q[k] = url.searchParams.get(k) || '';
+        const q = {}; for (const k of ['canal', 'conversa', 'formato', 'de', 'ate', 'tipo', 'excluir', 'apos', 'parte', 'teto', 'anon']) q[k] = url.searchParams.get(k) || '';
         const x = await exportarMensagens_(env, q);
         if (x.erro) return J({ ok: false, erro: x.erro }, 400);
-        const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('X-TK-Parte', String(x.parte || 1));
+        const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('X-TK-Parte', String(x.parte || 1)); if (x.teto) h2.set('X-TK-Teto', String(x.teto));
         if (x.parou) { h2.set('X-TK-Parou', String(x.parou.id)); h2.set('X-TK-Parou-Rotulo', encodeURIComponent(x.parou.rotulo)); h2.set('X-TK-Faltam', String(x.parou.faltam)); }
-        h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam');
+        h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam, X-TK-Teto');
         return new Response(x.corpo, { status: 200, headers: h2 });
       }
       if (p === '/msg/metricas' && req.method === 'GET') {

@@ -22,9 +22,9 @@ def rota_exportar(pedidos):
         corte = 'apos' not in q
         hd = {"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="tenkiter-mensagens-parte%s.csv"' % (q.get('parte', ['1'])[0]),
               "X-TK-Total": "20000" if corte else "1234", "X-TK-Cortado": "1" if corte else "0", "X-TK-Parte": q.get('parte', ['1'])[0],
-              "Access-Control-Expose-Headers": "Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam"}
+              "Access-Control-Expose-Headers": "Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam, X-TK-Teto"}
         if corte:
-            hd.update({"X-TK-Parou": "55", "X-TK-Parou-Rotulo": "Maria%20(WhatsApp%201)%2C%20mensagem%20de%2003%2F12%2F2026%2014%3A22", "X-TK-Faltam": "5312"})
+            hd.update({"X-TK-Parou": "55", "X-TK-Parou-Rotulo": "Maria%20(WhatsApp%201)%2C%20mensagem%20de%2003%2F12%2F2026%2014%3A22", "X-TK-Faltam": "5312", "X-TK-Teto": "777"})
         route.fulfill(status=200, body="﻿canal;conversa\r\n", headers=hd)
     return h
 
@@ -76,7 +76,7 @@ with sync_playwright() as p:
         assert pg.input_value('.ms-exp input[name=de]') == pedidos[0]['de']
         pg.screenshot(path=str(OUT / ('continuar-%d.png' % width)))
         pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(900)
-        assert len(pedidos) == 2 and pedidos[1].get('apos') == '55' and pedidos[1].get('parte') == '2' and pedidos[1].get('de') == pedidos[0]['de'], pedidos
+        assert len(pedidos) == 2 and pedidos[1].get('apos') == '55' and pedidos[1].get('parte') == '2' and pedidos[1].get('teto') == '777' and pedidos[1].get('de') == pedidos[0]['de'], pedidos
         # última parte: o botão volta a "Gerar arquivo" (não dá para repetir a parte sem querer)
         assert pg.inner_text('.ms-exp button[type=submit]').strip() == 'Gerar arquivo' and pg.locator('.ms-exp-cont').is_hidden() and 'foi a última' in pg.inner_text('.ms-exp > .ms-dica'), pg.inner_text('.ms-exp')
         # simula outra exportação grande para seguir testando a troca de filtro durante a continuação
@@ -99,6 +99,14 @@ with sync_playwright() as p:
         assert pedidos[n].get('excluir') == '8', pedidos[n]
         pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(700)
         assert pedidos[-1].get('apos') == '55' and pedidos[-1].get('excluir') == '8', pedidos[-1]
+        # 6) Anonimizar: vai no pedido e continua na parte seguinte (com o mesmo teto)
+        pg.locator('.ms-exp input[name=anon]').check(); assert pg.locator('.ms-exp-cont').is_hidden()
+        n = len(pedidos); pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_selector('.ms-exp-cont:not([hidden])')
+        assert pedidos[n].get('anon') == '1' and 'teto' not in pedidos[n], pedidos[n]
+        assert pg.locator('.ms-exp input[name=anon]').is_checked()
+        pg.locator('.ms-exp button[type=submit]').click(); pg.wait_for_timeout(700)
+        assert pedidos[-1].get('anon') == '1' and pedidos[-1].get('teto') == '777' and pedidos[-1].get('apos') == '55', pedidos[-1]
+        if width == 390: pg.screenshot(path=str(OUT / 'anonimizar-390.png'))
         # axe na gaveta
         pg.add_script_tag(path=str(Path(__file__).with_name('axe.min.js')))
         v = pg.evaluate("async()=>{const r=await axe.run(document.querySelector('.ms-gaveta'));return r.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>v.id)}")
