@@ -312,6 +312,27 @@ const dia = (n) => new Date(Date.now() - n * 864e5).toISOString();
   chk('painel mostra progresso de cada uma, divergência e idade do estoque', pn.j.ok && pn.j.progresso.length === 2 && pn.j.divergencia30.divergentes === 1 && pn.j.idade && pn.j.idade.ate30 + pn.j.idade.ate60 + pn.j.idade.ate90 + pn.j.idade.mais90 === 70, pn.j);
   chk('resumo preserva progresso, divergência e pedidos do painel completo', ['progresso', 'divergencia30', 'pedidos', 'fornecedores'].every(k => JSON.stringify(resumoPainel.j[k]) === JSON.stringify(pn.j[k])) && !pn.j.detalhesPendentes);
   chk('funcionária não abre o painel', (await A(IARA, 'GET', '/esteira/painel')).r.status === 403);
+  // 8.12.0 (AUD-0008/0012): triagem e passagem de turno, só leitura e só Admin total
+  {
+    const hojeT = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), ha = (d) => new Date(Date.now() - d * 864e5).toISOString();
+    await env.DB.prepare("INSERT INTO est_tarefa (produto, tipo, titulo, status, origem, criada_em) VALUES ('TRI-F1','foto','Foto nova','pendente','reativacao',?), ('TRI-F2','foto','Fotos pedidas','pendente','pedido_fotos',?)").bind(ha(10), ha(1)).run();
+    await env.DB.prepare("INSERT INTO est_conf (produto, data, por, achou, estoque_antes, estoque_depois, divergiu, em) VALUES ('TRI-1',?,'x',0,'',NULL,1,?), ('TRI-2',?,'x',1,'3','5',1,?), ('TRI-3',?,'x',1,'','2',1,?), ('TRI-4',?,'x',0,'',NULL,1,?), ('TRI-4',?,'x',1,'2','2',0,?)")
+      .bind(hojeT, ha(0.01), hojeT, ha(0.01), hojeT, ha(0.01), hojeT, ha(0.02), hojeT, ha(0.005)).run();
+    const nT = async () => [(await env.DB.prepare('SELECT COUNT(*) AS n FROM est_tarefa').first()).n, (await env.DB.prepare('SELECT COUNT(*) AS n FROM est_conf').first()).n];
+    const antesT = await nT();
+    const tri = (await A(PABLO, 'GET', '/esteira/painel')).j.triagem;
+    const reat = tri && tri.fotos.origens.find((o) => o.origem === 'reativacao'), itF = tri ? tri.fotos.itens.map((x) => x.produto) : [];
+    chk('triagem: fotos por origem e idade, mais antigas primeiro', !!tri && tri.fotos.velhas >= 1 && reat && reat.velhas >= 1 && reat.rotulo === 'Reativação' && itF.indexOf('TRI-F1') !== -1 && itF.indexOf('TRI-F1') < itF.indexOf('TRI-F2'), tri && tri.fotos);
+    const tipoDe = (id) => ((tri && tri.conferencias.itens.find((x) => x.produto === id)) || {}).tipo;
+    chk('triagem: conferências separadas em não achei / estoque diferente / tamanho ou cor', tipoDe('TRI-1') === 'naoachou' && tipoDe('TRI-2') === 'estoque' && tipoDe('TRI-3') === 'grade', tri && tri.conferencias.itens.slice(0, 6));
+    chk('triagem: produto conferido de novo sem problema sai da lista', tipoDe('TRI-4') === undefined);
+    chk('triagem: contagens batem com a lista', tri.conferencias.naoachou + tri.conferencias.estoque + tri.conferencias.grade === tri.conferencias.itens.length);
+    const tu = await A(PABLO, 'GET', '/esteira/turno');
+    chk('passagem de turno: Admin total recebe só contagens', tu.j.ok && tu.j.fotosVelhas >= 1 && tu.j.naoAchou >= 1 && ['esperando', 'semDono', 'retornos', 'incertas'].every((k) => k in tu.j) && !JSON.stringify(tu.j).includes('TRI-'), tu.j);
+    chk('passagem de turno: funcionária não acessa', (await A(IARA, 'GET', '/esteira/turno')).r.status === 403);
+    chk('triagem e turno não gravam nada', JSON.stringify(await nT()) === JSON.stringify(antesT));
+    await env.DB.prepare("DELETE FROM est_tarefa WHERE produto LIKE 'TRI-%'").run(); await env.DB.prepare("DELETE FROM est_conf WHERE produto LIKE 'TRI-%'").run();
+  }
   const rf = await A(PABLO, 'POST', '/esteira/refazer-hoje');
   chk('refazer hoje mantém a lista já começada', rf.j.ok && rf.j.mantidas === 1, rf.j);
 

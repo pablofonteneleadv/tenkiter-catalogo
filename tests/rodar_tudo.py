@@ -218,7 +218,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("mensagens_transcricao_ui.py", lambda o: "FALHAS=0" in o),   # 8.10.0: transcrição embaixo do áudio, botão Transcrever
     ("nav_sessao_trocada_ui.py", lambda o: "FALHAS=0" in o),
     ("lote_sessao_fora_url.py", lambda o: "8 ok" in o),          # 8.11.0 (AUD-0006): edição em lote sem sessão no endereço
-    ("treinamentos_troca_conta.py", lambda o: "FALHAS=0" in o),  # 8.11.0 (AUD-0007): resposta atrasada de outra conta descartada   # 8.9.1 (AUD-0005): resposta de sessão atrasada não grava permissões da conta anterior   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
+    ("treinamentos_troca_conta.py", lambda o: "FALHAS=0" in o),
+    ("passagem_turno_ui.py", lambda o: "FALHAS=0" in o),        # 8.12.0 (AUD-0012): só Admin total vê; sem troca ao carregar  # 8.11.0 (AUD-0007): resposta atrasada de outra conta descartada   # 8.9.1 (AUD-0005): resposta de sessão atrasada não grava permissões da conta anterior   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
     ("postagens_fila_midia.py", lambda o: "OK 320" in o),
     ("postagens_fila_midia_cards.py", lambda o: "FALHAS=0" in o),   # v7.48.2: Por mídia em cards recolhidos, miniatura real/placeholder, estado preservado
     ("postagens_zap_proativo_ui.py", lambda o: "FALHAS=0" in o),    # v7.48.3: Por canal por perna, barra de ações da mídia, sem confirmação, Já postadas com filtros

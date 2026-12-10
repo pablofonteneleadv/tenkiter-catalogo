@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.12.0 — Triagem no Painel da Esteira e passagem de turno na Gestão (só Admin total, só leitura)
+
+- **Triagem (AUD-0008):** novo cartão no Painel da Esteira (que já é só do Admin total). "Fotos para fazer" com filtros Mais de 7 dias, por origem (Reativação, Pedida…) e Todas, das mais antigas para as mais novas; "Conferências para resolver" com o último registro de cada produto em 30 dias, separado em Não achei na loja, Estoque diferente e Tamanho ou cor mudou. Só filtra e abre o cadastro: não grava, não muda estoque, e estoque vazio continua "não informado".
+- **Passagem de turno (AUD-0012):** cartão na Gestão só para o Admin total, com conversas esperando (e sem dono), retornos das próximas 12 h, envios sem confirmação em 24 h, fotos com mais de 7 dias e produtos "não achei". Só contagens das filas existentes (rota `/esteira/turno`, barrada no servidor para quem não é Admin total); sem fila nova e sem texto de conversa. Mostra o último resultado guardado na hora e só redesenha se mudou.
+- **Piloto de padrão (3B):** os dois cartões novos usam alvo de toque de 44 px, foco visível e estado marcado nos filtros. Telas do funcionário não mudaram.
+- Testes: `worker_esteira.js` 302 ok (7 novos: triagem por origem/idade/tipo, produto reconferido sai, turno só Admin total, nada gravado), `esteira_ui.py` 323 ok (6 novos em 390 e 1440), `passagem_turno_ui.py` novo (16 ok: Admin vê, demais não veem nem pedem, segunda abertura sem esperar o servidor).
+
 ## 8.11.0 — Relatório semanal de 09/12: sessão fora do endereço, Treinamentos por conta e envios sem repetição
 
 - **Edição em lote (AUD-0006, P0 preventivo):** o atalho do catálogo levava a sessão e o telefone no endereço do Admin, e o Admin adotava essa sessão. Agora o endereço leva só a seleção e a ação; o Admin apaga parâmetros antigos de sessão logo ao abrir (sem adotar nem guardar) e só age depois da sessão validada, com a lista carregada, com ação da lista permitida e visível para a conta. "Marcar novidade" (grava direto) pede confirmação.

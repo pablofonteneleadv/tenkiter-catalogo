@@ -259,6 +259,11 @@
     "tests/treinamentos_troca_conta.py": [
       "treinamentos"
     ],
+    "tests/passagem_turno_ui.py": [
+      "catalogo",
+      "esteira",
+      "mensagens"
+    ],
     "tests/mensagens_grupos_busca_ui.py": [
       "mensagens"
     ],
