@@ -83,6 +83,11 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
   .chip.ok { background:var(--verde-fundo); color:var(--verde); border-color:transparent; }
   .chip.al { background:var(--alerta-fundo); color:var(--alerta); border-color:transparent; }
   .chip.er { background:var(--vermelho-fundo); color:var(--vermelho); border-color:transparent; }
+  /* 8.12.0: Triagem do Painel (só Admin total). Filtros com alvo de toque de 44 px e estado marcado visível. */
+  #painel-triagem .filtros { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 4px; }
+  #painel-triagem .filtros .bt { min-height:44px; padding:0 14px; font-size:.9rem; }
+  #painel-triagem .filtros .bt[aria-pressed="true"] { background:var(--preto); color:#fff; border-color:var(--preto); }
+  #painel-triagem .filtros .bt:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
   .funcao { border-left:4px solid var(--laranja); }
   .funcao p { margin:0; white-space:pre-wrap; }
   button.bt, a.bt { min-height:48px; border-radius:999px; border:1px solid var(--linha); background:var(--areia); color:var(--preto); font:700 .95rem "Inter",sans-serif; padding:0 18px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
@@ -2554,6 +2559,41 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
     l.append(pid ? fotoPeca(pid, x.foto, x.nome, 'mini') : foto(x.foto), t); it.append(l); if (acoesEl) it.append(acoesEl);
     return it;
   }
+  /* 8.12.0 (AUD-0008): Triagem só de leitura no Painel (Admin total). Fotos pendentes por origem e idade, mais antigas
+   * primeiro; conferências cujo último registro ficou com problema, por tipo. Nada aqui grava: só filtra e abre o cadastro. */
+  function cartaoTriagem_(tri, parcial) {
+    const c = el('div', 'card'); c.id = 'painel-triagem'; c.append(el('h2', '', 'Triagem'));
+    if (!tri) { const p = el('p', 'muted', 'Não consegui montar a triagem agora. Atualize o Painel em instantes.'); p.setAttribute('role', 'status'); c.append(p); return c; }
+    const editar = (id, nome) => { const ac = el('div', 'ficha-acoes'), e = el('a', 'bt leve editar-cadastro', 'Editar produto'); e.href = linkCadastro(id); e.target = '_blank'; e.rel = 'noopener'; e.setAttribute('aria-label', 'Editar ' + (nome || 'o produto') + ' no cadastro da Gestão (abre outra aba)'); ac.append(e); return ac; };
+    const secao = (titulo, nota, filtros, inicial, itensDe, linha, vazio) => {
+      c.append(el('h3', '', titulo)); if (nota) c.append(el('p', 'muted', nota));
+      const barra = el('div', 'filtros'); barra.setAttribute('role', 'group'); barra.setAttribute('aria-label', 'Filtrar ' + titulo.toLowerCase());
+      const lista = el('div', 'triagem-lista'); let atual = inicial;
+      const desenhar = () => {
+        barra.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === atual)));
+        if (parcial) { lista.replaceChildren(el('p', 'muted', 'Os produtos aparecem quando os detalhes do catálogo terminarem de carregar.')); return; }
+        const itens = itensDe(atual), total = (filtros.find((f) => f[0] === atual) || [0, 0, 0])[2];
+        lista.replaceChildren(...(itens.length ? itens.slice(0, 15).map(linha) : [el('p', 'muted', vazio)]));
+        if (total > Math.min(15, itens.length)) lista.append(el('p', 'muted', 'Mostrando ' + Math.min(15, itens.length) + ' de ' + total + ', as mais antigas primeiro.'));
+      };
+      filtros.forEach(([f, rot, n]) => { const b = bt(rot + ' (' + n + ')', 'leve', () => { atual = f; desenhar(); }); b.dataset.f = f; barra.append(b); });
+      c.append(barra, lista); desenhar();
+    };
+    const fo = tri.fotos || { total: 0, velhas: 0, origens: [], itens: [] };
+    const fFotos = [['velhas', 'Mais de 7 dias', fo.velhas]].concat((fo.origens || []).filter((o) => o.n).map((o) => ['o:' + o.origem, o.rotulo, o.n]), [['todas', 'Todas', fo.total]]);
+    secao('Fotos para fazer', plural(fo.total, 'foto pendente', 'fotos pendentes') + ' · ' + fo.velhas + ' com mais de 7 dias.', fFotos, fo.velhas ? 'velhas' : 'todas',
+      (f) => (fo.itens || []).filter((x) => f === 'todas' || (f === 'velhas' ? x.dias != null && x.dias >= 7 : 'o:' + x.origem === f)),
+      (x) => linhaPeca({ produto: x.produto, nome: x.nome, foto: x.foto }, [x.codigo, x.rotulo, x.dias != null ? 'há ' + plural(x.dias, 'dia', 'dias') : ''].filter(Boolean).join(' · '), editar(x.produto, x.nome)),
+      'Nenhuma foto pendente neste filtro.');
+    const cf = tri.conferencias || { naoachou: 0, estoque: 0, grade: 0, itens: [] };
+    secao('Conferências para resolver', 'Último registro de cada produto nos últimos 30 dias. Estoque vazio no site é "não informado", não zero.',
+      [['naoachou', 'Não achei na loja', cf.naoachou], ['estoque', 'Estoque diferente', cf.estoque], ['grade', 'Tamanho ou cor mudou', cf.grade]],
+      cf.naoachou ? 'naoachou' : cf.estoque ? 'estoque' : 'grade',
+      (f) => (cf.itens || []).filter((x) => x.tipo === f),
+      (x) => linhaPeca({ produto: x.produto, nome: x.nome, foto: x.foto }, [x.codigo, x.data ? 'conferida em ' + diaBR(x.data) : ''].filter(Boolean).join(' · '), editar(x.produto, x.nome)),
+      'Nenhuma conferência com esse problema.');
+    return c;
+  }
   async function telaPainel(pre) {
     versaoTela++;
     const vista=fluidez.preparar('painel','Carregando o painel…'),app=vista.app;
@@ -2626,6 +2666,7 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
     ped.aprovar.forEach((x) => c2.append(pedLinha(x, ['esperando sua aprovação', x.conferido_por ? 'conferido por ' + x.conferido_por : '', plural(x.itens, 'item', 'itens')].filter(Boolean).join(' · '))));
     if (ped.aCaminho.length || ped.aprovar.length) c2.append(acoes(bt('Ver pedidos', 'prim', () => irAba('pedidos'))));
     app.append(c2);
+    app.append(cartaoTriagem_(r.triagem, parcial));   // 8.12.0 (AUD-0008): só leitura
     // 3) reativação de peças paradas
     const ra = r.reativacao;
     const c3 = el('div', 'card'); c3.id = 'painel-paradas'; c3.append(el('h2', '', 'Produtos paradas'));

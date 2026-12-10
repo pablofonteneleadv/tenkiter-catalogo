@@ -27,7 +27,9 @@ function d1() {
     async list(o={}){const keys=[...objs.keys()].filter(k=>k.startsWith(o.prefix||'')).sort(),lim=o.limit||1000;const from=o.cursor?keys.findIndex(k=>k>o.cursor):0;const chosen=keys.slice(Math.max(0,from),Math.max(0,from)+lim);return {objects:chosen.map(k=>({key:k,size:objs.get(k).length,uploaded:tempDatas.get(k)||new Date(),customMetadata:r2meta.get(k)?.customMetadata||{}})),truncated:keys.length>Math.max(0,from)+lim,cursor:chosen.at(-1)};}
   };
   const tempDatas = new Map();
-  const KV = { async get(k, t) { const v = kv.get(k); return v === undefined ? null : (t === 'json' ? JSON.parse(v) : v); }, async put(k, v) { kv.set(k, String(v)); }, async delete(k) { kv.delete(k); } };
+  const kvMeta = new Map();   // 8.12.0: metadados do KV (link de download do app)
+  const KV = { async get(k, t) { const v = kv.get(k); return v === undefined ? null : (t === 'json' ? JSON.parse(v) : v); }, async put(k, v, o) { kv.set(k, String(v)); if (o && o.metadata) kvMeta.set(k, o.metadata); }, async delete(k) { kv.delete(k); kvMeta.delete(k); },
+    async getWithMetadata(k, o) { const v = kv.get(k); if (v === undefined) return { value: null, metadata: null }; return { value: o && o.type === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v, metadata: kvMeta.get(k) || null }; } };
   const TOKEN = 'IGQVJ_TOKEN_INVENTADO_PARA_TESTE_1234567890';
   // ---- Instagram falso ----
   const GEMINI_OK = 'AIzaINVENTADA_PARA_TESTE_1234567890abcd'; let gemChamadas = [], gemModo = 'ok', gemTexto = '';
@@ -284,6 +286,18 @@ function d1() {
   chk('filtro por dia', (await bruto('canal=whatsapp1&formato=csv&de=2020-01-01&ate=2020-01-02')).t.split('\r\n').length === 2);
   chk('canal inválido na exportação: 400', (await A('GET', '/msg/exportar?canal=xx')).r.status === 400);
   chk('exportar exige Admin total (sem sessão: 401)', (await w.fetch(ped('GET', '/msg/exportar?formato=csv', ''), env, {})).status === 401);
+  // 8.12.0: app Android — link de uso único em vez do arquivo (o WebView não baixa blob)
+  {
+    const lk = await bruto('canal=whatsapp1&formato=csv&link=1'), lj = JSON.parse(lk.t);
+    const tkn = (/[?&]t=([a-f0-9]{48})$/.exec(lj.url || '') || [])[1];
+    chk('app: exportar com link=1 devolve link de uso único (sem o arquivo no corpo) e mantém os totais', lk.r.status === 200 && lj.ok && !!tkn && lj.url.startsWith('https://ig.test/msg/exportar/baixar?t=') && lk.r.headers.get('X-TK-Total') !== null && !lk.r.headers.get('Content-Disposition'), [lk.r.status, lj]);
+    const igual = (await bruto('canal=whatsapp1&formato=csv')).t;
+    const b1 = await w.fetch(new Request(lj.url), env, {}), t1 = await b1.text();
+    chk('app: o link baixa sem sessão, como anexo, o mesmo conteúdo da exportação', b1.status === 200 && /attachment; filename="[^"]+\.csv"/.test(b1.headers.get('Content-Disposition') || '') && b1.headers.get('Cache-Control') === 'no-store' && t1.replace(/^﻿/, '') === igual.replace(/^﻿/, ''), [b1.status, b1.headers.get('Content-Disposition')]);
+    chk('app: o link vale uma vez só (segunda vez: 410 em português)', (await w.fetch(new Request(lj.url), env, {})).status === 410);
+    chk('app: link inventado ou malformado: 404', (await w.fetch(new Request('https://ig.test/msg/exportar/baixar?t=' + 'a'.repeat(48)), env, {})).status === 410 && (await w.fetch(new Request('https://ig.test/msg/exportar/baixar?t=xyz'), env, {})).status === 404);
+    chk('app: pedir o link também exige Admin total (sem sessão: 401)', (await w.fetch(ped('GET', '/msg/exportar?formato=csv&link=1', ''), env, {})).status === 401);
+  }
   // 7.99.0 (pedido do Pablo): exportar só os grupos da gestão, tirando o Grupo Clientes
   const lg = (await A('GET', '/msg/exportar/grupos')).j;
   const gCli = (lg.grupos || []).find((g) => g.nome === 'Clientes TK');

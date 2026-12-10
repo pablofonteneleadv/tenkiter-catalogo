@@ -58,6 +58,13 @@ def instalar(ctx, admin=True, familia=False):
     st["lista_corpos"] = []; st["dispensados"] = []; st["seq5"] = 6000
     def parada(k, dias, degrau): return {"produto": str(8000 + k), "ids": [str(8000 + k)], "familia": "", "nome": f"Vestido parado {k}", "codigo": f"TK-{8000 + k}", "foto": "", "categoria": "Vestidos", "estoque": 2, "dias": dias, "degrau": degrau}
     PARADAS = [parada(1, 112, 3), parada(2, 95, 3), parada(3, 71, 2), parada(4, 64, 2)]
+    # 8.12.0: triagem só de leitura do Painel (fotos por origem/idade e conferências por tipo)
+    TRIAGEM5 = {"fotos": {"total": 3, "velhas": 2, "origens": [{"origem": "reativacao", "rotulo": "Reativação", "n": 2, "velhas": 2}, {"origem": "pedido_fotos", "rotulo": "Pedida", "n": 1, "velhas": 0}],
+                          "itens": [{"id": 1, "produto": "7001", "origem": "reativacao", "rotulo": "Reativação", "criada_em": "2026-10-20T09:00:00Z", "dias": 12, "nome": "Blusa Reativada", "codigo": "TK-7001", "foto": ""},
+                                    {"id": 2, "produto": "7002", "origem": "reativacao", "rotulo": "Reativação", "criada_em": "2026-10-22T09:00:00Z", "dias": 10, "nome": "Saia Reativada", "codigo": "TK-7002", "foto": ""},
+                                    {"id": 3, "produto": "7003", "origem": "pedido_fotos", "rotulo": "Pedida", "criada_em": "2026-10-31T09:00:00Z", "dias": 1, "nome": "Cropped Pedido", "codigo": "TK-7003", "foto": ""}]},
+                "conferencias": {"naoachou": 1, "estoque": 1, "grade": 0, "itens": [{"produto": "7101", "data": "2026-10-30", "tipo": "naoachou", "nome": "Vestido Sumido", "codigo": "TK-7101", "foto": ""},
+                                                                                {"produto": "7102", "data": "2026-10-29", "tipo": "estoque", "nome": "Short Contado", "codigo": "TK-7102", "foto": ""}]}}
     def painel5():
         listas = []
         for w, its in st["listas5"].items():
@@ -294,7 +301,7 @@ def instalar(ctx, admin=True, familia=False):
                 b = json.loads(req.post_data or "{}"); st["aceitos"].append(b["id"]); st["prep"].pop(b["id"], None)
                 return route.fulfill(json={"ok": True, "dispensadas": 3})
             if not admin: return route.fulfill(status=403, json={"ok": False, "erro": "Só o administrador total acessa esta parte da Esteira."})
-            if path == "/esteira/painel": return route.fulfill(json=painel5())
+            if path == "/esteira/painel": return route.fulfill(json={**painel5(), "triagem": TRIAGEM5})
             if path.startswith("/esteira/lista/"): s_, d = lista5(req, path); return route.fulfill(status=s_, json=d)
             if path == "/esteira/reativacao/dispensar": b = json.loads(req.post_data or "{}"); st["dispensados"] += b.get("ids", []); return route.fulfill(json={"ok": True, "ate": "2026-12-01T12:00:00Z"})
             if path == "/esteira/config" and req.method == "GET":
@@ -428,6 +435,18 @@ with sync_playwright() as p:
         # Admin total
         pg.click("nav.abas button[data-aba=painel]"); pg.wait_for_selector("text=Conferência de hoje")
         chk(f"{w}: painel mostra progresso, diferença e idade", all(x in pg.inner_text("main") for x in ["12/20", "3 de 40", "mais de 90 dias"]))
+        # 8.12.0: triagem (só leitura) — filtros por idade/origem e por tipo de problema, alvos de 44 px, sem rolagem lateral
+        tri = pg.locator("#painel-triagem"); tri.wait_for(timeout=6000)
+        txt = tri.inner_text()
+        chk(f"{w}: triagem abre nas fotos com mais de 7 dias, mais antigas primeiro", "Mais de 7 dias (2)" in txt and txt.index("Blusa Reativada") < txt.index("Saia Reativada") and "Cropped Pedido" not in txt, txt[:400])
+        tri.locator("button[data-f='o:pedido_fotos']").click()
+        chk(f"{w}: filtro Pedida mostra só o pedido de fotos e marca o filtro", "Cropped Pedido" in tri.inner_text() and "Blusa Reativada" not in tri.inner_text() and tri.locator("button[data-f='o:pedido_fotos']").get_attribute("aria-pressed") == "true")
+        chk(f"{w}: conferências separadas por tipo", "Vestido Sumido" in tri.inner_text() and "Short Contado" not in tri.inner_text() and "Tamanho ou cor mudou (0)" in tri.inner_text())
+        tri.locator("button[data-f='estoque']").click()
+        chk(f"{w}: filtro Estoque diferente troca a lista", "Short Contado" in tri.inner_text() and "Vestido Sumido" not in tri.inner_text())
+        alvosT = tri.evaluate("t=>[...t.querySelectorAll('button,a.bt')].filter(b=>b.getClientRects().length).map(b=>{const r=b.getBoundingClientRect();return Math.min(r.width,r.height)})")
+        chk(f"{w}: triagem com alvos de pelo menos 44 px e sem rolagem lateral", all(x >= 43.5 for x in alvosT) and pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), alvosT)
+        chk(f"{w}: Editar produto da triagem abre o cadastro em outra aba", tri.locator("a.editar-cadastro").first.get_attribute("href").startswith("admin.html?editar=") and tri.locator("a.editar-cadastro").first.get_attribute("target") == "_blank")
         pg.click("nav.abas button[data-aba=config]"); pg.wait_for_selector("text=Incluir pessoa")
         chk(f"{w}: configurações com equipe, escala de hoje, padrão e regras", all(x in pg.inner_text("main") for x in ["Equipe", "Escala de hoje", "Padrão da semana", "Pesos da escolha"]))
         pg.fill("#eq-nome", "Clarice"); pg.fill("#eq-whats", "123"); pg.click("text=Incluir na equipe"); pg.wait_for_timeout(300)

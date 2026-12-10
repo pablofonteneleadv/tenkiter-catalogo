@@ -8016,6 +8016,16 @@ export default {
     if (url.pathname === '/familias') { try { return await rotaFamiliasPublica_(env, req, h); } catch (e) { return J({ ok: false, erro: 'As famílias de peças não responderam agora.' }, 503); } }   // v7.44.0: pública, sem sessão
     if (url.pathname === '/cliente/foto') { try { const rc = await rotasFotosCliente(env, req, url, J); if (rc) return rc; } catch (e) { return J({ ok: false, erro: 'Não foi possível enviar agora. Tente de novo.' }, 500); } }
     if (url.pathname === '/cv/ig-perfil') { try { return await rotaIgPerfil_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui ver o perfil agora.' }, 503); } }   // v7.96.0: pública (candidata digitando o @)
+    // 8.12.0: retirada do arquivo exportado no app Android (o WebView não baixa blob). Link de uso único, 10 min, guardado só no KV.
+    if (url.pathname === '/msg/exportar/baixar' && req.method === 'GET') {
+      const t = String(url.searchParams.get('t') || '');
+      if (!/^[a-f0-9]{48}$/.test(t)) return new Response('Link inválido.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      const g = await env.CACHE.getWithMetadata('expt:' + t, { type: 'arrayBuffer' });
+      if (!g || !g.value) return new Response('Este link de download já foi usado ou venceu. Gere o arquivo de novo.', { status: 410, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      await env.CACHE.delete('expt:' + t);
+      const m = g.metadata || {}, nome = String(m.nome || 'mensagens.txt').replace(/[^A-Za-z0-9._-]/g, '_');
+      return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
+    }
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {
@@ -8744,6 +8754,12 @@ export default {
         const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('X-TK-Parte', String(x.parte || 1)); if (x.teto) h2.set('X-TK-Teto', String(x.teto));
         if (x.parou) { h2.set('X-TK-Parou', String(x.parou.id)); h2.set('X-TK-Parou-Rotulo', encodeURIComponent(x.parou.rotulo)); h2.set('X-TK-Faltam', String(x.parou.faltam)); }
         h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam, X-TK-Teto');
+        if (url.searchParams.get('link') === '1') {   // 8.12.0: app Android — devolve um link de uso único (10 min) que o navegador do celular baixa
+          const tk = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+          await env.CACHE.put('expt:' + tk, x.corpo, { expirationTtl: 600, metadata: { nome: x.nome, tipo: x.tipo } });
+          h2.set('Content-Type', 'application/json; charset=utf-8'); h2.delete('Content-Disposition');
+          return new Response(JSON.stringify({ ok: true, url: url.origin + '/msg/exportar/baixar?t=' + tk, nome: x.nome }), { status: 200, headers: h2 });
+        }
         return new Response(x.corpo, { status: 200, headers: h2 });
       }
       if (p === '/msg/metricas' && req.method === 'GET') {
@@ -8923,6 +8939,41 @@ function estModelos_(lista) {                                          // limpa 
   return out.length ? out : null;
 }
 const estHoje_ = (ms) => new Date((ms || Date.now()) - 3 * 3600e3).toISOString().slice(0, 10);                 // America/Fortaleza (UTC-3)
+
+/* 8.12.0 (AUD-0008): triagem SÓ DE LEITURA para o Admin total no Painel da Esteira. Fotos pendentes por origem e idade
+ * (mais antigas primeiro) e conferências cujo ÚLTIMO registro do produto (30 dias) ficou com problema, separadas em
+ * "não achei", "estoque diferente" e "tamanho/cor mudou". Não grava nada e não muda estoque. Estoque vazio = não informado. */
+const EST_ORIGEM_FOTO_ = { reativacao: 'Reativação', pedido_fotos: 'Pedida', conferencia: 'Conferência', preparacao: 'Preparação', avulsa: 'Avulsa' };
+async function estTriagem_(env, ag, porId) {
+  const lim7 = new Date(ag - 7 * 864e5).toISOString(), desde = estHoje_(ag - 30 * 864e5);
+  const [fo, fl, cf] = await Promise.all([
+    env.DB.prepare("SELECT origem, COUNT(*) AS n, SUM(CASE WHEN criada_em < ? THEN 1 ELSE 0 END) AS velhas FROM est_tarefa WHERE status='pendente' AND tipo='foto' GROUP BY origem").bind(lim7).all(),
+    env.DB.prepare("SELECT id, produto, origem, criada_em FROM est_tarefa WHERE status='pendente' AND tipo='foto' ORDER BY criada_em, id LIMIT 80").all(),
+    env.DB.prepare("SELECT c.produto, c.data, c.achou, c.estoque_antes AS antes, c.estoque_depois AS depois FROM est_conf c JOIN (SELECT produto, MAX(id) AS mid FROM est_conf WHERE data>=? GROUP BY produto) u ON u.mid=c.id WHERE c.divergiu=1 ORDER BY c.id DESC LIMIT 300").bind(desde).all(),
+  ]);
+  const vestir = (id) => { const c = (porId && porId.get(String(id))) || {}; return { nome: String(c.nome || ''), codigo: String(c.codigo || ''), foto: String(c.foto || '') }; };
+  const origens = (fo.results || []).map((r) => ({ origem: String(r.origem || ''), rotulo: EST_ORIGEM_FOTO_[r.origem] || 'Outra', n: Number(r.n) || 0, velhas: Number(r.velhas) || 0 }));
+  const fotos = { total: origens.reduce((a, x) => a + x.n, 0), velhas: origens.reduce((a, x) => a + x.velhas, 0), origens,
+    itens: (fl.results || []).map((t) => { const d = estDias_(t.criada_em, ag); return { id: t.id, produto: String(t.produto), origem: String(t.origem || ''), rotulo: EST_ORIGEM_FOTO_[t.origem] || 'Outra', criada_em: String(t.criada_em || ''), dias: d == null ? null : Math.floor(d), ...vestir(t.produto) }; }) };
+  const txt = (v) => (v == null ? '' : String(v).trim());
+  const tipoConf = (c) => !c.achou ? 'naoachou' : (txt(c.antes) !== '' && txt(c.depois) !== '' && Number(c.antes) !== Number(c.depois)) ? 'estoque' : 'grade';
+  const confs = (cf.results || []).map((c) => ({ produto: String(c.produto), data: String(c.data || ''), tipo: tipoConf(c), ...vestir(c.produto) }));
+  const conferencias = { naoachou: confs.filter((x) => x.tipo === 'naoachou').length, estoque: confs.filter((x) => x.tipo === 'estoque').length, grade: confs.filter((x) => x.tipo === 'grade').length, itens: confs.slice(0, 120) };
+  return { fotos, conferencias };
+}
+/* 8.12.0 (AUD-0012): passagem de turno SÓ DE LEITURA (Admin total). Só contagens das filas que já existem; não copia texto de conversa. */
+async function estTurno_(env, ag) {
+  const um = (sql, ...b) => env.DB.prepare(sql).bind(...b).first().then((r) => (r && r.n != null ? Number(r.n) : 0)).catch(() => null);
+  const [conv, retornos, incertas, fotosVelhas, naoAchou] = await Promise.all([
+    env.DB.prepare("SELECT canal, COUNT(*) AS n, SUM(CASE WHEN dono IS NULL OR dono='' THEN 1 ELSE 0 END) AS sem FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND ult_dir='entrada' GROUP BY canal").all().then((r) => r.results || []).catch(() => null),
+    um("SELECT COUNT(*) AS n FROM msg_conversa WHERE encerrada_em='' AND retorno_em<>'' AND retorno_em<=?", new Date(ag + 12 * 3600e3).toISOString()),
+    um("SELECT COUNT(*) AS n FROM msg_mensagem WHERE direcao='saida' AND status='incerta' AND enviada_em>=?", new Date(ag - 864e5).toISOString()),
+    um("SELECT COUNT(*) AS n FROM est_tarefa WHERE status='pendente' AND tipo='foto' AND criada_em<?", new Date(ag - 7 * 864e5).toISOString()),
+    um("SELECT COUNT(*) AS n FROM est_conf c JOIN (SELECT produto, MAX(id) AS mid FROM est_conf WHERE data>=? GROUP BY produto) u ON u.mid=c.id WHERE c.achou=0", estHoje_(ag - 30 * 864e5)),
+  ]);
+  const esperando = conv ? conv.reduce((a, r) => a + (Number(r.n) || 0), 0) : null, semDono = conv ? conv.reduce((a, r) => a + (Number(r.sem) || 0), 0) : null;
+  return { ok: true, em: new Date(ag).toISOString(), esperando, semDono, retornos, incertas, fotosVelhas, naoAchou };
+}
 const estDiaSemana_ = (data) => new Date(data + 'T12:00:00Z').getUTCDay();
 const estDias_ = (iso, agoraMs) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.max(0, ((agoraMs || Date.now()) - t) / 864e5) : null; };
 const estFone_ = (s) => String(s || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 13);
@@ -10386,6 +10437,7 @@ async function rotasEsteira_(env, req, url, J, perms, medir = (_, executar) => e
   }
   // ---- daqui para baixo: só Admin total ----
   if (!admin) return J({ ok: false, erro: p.startsWith('/esteira/fornecedores') ? 'Só o administrador total cuida do cadastro de fornecedores.' : 'Só o administrador total acessa esta parte da Esteira.' }, 403);
+  if (p === '/esteira/turno' && req.method === 'GET') return J(await estTurno_(env, Date.now()));
   // ---- v7.48.0: cadastro de fornecedores (mesma permissão de quem monta os pedidos: Admin total) ----
   if (p === '/esteira/fornecedores' && req.method === 'GET') {
     const rows = (await env.DB.prepare('SELECT f.*, (SELECT COUNT(*) FROM est_pedido p WHERE p.fornecedor_id=f.id) AS pedidos FROM est_fornecedor f WHERE f.ativo=1 ORDER BY f.nome COLLATE NOCASE').all()).results || [];
@@ -10516,7 +10568,8 @@ async function rotasEsteira_(env, req, url, J, perms, medir = (_, executar) => e
       };
     }
     const progresso = [...progressoPorPessoa].map(([whats, contagem]) => ({ whats, nome: nomeDe(whats), ...contagem }));
-    return J({ ok: true, data, progresso, divergencia30: { conferencias: div ? div.n : 0, divergentes: div ? (div.d || 0) : 0 }, idade: faixas,
+    const triagem = await estTriagem_(env, ag, porId).catch(() => null);   // 8.12.0: só leitura; falha não derruba o Painel
+    return J({ ok: true, data, progresso, triagem, divergencia30: { conferencias: div ? div.n : 0, divergentes: div ? (div.d || 0) : 0 }, idade: faixas,
       focoCategoria: cfg.focoCategoria, listas, categorias: catalogo ? estCategorias_(catalogo) : [], semSite, esperandoAceitar, pedidos, fornecedores, reativacao, ...(resumo ? { detalhesPendentes: true } : {}), ...(listasIndisponiveis ? { listasIndisponiveis } : {}) });
   }
   // ---- v7.45.0: o gestor altera a lista do dia de uma pessoa (item já conferido não sai) ----

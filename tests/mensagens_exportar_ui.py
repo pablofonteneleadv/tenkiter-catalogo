@@ -113,5 +113,35 @@ with sync_playwright() as p:
         assert not v, v
         assert not errors, errors
         ctx.close(); print('OK', width, 'Tudo abre filtros, atalhos, De/Até na linha, continuação por parte', flush=True)
+    # 8.12.0: no app Android (WebView não baixa arquivo montado na página) o servidor devolve um link de uso único e a tela mostra "Baixar arquivo"
+    for width, height in [(390, 844)]:
+        ctx = b.new_context(viewport={'width': width, 'height': height}, is_mobile=True, has_touch=True, service_workers='block', accept_downloads=True)
+        ctx.add_init_script(SESSION); ctx.add_init_script('window.TK_MENSAGENS_POLL_MS=400;')
+        ctx.add_init_script("window.TKAndroid = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => '') });")
+        st = install(ctx, perms=PERMS_ALL, versao='4.28'); S = st['ig'].setdefault('msg', mock_msg.novo_estado())
+        pg = ctx.new_page(); errors = []; pg.on('pageerror', lambda e: errors.append(str(e))); pg.on('dialog', lambda d: d.accept())
+        baixados = []; pg.on('download', lambda d: baixados.append(d.suggested_filename))
+        pedidosApp = []
+        def rota_app(route):
+            q = parse_qs(urlparse(route.request.url).query); pedidosApp.append({k: v[0] for k, v in q.items()})
+            route.fulfill(status=200, json={'ok': True, 'url': 'https://ig.test/msg/exportar/baixar?t=' + 'a' * 48, 'nome': 'tenkiter-mensagens.csv'},
+                          headers={'X-TK-Total': '6889', 'X-TK-Cortado': '0', 'X-TK-Parte': '1', 'Access-Control-Expose-Headers': 'X-TK-Total, X-TK-Cortado, X-TK-Parte'})
+        pg.route('**/msg/exportar?*', rota_app)
+        pg.goto(BASE + 'admin.html'); pg.wait_for_timeout(1500); pg.click('#details-ferramentas > summary')
+        pg.locator('#btn-abrir-mensagens').evaluate("e=>e.scrollIntoView({block:'center'})"); pg.click('#btn-abrir-mensagens'); pg.wait_for_selector('#ms-abas .ms-aba')
+        pg.locator('[data-ms=menu-geral]').last.click(); pg.wait_for_selector('.ms-gaveta')
+        pg.get_by_text('Tudo (CSV, três canais)', exact=True).click(); pg.wait_for_selector('.ms-exp')
+        pg.locator('.ms-exp button[type=submit]').click()
+        pg.wait_for_selector('#ms-aviso a.ms-aviso-baixar', timeout=8000)
+        lk = pg.locator('#ms-aviso a.ms-aviso-baixar')
+        assert pedidosApp and pedidosApp[-1].get('link') == '1', pedidosApp
+        assert 'Arquivo pronto (6.889 mensagens)' in pg.inner_text('#ms-aviso'), pg.inner_text('#ms-aviso')
+        assert lk.get_attribute('href').startswith('https://ig.test/msg/exportar/baixar?t=') and lk.get_attribute('target') == '_blank', lk.get_attribute('href')
+        assert lk.bounding_box()['height'] >= 43.5, lk.bounding_box()
+        pg.wait_for_timeout(500); assert not baixados, ('no app não tenta baixar pelo navegador interno', baixados)
+        pg.wait_for_timeout(9500); assert pg.locator('#ms-aviso a.ms-aviso-baixar').count() == 1, 'o botão Baixar arquivo sumiu cedo demais'
+        if width == 390: pg.screenshot(path=str(OUT / 'app-baixar-390.png'))
+        assert not errors, errors
+        ctx.close(); print('OK', width, 'app: link de uso único com botão Baixar arquivo', flush=True)
     b.close()
 print('FALHAS=0')

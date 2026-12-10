@@ -59,6 +59,20 @@ try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token
   .dashboard-card { background: var(--branco); border-radius: 12px; padding: 10px 6px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
   .dashboard-card span { display: block; font-size: 0.64rem; color: #666; }
   .dashboard-card strong { display: block; font-size: 1.2rem; margin-top: 2px; }
+  /* 8.12.0: Passagem de turno (só Admin total; admin-turno.js). Alvo de toque de 44 px, foco visível, sem mudar a paleta. */
+  .passagem-turno { background: var(--branco); border-radius: 12px; padding: 10px 12px; margin: 0 0 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+  .passagem-turno h2 { font-size: 0.95rem; margin: 0; }
+  .passagem-turno .pt-sub { font-size: 0.72rem; color: #666; margin: 2px 0 8px; }
+  .passagem-turno .pt-grade { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  @media (min-width: 720px) { .passagem-turno .pt-grade { grid-template-columns: repeat(5, 1fr); } }
+  .passagem-turno .pt-met { border: 1px solid #eee; border-radius: 10px; padding: 6px 8px; }
+  .passagem-turno .pt-met.quente { border-color: var(--laranja); background: #fff6ea; }
+  .passagem-turno .pt-met strong { display: block; font-size: 1.1rem; }
+  .passagem-turno .pt-met span { display: block; font-size: 0.68rem; color: #555; line-height: 1.25; }
+  .passagem-turno .pt-acoes { display: flex; gap: 8px; margin-top: 8px; }
+  .passagem-turno .pt-bt { flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid #ddd; background: #fff; color: #111; font-weight: 700; font-size: 0.85rem; text-decoration: none; }
+  .passagem-turno .pt-bt.pri { background: var(--laranja); border-color: var(--laranja); }
+  .passagem-turno .pt-bt:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .dashboard-card.esgotados strong { color: var(--vermelho); }
   .dashboard-card.disponiveis strong { color: var(--verde); }
 
@@ -1154,6 +1168,8 @@ body.edicao-rapida-atendimento #btn-salvar:disabled { opacity:.75; cursor:wait; 
     </div>
   </nav>
 
+  <section class="passagem-turno" id="passagem-turno" aria-labelledby="pt-titulo" hidden></section>
+
   <details class="extra ferramentas" id="details-ferramentas">
     <summary><span class="ic" data-ico="ferramenta">🛠&#65039;</span> Ferramentas do gestor<span class="so-largo"> (números, avisos, auditoria, configurações)</span></summary>
   <div class="stats-panel" id="stats-panel">
@@ -1891,6 +1907,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     aplicarPermissoes(usuario);
     esconderLogin();
     mostrarFaixaCpf_(usuario);
+    try { window.dispatchEvent(new Event('tk:usuario-admin')); } catch (e) {}   // 8.12.0: Passagem de turno (admin-turno.js)
     setTimeout(() => { try { ligarFilaLote_(); } catch (e) {} }, 0);   // v7.50.0: retoma Juntar/Separar que ficaram na fila deste aparelho
   }
 
@@ -2019,6 +2036,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     if (usr && !usr.semRede) try { localStorage.removeItem('tk_app_usuario'); } catch (e) {}
     if (rapido && (usr ? !usr.semRede : !getSessao())) {   // v7.50.0: a sessão guardada não vale mais (ou a conta perdeu o acesso): desfaz o "logado" pintado antes
       usuarioAdmin = null; adminPin = ''; if (window.TKUsuarioCache) TKUsuarioCache.limpar();
+      try { window.dispatchEvent(new Event('tk:usuario-admin')); } catch (e) {}
       document.body.classList.remove('sessao-conferindo');
       document.getElementById('lbl-funcionario').textContent = 'Anônimo'; document.getElementById('lbl-perfil').textContent = '';
       return mostrarLogin(usr ? 'Sua conta não tem mais acesso à Área de Gestão. Fale com a gestão.' : 'Sua sessão terminou neste aparelho. Entre de novo para continuar.');
@@ -6704,6 +6722,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   })();
 </script>
 <script src="admin-gestao.js?v=8.11.0"></script>
+<script src="admin-turno.js?v=8.12.0"></script>
 <script src="admin-push.js?v=7.58.1"></script>
 <script src="admin-conexoes.js?v=7.63.0"></script>
 <script src="mensagens-acessos.js?v=8.4.0"></script>
@@ -6716,7 +6735,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 <script src="mensagens-gestor.js?v=7.61.0"></script>
 <script src="mensagens-registros.js?v=7.64.0"></script>
 <script src="mensagens-fila.js?v=8.7.1"></script>
-<script src="admin-mensagens.js?v=8.10.0"></script>
+<script src="admin-mensagens.js?v=8.12.0"></script>
 <script src="admin-instagram.js?v=7.96.15"></script>
 <script src="admin-caixa-fotos.js?v=7.96.15"></script>
 <link rel="stylesheet" href="pedir-fotos.css?v=7.61.0">

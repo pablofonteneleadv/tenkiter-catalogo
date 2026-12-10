@@ -328,7 +328,16 @@
   }
   const larga = () => window.matchMedia('(min-width: 860px)').matches;
   let timerAviso = null;
-  function aviso_(t) { aviso = t || ''; const a = $('ms-aviso'); if (a) { a.textContent = aviso; a.hidden = !aviso; } clearTimeout(timerAviso); if (aviso) timerAviso = setTimeout(() => aviso_(''), 9000); }
+  function aviso_(t, link) {
+    aviso = t || ''; const a = $('ms-aviso');
+    if (a) {
+      a.textContent = aviso;
+      // 8.12.0: no app Android o arquivo sai por um link de uso único; o toque abre o navegador do celular, que salva em Download.
+      if (link && aviso) { const l = document.createElement('a'); l.href = link; l.target = '_blank'; l.rel = 'noopener'; l.className = 'ms-btn ms-aviso-baixar'; l.textContent = 'Baixar arquivo'; l.addEventListener('click', () => setTimeout(() => aviso_('Abrindo o download no navegador do celular…'), 300)); a.append(' ', l); }
+      a.hidden = !aviso;
+    }
+    clearTimeout(timerAviso); if (aviso) timerAviso = setTimeout(() => aviso_(''), link ? 540000 : 9000);
+  }
   function rascunhoSalvar_(id, t) { rascunhos[id] = t; try { sessionStorage.setItem('tk_ms_rasc_' + id, t); } catch (e) { /* sem armazenamento: só na memória */ } }
   function rascunhoLer_(id) { if (rascunhos[id] != null) return rascunhos[id]; try { return sessionStorage.getItem('tk_ms_rasc_' + id) || ''; } catch (e) { return ''; } }
   function idLocal_() { const a = new Uint8Array(9); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.random() * 256; }); return 'l' + Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(''); }
@@ -448,7 +457,7 @@
       .ms-saude>div{min-width:0;flex:1}.ms-saude>button{flex:none;min-height:44px}.ms-saude b,.ms-saude span{display:block}
       .ms-saude b { color: #c62828; }
       .ms-aviso { position: absolute; left: 12px; right: 12px; bottom: 88px; z-index: 7; margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff3cd; color: #5a4300; font-size: 0.85rem; box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
-      .ms-aviso[hidden] { display: none; }
+      .ms-aviso[hidden] { display: none; } .ms-aviso .ms-aviso-baixar { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; text-decoration: none; }
       /* v7.22: número ao lado do nome, mesma pessoa nos 2 WhatsApp, seleção e encerradas */
       .ms-conv .ms-l3 { display: flex; align-items: center; gap: 8px; margin-top: 3px; min-width: 0; }
       .ms-conv .ms-fone { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #625c53; font-size: 0.76rem; }
@@ -3797,17 +3806,23 @@
     const s = (typeof getSessao === 'function' && getSessao()) || null; if (!s) { aviso_('Entre com o seu login para exportar.'); return; }
     aviso_('Preparando ' + rotulo + '…');
     try {
-      const r = await fetch(INSTAGRAM_URL + '/msg/exportar?' + params, { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } });
+      // 8.12.0: o app Android (WebView) ignora download de arquivo montado na página: lá o servidor devolve um link de uso único.
+      const noApp = !!window.TKAndroid;
+      const r = await fetch(INSTAGRAM_URL + '/msg/exportar?' + params + (noApp ? '&link=1' : ''), { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } });
       if (!r.ok) { let e = null; try { e = await r.json(); } catch (x) { /* corpo vazio */ } aviso_((e && e.erro) || 'Não foi possível exportar agora.'); return; }
-      const blob = await r.blob(), total = r.headers.get('X-TK-Total'), cortado = r.headers.get('X-TK-Cortado') === '1';
-      const nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'mensagens.txt';
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      const total = r.headers.get('X-TK-Total'), cortado = r.headers.get('X-TK-Cortado') === '1';
+      let linkApp = '';
+      if (noApp) { const j = await r.json().catch(() => null); if (!j || !j.ok || !/^https:\/\//.test(String(j.url || ''))) { aviso_('Não consegui preparar o download agora. Tente de novo.'); return; } linkApp = j.url; }
+      else {
+        const blob = await r.blob(), nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'mensagens.txt';
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
       const qtd = Number(total || 0).toLocaleString('pt-BR'), parte = Number(r.headers.get('X-TK-Parte')) || 1, parouId = Number(r.headers.get('X-TK-Parou')) || 0;
       let parouRot = ''; try { parouRot = decodeURIComponent(r.headers.get('X-TK-Parou-Rotulo') || ''); } catch (x) { /* rótulo ilegível: fica só o número */ }
       const faltam = Number(r.headers.get('X-TK-Faltam')) || 0, teto = Number(r.headers.get('X-TK-Teto')) || 0;
       // 8.9.0: diz onde parou e reabre a exportação pronta para gerar a próxima parte a partir dali (mesmos filtros).
-      if (cortado && parouId) aviso_((parte > 1 ? 'Parte ' + parte : 'Parte 1') + ' pronta: ' + qtd + ' mensagens, até ' + (parouRot || 'a mensagem #' + parouId) + '. Faltam ' + faltam.toLocaleString('pt-BR') + ': gere a parte ' + (parte + 1) + '.');
-      else aviso_((parte > 1 ? 'Parte ' + parte + ' pronta (última)' : 'Arquivo pronto') + ' (' + qtd + ' mensagens).');
+      if (cortado && parouId) aviso_((parte > 1 ? 'Parte ' + parte : 'Parte 1') + ' pronta: ' + qtd + ' mensagens, até ' + (parouRot || 'a mensagem #' + parouId) + '. Faltam ' + faltam.toLocaleString('pt-BR') + ': gere a parte ' + (parte + 1) + '.', linkApp);
+      else aviso_((parte > 1 ? 'Parte ' + parte + ' pronta (última)' : 'Arquivo pronto') + ' (' + qtd + ' mensagens).', linkApp);
       if (cortado && parouId && !/(^|&)conversa=/.test(params)) { const pp = new URLSearchParams(params), pre = { apos: parouId, parte: parte + 1, rotulo: parouRot || 'mensagem #' + parouId, faltam: faltam, teto: teto }; for (const k of ['canal', 'formato', 'tipo', 'de', 'ate', 'excluir', 'anon']) if (pp.get(k)) pre[k] = pp.get(k); setTimeout(() => abrirExportacaoGestor_(pre), 400); }
       return { ok: true, cortado: cortado && !!parouId, parte: parte };
     } catch (e) { aviso_('Sem conexão. Não foi possível exportar agora.'); }
