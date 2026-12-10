@@ -6698,9 +6698,12 @@ async function receberAnexo_(env, req, url) {
 /* ---- 8.10.0: transcrição de áudios (Cloudflare Workers AI, Whisper Large v3 Turbo) ----
  * Custo: 46,63 neurons por minuto de áudio; a conta tem 10.000 neurons grátis por dia (zera 00:00 UTC = 21h em Fortaleza), dividida com a Fotos IA.
  * Por isso a transcrição tem teto próprio (TRANSC_TETO_DIA_) e conta cada áudio com no mínimo 10 s (estimativa pessimista).
- * Automático: só conversas individuais (clientes), recebidas e enviadas, mais novas primeiro. Histórico: até a reserva de dia e até o teto à noite.
+ * Automático: só conversas individuais (clientes), recebidas e enviadas, mais novas primeiro. Histórico: só até a reserva (de dia E à noite).
+ * 8.12.1 (10/12): o dia da Cloudflare vira às 21h em Fortaleza; o histórico da madrugada consumia o teto inteiro e os áudios do dia ficavam
+ * sem transcrição até as 21h. Agora o histórico para na reserva (1.500) e o teto subiu para 6.000: a contagem é pessimista (mínimo de 10 s
+ * por áudio) e o uso real medido na Cloudflare ficou em ~43% do reservado; só a transcrição usa Workers AI (a Fotos IA usa o Gemini).
  * Grupos: só sob demanda (botão "Transcrever"). Desligar tudo: cfg msg_transcrever = '0'. */
-const TRANSC_MODELO_ = '@cf/openai/whisper-large-v3-turbo', TRANSC_NEURON_MIN_ = 46.63, TRANSC_TETO_DIA_ = 3000, TRANSC_RESERVA_DIA_ = 1500, TRANSC_INICIO_ = '2026-10-25T00:00:00.000Z';
+const TRANSC_MODELO_ = '@cf/openai/whisper-large-v3-turbo', TRANSC_NEURON_MIN_ = 46.63, TRANSC_TETO_DIA_ = 6000, TRANSC_RESERVA_DIA_ = 1500, TRANSC_INICIO_ = '2026-10-25T00:00:00.000Z';
 const TRANSC_MAX_SEG_AUTO_ = 600, TRANSC_MAX_SEG_ = 1800, TRANSC_MAX_BYTES_ = 20 * 1048576;
 const TRANSC_PROMPT_ = 'Atendimento por WhatsApp da TENKiTER Modas, loja de roupas em Crateús, Ceará. Tamanhos P, M, G, GG, numeração. Pix, entrega, frete, vestido, conjunto, blusa, calça, short, cropped.';
 const transcCusto_ = (seg) => Math.ceil(Math.max(Number(seg) || 0, 10) / 60 * TRANSC_NEURON_MIN_);
@@ -6755,7 +6758,7 @@ async function transcreverAudio_(env, m, opcoes) {
   await env.DB.prepare('UPDATE msg_conversa SET atualizada_em=? WHERE id=?').bind(em, m.conversa_id).run();
   return { ok: true, texto: texto, vazio: !texto };
 }
-/** Cron (a cada minuto): até 3 áudios. Recentes (48 h) sempre; histórico só enquanto houver folga (reserva de dia; à noite até o teto). */
+/** Cron (a cada minuto): até 3 áudios. Recentes (48 h) sempre; histórico só enquanto o dia não passou da reserva. */
 async function transcreverFila_(env, agoraMs) {
   if (!env.AI || typeof env.AI.run !== 'function') return;
   await iniciar(env);
@@ -6772,8 +6775,7 @@ async function transcreverFila_(env, agoraMs) {
   await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE tipo='áudio' AND transc_estado LIKE 'processando:%' AND CAST(substr(transc_estado,13) AS INTEGER) < ?").bind(agoraMs - 600000).run();
   const base = "SELECT m.id, m.conversa_id, m.tipo, m.midia_chave, m.midia_mime, m.midia_seg FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE m.transc_estado='' AND m.tipo='áudio' AND m.enviada_em>=? AND m.midia_chave<>'' AND c.grupo=0 ORDER BY m.enviada_em DESC LIMIT 3";
   let fila = (await env.DB.prepare(base).bind(new Date(agoraMs - 48 * 3600000).toISOString()).all()).results || [];
-  const noite = new Date(agoraMs).getUTCHours() < 9;   // 21h às 6h em Fortaleza
-  if (!fila.length && (noite || uso.neurons < TRANSC_RESERVA_DIA_)) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];
+  if (!fila.length && uso.neurons < TRANSC_RESERVA_DIA_) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];
   for (const m of fila) {
     const pega = await env.DB.prepare("UPDATE msg_mensagem SET transc_estado=? WHERE id=? AND transc_estado=''").bind('processando:' + agoraMs, m.id).run();
     if (!pega.meta || !pega.meta.changes) continue;
