@@ -8016,6 +8016,16 @@ export default {
     if (url.pathname === '/familias') { try { return await rotaFamiliasPublica_(env, req, h); } catch (e) { return J({ ok: false, erro: 'As famílias de peças não responderam agora.' }, 503); } }   // v7.44.0: pública, sem sessão
     if (url.pathname === '/cliente/foto') { try { const rc = await rotasFotosCliente(env, req, url, J); if (rc) return rc; } catch (e) { return J({ ok: false, erro: 'Não foi possível enviar agora. Tente de novo.' }, 500); } }
     if (url.pathname === '/cv/ig-perfil') { try { return await rotaIgPerfil_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui ver o perfil agora.' }, 503); } }   // v7.96.0: pública (candidata digitando o @)
+    // 8.12.0: retirada do arquivo exportado no app Android (o WebView não baixa blob). Link de uso único, 10 min, guardado só no KV.
+    if (url.pathname === '/msg/exportar/baixar' && req.method === 'GET') {
+      const t = String(url.searchParams.get('t') || '');
+      if (!/^[a-f0-9]{48}$/.test(t)) return new Response('Link inválido.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      const g = await env.CACHE.getWithMetadata('expt:' + t, { type: 'arrayBuffer' });
+      if (!g || !g.value) return new Response('Este link de download já foi usado ou venceu. Gere o arquivo de novo.', { status: 410, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      await env.CACHE.delete('expt:' + t);
+      const m = g.metadata || {}, nome = String(m.nome || 'mensagens.txt').replace(/[^A-Za-z0-9._-]/g, '_');
+      return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
+    }
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {
@@ -8744,6 +8754,12 @@ export default {
         const h2 = new Headers(h); h2.set('Content-Type', x.tipo); h2.set('Cache-Control', 'no-store'); h2.set('Content-Disposition', 'attachment; filename="' + x.nome + '"'); h2.set('X-TK-Total', String(x.total)); h2.set('X-TK-Cortado', x.cortado ? '1' : '0'); h2.set('X-TK-Parte', String(x.parte || 1)); if (x.teto) h2.set('X-TK-Teto', String(x.teto));
         if (x.parou) { h2.set('X-TK-Parou', String(x.parou.id)); h2.set('X-TK-Parou-Rotulo', encodeURIComponent(x.parou.rotulo)); h2.set('X-TK-Faltam', String(x.parou.faltam)); }
         h2.set('Access-Control-Expose-Headers', 'Content-Disposition, X-TK-Total, X-TK-Cortado, X-TK-Parte, X-TK-Parou, X-TK-Parou-Rotulo, X-TK-Faltam, X-TK-Teto');
+        if (url.searchParams.get('link') === '1') {   // 8.12.0: app Android — devolve um link de uso único (10 min) que o navegador do celular baixa
+          const tk = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+          await env.CACHE.put('expt:' + tk, x.corpo, { expirationTtl: 600, metadata: { nome: x.nome, tipo: x.tipo } });
+          h2.set('Content-Type', 'application/json; charset=utf-8'); h2.delete('Content-Disposition');
+          return new Response(JSON.stringify({ ok: true, url: url.origin + '/msg/exportar/baixar?t=' + tk, nome: x.nome }), { status: 200, headers: h2 });
+        }
         return new Response(x.corpo, { status: 200, headers: h2 });
       }
       if (p === '/msg/metricas' && req.method === 'GET') {
