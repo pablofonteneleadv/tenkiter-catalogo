@@ -383,11 +383,22 @@ function d1() {
   chk('pedir de novo não gasta cota (devolve o que já existe)', man2.j.ok && aiCalls.length === 3);
   const txA = await bruto('conversa=' + c.id + '&formato=txt'), csA = await bruto('conversa=' + c.id + '&formato=csv');
   chk('exportação traz a transcrição (TXT «…» e coluna no CSV)', txA.t.includes('[áudio de 0:07] «Oi, tem esse vestido no M?»') && /;texto;transcricao_audio;midia;/.test(csA.t) && csA.t.includes(';"Oi, tem esse vestido no M?";'), txA.t.slice(-400));
+  // 8.12.1: o histórico (áudio com mais de 48 h) para na reserva de 1.500 TAMBÉM de madrugada; os áudios do dia continuam até o teto
+  {
+    const hojeM = new Date().toISOString().slice(0, 10), madrugada = Date.parse(hojeM + 'T05:00:00Z');   // 02h em Fortaleza
+    await DB.prepare('INSERT INTO msg_transc_uso (dia, neurons) VALUES (?, 1600) ON CONFLICT(dia) DO UPDATE SET neurons=1600').bind(hojeM).run();
+    const aVelho = await audio(c.id, madrugada - 5 * 86400000), nV = aiCalls.length; await cron(madrugada);
+    chk('madrugada: histórico não passa da reserva (o dia seguinte não fica sem cota)', (await estado(aVelho)).transc_estado === '' && aiCalls.length === nV, (await estado(aVelho)));
+    const aNovo = await audio(c.id, madrugada - 60000); await cron(madrugada);
+    chk('madrugada: áudio recente continua sendo transcrito acima da reserva', (await estado(aNovo)).transc_estado === 'feito' && aiCalls.length === nV + 1, (await estado(aNovo)));
+    await DB.prepare("DELETE FROM msg_mensagem WHERE id IN (?, ?)").bind(aVelho, aNovo).run();
+    await DB.prepare('UPDATE msg_transc_uso SET neurons=0 WHERE dia=?').bind(hojeM).run();
+  }
   // teto diário próprio: perto do teto, nada sai e o áudio fica na fila
   const hojeU = new Date().toISOString().slice(0, 10);
-  await DB.prepare('UPDATE msg_transc_uso SET neurons=2995 WHERE dia=?').bind(hojeU).run();
-  const aTeto = await audio(c.id, Date.now() - 60000); await cron();
-  chk('teto diário: áudio fica na fila sem chamar a IA', (await estado(aTeto)).transc_estado === '' && aiCalls.length === 3);
+  await DB.prepare('UPDATE msg_transc_uso SET neurons=5995 WHERE dia=?').bind(hojeU).run();
+  const aTeto = await audio(c.id, Date.now() - 60000), nTeto = aiCalls.length; await cron();
+  chk('teto diário: áudio fica na fila sem chamar a IA', (await estado(aTeto)).transc_estado === '' && aiCalls.length === nTeto);
   const manT = await A('POST', '/msg/transcrever', { id: aTeto });
   chk('teto diário no botão: 429 com aviso de que sai depois das 21h', manT.r.status === 429 && /21h/.test(manT.j.erro) && (await estado(aTeto)).transc_estado === '', manT.j);
   // cota da conta acabou (Fotos IA pode ter usado): marca o dia como esgotado e devolve o áudio para a fila

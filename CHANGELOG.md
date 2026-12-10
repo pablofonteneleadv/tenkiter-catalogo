@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.12.1 — Transcrição de áudios não fica mais parada durante o dia
+
+- Em 10/12 os áudios pararam de ser transcritos às 8h33. Causa: o dia da cota da Cloudflare vira às 21h em Fortaleza, e de madrugada o histórico (áudios antigos desde 25/10) podia usar o teto inteiro (3.000); quando a loja abria, não sobrava cota até as 21h.
+- Agora o histórico para na reserva de 1.500 também de madrugada, e os áudios do dia podem ir até 6.000. A contagem continua pessimista (mínimo de 10 s por áudio): o uso real medido na Cloudflare ficou em cerca de 43% do reservado (09/12: 964 reais para 1.790 reservados; 10/12: 1.280 para 2.996), e só a transcrição usa Workers AI (a Fotos IA usa o Gemini), longe dos 10.000 grátis. Com a correção no ar, a fila retoma sozinha (até 3 áudios por minuto).
+- Testes: `worker_mensagens_conversa.js` 535 ok (novos: de madrugada o histórico para na reserva e o áudio recente continua sendo transcrito).
+
 ## 8.12.0 — Triagem no Painel da Esteira e passagem de turno na Gestão (só Admin total, só leitura)
 
 - **Triagem (AUD-0008):** novo cartão no Painel da Esteira (que já é só do Admin total). "Fotos para fazer" com filtros Mais de 7 dias, por origem (Reativação, Pedida…) e Todas, das mais antigas para as mais novas; "Conferências para resolver" com o último registro de cada produto em 30 dias, separado em Não achei na loja, Estoque diferente e Tamanho ou cor mudou. Só filtra e abre o cadastro: não grava, não muda estoque, e estoque vazio continua "não informado".
