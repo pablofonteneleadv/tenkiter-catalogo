@@ -268,6 +268,19 @@ function d1() {
   const nov2 = (await A('GET', '/msg/novidades?desde=' + encodeURIComponent(cur) + '&conversa=' + c.id + '&depois=' + (ultId + 99) + '&st=' + encodeURIComponent(cur))).j;
   chk('mudança só de status (tique azul) também chega ao vivo', nov2.mensagens.some((m) => m.status === 'lida'), nov2.mensagens);
   chk('contagem leve para o selo do botão', (await A('GET', '/msg/contagem')).j.contagens.whatsapp1.nao_lidas >= 1);
+  // 10/12/2026: número do painel do app (2.7.3) = só conversas individuais abertas com não lidas (sem grupos nem encerradas)
+  const ctA = (await A('GET', '/msg/contagem')).j;
+  const indivSql = async () => Number((await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE total>0 AND grupo=0 AND encerrada_em='' AND nao_lidas>0").first()).n);
+  const gruposNaoLidos = Number((await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE total>0 AND grupo=1 AND nao_lidas>0").first()).n);
+  chk('contagem do app: individuais = conversas individuais abertas com não lidas', ctA.ok && typeof ctA.individuais === 'number' && ctA.individuais >= 1 && ctA.individuais === await indivSql() && ctA.individuais === ctA.contagens.todos.individuais_nao_lidas, ctA);
+  chk('contagem do app: grupos com não lidas ficam de fora', gruposNaoLidos >= 1 && ctA.individuais + gruposNaoLidos === ctA.contagens.todos.nao_lidas, [ctA.individuais, gruposNaoLidos, ctA.contagens.todos.nao_lidas]);
+  chk('contagem do app: campo antigo individuais (abertas) continua igual', ctA.contagens.todos.individuais >= ctA.individuais);
+  const alvoEnc = await DB.prepare("SELECT id FROM msg_conversa WHERE total>0 AND grupo=0 AND encerrada_em='' AND nao_lidas>0 LIMIT 1").first();
+  await DB.prepare("UPDATE msg_conversa SET encerrada_em='2026-10-25T21:00:00Z' WHERE id=?").bind(alvoEnc.id).run();
+  const ctEnc = (await A('GET', '/msg/contagem')).j;
+  await DB.prepare("UPDATE msg_conversa SET encerrada_em='' WHERE id=?").bind(alvoEnc.id).run();
+  chk('contagem do app: conversa encerrada com não lidas sai do número', ctEnc.individuais === ctA.individuais - 1, [ctA.individuais, ctEnc.individuais]);
+  chk('contagem do app exige login (401)', (await w.fetch(ped('GET', '/msg/contagem', ''), env, {})).status === 401);
 
   // ---- exportar ----
   const bruto = async (q) => { const r = await w.fetch(ped('GET', '/msg/exportar?' + q, 'tk2.admin'), env, {}); return { r, t: await r.text() }; };
