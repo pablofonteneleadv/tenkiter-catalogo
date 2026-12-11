@@ -92,7 +92,7 @@ const DDL = [
 /* colunas acrescentadas depois (v3.7: leitura das fotos por IA) */
 const COLUNAS_NOVAS = ["ia_status TEXT DEFAULT ''", "ia_json TEXT DEFAULT ''", "ia_tent INTEGER DEFAULT 0", "ia_em TEXT DEFAULT ''", "preco_foto TEXT DEFAULT ''"];
 const inicializacoes_ = new WeakMap();
-const ESQUEMA_ = '20261209-transcricao-1';
+const ESQUEMA_ = '20261210-foto-perfil-1';
 export async function garantirEsquemaFotoIA_(env) {
   // Feature guard independent of schema_ig_version: deployed databases may carry
   // the generic marker but still predate the per-photo request identity.
@@ -164,7 +164,7 @@ async function iniciar(env) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_gestor_log(id INTEGER PRIMARY KEY AUTOINCREMENT,usuario TEXT NOT NULL,nome TEXT NOT NULL,acao TEXT NOT NULL,alvo TEXT NOT NULL,antes TEXT NOT NULL DEFAULT '',depois TEXT NOT NULL DEFAULT '',em TEXT NOT NULL)").run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_atividade_em ON msg_atividade(em,id)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_atividade_usuario ON msg_atividade(usuario,em)').run();
-    for (const [t,cols] of [['msg_ficha',['perfil_json']],['msg_nota',['excluida_em','excluida_por']],['msg_conversa',['pessoa','atualizada_em','encerrada_em']],['msg_mensagem',['ctx_chave','autor_lid']]]) {
+    for (const [t,cols] of [['msg_ficha',['perfil_json']],['msg_nota',['excluida_em','excluida_por']],['msg_conversa',['pessoa','atualizada_em','encerrada_em','foto_em']],['msg_mensagem',['ctx_chave','autor_lid']]]) {
       const existentes = new Set((await env.DB.prepare('PRAGMA table_info('+t+')').all()).results.map(c=>c.name));
       if (!cols.every(c=>existentes.has(c))) throw new Error('Esquema de Mensagens incompleto. Tente novamente.');
     }
@@ -180,7 +180,7 @@ async function migrarEsquema_(env) {
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN repostado_de INTEGER').run(); } catch (e) { /* já existe */ }
   /* Mensagens v2: lidas/não lidas, quem falta responder, estado de entrega e quem enviou pelo painel. */
-  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
+  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "foto_chave TEXT DEFAULT ''"], ['msg_conversa', "foto_em TEXT DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   /* v2.13: histórico de encerramentos (motivo, quando e por quem): base das métricas e, depois, do termômetro de cada cliente */
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_transc_uso (dia TEXT PRIMARY KEY, neurons INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, esgotado INTEGER NOT NULL DEFAULT 0)").run();   // 8.10.0: uso diário da transcrição de áudios (teto próprio dentro da cota grátis da Cloudflare)
@@ -472,6 +472,7 @@ function msgRecurso_(p, req, url) {
   if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return req.method==='GET'?'acessar':'responder';
   if (['/msg/video-preparar','/msg/enviar','/msg/anexo','/msg/dono','/msg/encerrar'].includes(p)) return 'responder';
   if (p === '/msg/midia') return url.searchParams.get('baixar') === '1' ? 'arquivos' : 'acessar';
+  if (p === '/msg/perfil') return 'acessar';
   if (/^\/msg\/(pessoa|ficha)(\/|$)/.test(p)) return 'contatos';
   if (/^\/msg\/(etiquetas|rotular)$/.test(p)) return 'etiquetas';
   if (p === '/msg/notas/log') return 'exportar';
@@ -3956,7 +3957,8 @@ function normalizarWafly_(b) {
   const proprio = fromMe && !grupo ? String(b.senderName || '').trim().slice(0, 120) : '';
   const chat = String(b.chatName || '').trim();
   const nome = grupo ? chat : fromMe ? '' : String(b.senderName || '').trim() || chat;
-  return { nomeProprio: proprio, autorNome: autorNome, autorFone: autorFone, autorLid: autorLid, extId: id, contato: fone.slice(0, 80), nome: nome.slice(0, 120), grupo: grupo ? 1 : 0, direcao: fromMe ? 'saida' : 'entrada', tipo: tipo, texto: texto.slice(0, MSG_TEXTO_MAX), em: em,
+  const fotoUrl = grupo || fromMe ? '' : [b.senderPhoto, b.photo].find((x) => typeof x === 'string' && /^https:\/\//i.test(x)) || '';   // 10/12: foto de perfil do cliente (link da Wafly vence; copiamos para o R2)
+  return { fotoUrl: fotoUrl.slice(0, 1000), nomeProprio: proprio, autorNome: autorNome, autorFone: autorFone, autorLid: autorLid, extId: id, contato: fone.slice(0, 80), nome: nome.slice(0, 120), grupo: grupo ? 1 : 0, direcao: fromMe ? 'saida' : 'entrada', tipo: tipo, texto: texto.slice(0, MSG_TEXTO_MAX), em: em,
     midiaUrl: midiaUrl, midiaMime: midiaMime, midiaSeg: midiaSeg, ctxTipo: statusReply ? 'story' : (ref ? 'resposta' : ''), ctxRef: ref, ctxUrl: ctxUrl, ctxMime: String(mediaContext.mimeType || mediaContext.mimetype || statusInfo.mimeType || (statusInfo.media && statusInfo.media.mimeType) || '') };
 }
 /** Evento "messaging" do webhook do Instagram (DM) -> linhas prontas. */
@@ -4169,6 +4171,31 @@ async function gravarMensagem_(env, canal, m) {
   if (!saida && !m.grupo && canal !== 'instagram' && /^\d{10,15}$/.test(m.contato)) { try { if ((await cfgGet(env, 'contatos_auto')) === '1') await enfileirarContato_(env, canal, m.contato, m.nome); } catch (e) { /* o cadastro no Google é conforto: a mensagem já foi gravada */ } }
   m._conversaId = c.id; m._msgId = Number(r.meta.last_row_id) || 0;      // v7.40.9: para a resposta automática
   if(!saida && !m.grupo && (!retorno.cortesia||regras.notificarCortesia) && Date.parse(m.em)>Date.now()-300000){try{await mobileTables_(env);await env.DB.prepare('INSERT OR IGNORE INTO msg_push_outbox(mensagem,conversa,canal,chave,criado) VALUES(?,?,?,?,?)').bind(Number(r.meta.last_row_id),c.id,canal,crypto.randomUUID(),t).run();}catch(_){/* falha de aviso não interrompe o recebimento */}}
+  if (!saida && !m.grupo && m.fotoUrl) { try { await copiarFotoPerfil_(env, c.id, m.fotoUrl); } catch (e) { /* foto de perfil é conforto: a mensagem já foi gravada */ } }
+  return true;
+}
+/* 10/12/2026: foto de perfil do cliente (WhatsApp senderPhoto / Instagram sender.picture). O link do provedor vence, então
+ * copiamos para o R2 privado (msg/perfil/<id>.jpg, fora dos prefixos públicos do Worker de mídia) no máximo a cada 7 dias.
+ * Roda depois da mensagem gravada, dentro do processamento em segundo plano da entrada: falha nunca impede o recebimento. */
+const MSG_FOTO_MAX_ = 1024 * 1024, MSG_FOTO_VALIDADE_ = 7 * 24 * 60 * 60 * 1000;
+async function copiarFotoPerfil_(env, conversaId, url) {
+  if (!env.MIDIA || !/^https:\/\//i.test(String(url || ''))) return false;
+  const c = await env.DB.prepare('SELECT grupo, foto_chave, foto_em FROM msg_conversa WHERE id=?').bind(conversaId).first();
+  if (!c || Number(c.grupo) === 1) return false;
+  const antes = Date.parse(c.foto_em || '');
+  if (c.foto_chave && antes > Date.now() - MSG_FOTO_VALIDADE_) return false;
+  const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000), headers: { 'User-Agent': UA } });
+  if (!r.ok || !r.body) return false;
+  const mime = mimeLimpo_(r.headers.get('Content-Type'));
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(mime) || Number(r.headers.get('Content-Length') || 0) > MSG_FOTO_MAX_) { try { await r.body.cancel(); } catch (_) {} return false; }
+  const reader = r.body.getReader(), partes = []; let total = 0;
+  try { for (;;) { const x = await reader.read(); if (x.done) break; total += x.value.byteLength; if (total > MSG_FOTO_MAX_) { await reader.cancel(); return false; } partes.push(x.value); } } finally { reader.releaseLock(); }
+  if (!total) return false;
+  const bytes = new Uint8Array(total); let p = 0; for (const x of partes) { bytes.set(x, p); p += x.byteLength; }
+  const chave = 'msg/perfil/' + Number(conversaId) + '.jpg';
+  await env.MIDIA.put(chave, bytes, { httpMetadata: { contentType: mime } });
+  const t = agora();
+  await env.DB.prepare('UPDATE msg_conversa SET foto_chave=?, foto_em=?, atualizada_em=? WHERE id=? AND grupo=0').bind(chave, t, t, conversaId).run();
   return true;
 }
 /* Entrada durável independente das gravações D1. Prefixo privado, recusado pelo
@@ -5638,7 +5665,7 @@ const MSG_NOTAS_COUNT_SQL_ = "(SELECT COUNT(*) FROM msg_nota nn WHERE nn.alvo="+
 const MSG_ULT_ENC_ = "(SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=msg_conversa.id)";
 const MSG_ATENDIDO_SQL_ = "(msg_conversa.grupo=1 OR msg_conversa.atendido_em<>'' OR EXISTS(SELECT 1 FROM msg_mensagem humana WHERE humana.conversa_id=msg_conversa.id AND humana.direcao='saida' AND COALESCE(humana.por,'')<>'auto' AND COALESCE(humana.status,'') NOT IN ('incerta','falhou','enviando') AND humana.enviada_em>COALESCE("+MSG_ULT_ENC_+",'')) OR EXISTS(SELECT 1 FROM msg_encerramento fim WHERE fim.conversa_id=msg_conversa.id AND NOT EXISTS(SELECT 1 FROM msg_mensagem depois WHERE depois.conversa_id=msg_conversa.id AND depois.direcao='entrada' AND depois.enviada_em>fim.em)))";
 const MSG_ESPERA_SQL_="(msg_conversa.grupo=0 AND msg_conversa.encerrada_em='' AND (msg_conversa.nao_lidas>0 OR msg_conversa.ult_dir='entrada' OR EXISTS(SELECT 1 FROM msg_mensagem entrada WHERE entrada.conversa_id=msg_conversa.id AND entrada.direcao='entrada' AND entrada.cortesia=0 AND entrada.enviada_em>COALESCE((SELECT MAX(h.enviada_em) FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente')),'') AND entrada.enviada_em>COALESCE((SELECT MAX(f.em) FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id),''))))";
-const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status";
+const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, CASE WHEN grupo=1 OR COALESCE(foto_chave,'')='' THEN '' ELSE foto_em END AS foto, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status";
 const MSG_Q_ = (c) => "(SELECT q." + c + " FROM msg_mensagem q WHERE q.canal=msg_mensagem.canal AND q.ext_id=msg_mensagem.ctx_ref AND msg_mensagem.ctx_ref<>'' LIMIT 1)";
 const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, transcricao, transc_estado, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
 async function msgContagens_(env, canal, tipo) {
@@ -6102,7 +6129,8 @@ async function processarEventoZernio_(env, b, basico=false) {
   const mime = { imagem: 'image/jpeg', 'vídeo': 'video/mp4', 'áudio': 'audio/mp4', 'menção em story': 'image/jpeg' }[tipo] || '';
   const m = { extId: String(msg.platformMessageId || msg.id || '').slice(0, 200), contato: contato, nome: entrada ? String(snd.name || (snd.username ? '@' + snd.username : '')).slice(0, 80) : '', grupo: 0,
     direcao: entrada ? 'entrada' : 'saida', tipo: tipo, texto: String(msg.text || '').slice(0, MSG_TEXTO_MAX), em: msg.sentAt && !isNaN(Date.parse(msg.sentAt)) ? new Date(msg.sentAt).toISOString() : agora(),
-    midiaUrl: mime && a0 && /^https:\/\//i.test(String(a0.url || '')) ? String(a0.url) : '', midiaMime: mime, midiaSeg: 0, ctxTipo: '', ctxRef: '', ctxUrl: '', ctxPost: 0 };
+    midiaUrl: mime && a0 && /^https:\/\//i.test(String(a0.url || '')) ? String(a0.url) : '', midiaMime: mime, midiaSeg: 0, ctxTipo: '', ctxRef: '', ctxUrl: '', ctxPost: 0,
+    fotoUrl: entrada && /^https:\/\//i.test(String(snd.picture || '')) ? String(snd.picture).slice(0, 1000) : '' };
   if (!m.extId) return false;
   const nova = await gravarMensagem_(env, 'instagram', m);
   if (nova && entrada) { let cv = false; try { cv = await confirmarCvIg_(env, z, m, snd, cid); } catch (e) { cv = false; } if (cv) m._bloquearAuto = true; }   // v7.91.0: código da candidata
@@ -8513,6 +8541,16 @@ export default {
         const ascii=limpo.normalize('NFD').replace(/[^a-zA-Z0-9._ -]/g,'_');
         const h2=new Headers(h);h2.set('Content-Type',seguro?mime:'application/octet-stream');h2.set('Cache-Control','private, no-store');h2.set('X-Content-Type-Options','nosniff');
         h2.set('Content-Disposition',baixar||!seguro?'attachment; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(limpo).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()):'inline');h2.set('Access-Control-Expose-Headers','Content-Disposition,Content-Length');
+        return new Response(obj.body, { status: 200, headers: h2 });
+      }
+      if (p === '/msg/perfil' && req.method === 'GET') {   // 10/12: foto de perfil do cliente, só para quem vê Mensagens
+        const f = await env.DB.prepare('SELECT foto_chave FROM msg_conversa WHERE id=? AND grupo=0').bind(Number(url.searchParams.get('c')) || 0).first();
+        const chave = f && String(f.foto_chave || '');
+        if (!chave || !chave.startsWith('msg/perfil/') || chave.includes('..')) return J({ ok: false, erro: 'Esta conversa não tem foto.' }, 404);
+        const obj = await env.MIDIA.get(chave);
+        if (!obj) return J({ ok: false, erro: 'A foto não está mais disponível.' }, 404);
+        const mime = mimeLimpo_((obj.httpMetadata && obj.httpMetadata.contentType) || '');
+        const h2 = new Headers(h); h2.set('Content-Type', /^image\/(jpeg|png|webp|gif)$/.test(mime) ? mime : 'image/jpeg'); h2.set('Cache-Control', 'private, max-age=86400'); h2.set('X-Content-Type-Options', 'nosniff');
         return new Response(obj.body, { status: 200, headers: h2 });
       }
       if (p === '/msg/contagem' && req.method === 'GET') return J({ ok: true, contagens: await msgContagens_(env) });

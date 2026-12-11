@@ -1683,5 +1683,48 @@ function d1() {
   const only=(await A('GET','/msg/conversas?canal=instagram')).j.conversas;
   chk('filtro de Instagram preservado sem vazar canais WhatsApp',only.every(c=>c.canal==='instagram'));
   globalThis.fetch=fetchPerfil;
+  // ---- 10/12: foto de perfil do cliente (WhatsApp senderPhoto; link vence, cópia privada no R2 a cada 7 dias) ----
+  {
+    const fetchFoto=globalThis.fetch;let fotoPedidos=[];
+    globalThis.fetch=async(u,o)=>{u=String(u);if(!u.startsWith('https://pps.fake/'))return fetchFoto(u,o);fotoPedidos.push(u);
+      if(u.includes('/falha'))throw new Error('rede caiu');
+      if(u.includes('/html'))return new Response('<html>',{headers:{'content-type':'text/html'}});
+      if(u.includes('/grande'))return new Response(Buffer.alloc(1024*1024+10,1),{headers:{'content-type':'image/jpeg'}});
+      return new Response(Buffer.alloc(900,7),{headers:{'content-type':'image/jpeg','content-length':'900'}});};
+    const conv=async(f)=>DB.prepare("SELECT id,foto_chave,foto_em FROM msg_conversa WHERE contato=?").bind(f).first();
+    await wh('/wh/wafly/1/'+seg,msg('FP1','5588977000001','oi com foto',{momment:em(-900),senderPhoto:'https://pps.fake/a.jpg'}));
+    let cf=await conv('5588977000001');
+    chk('foto: entrada individual copia a foto para o R2 privado',cf.foto_chave==='msg/perfil/'+cf.id+'.jpg'&&objs.has(cf.foto_chave)&&cf.foto_em!==''&&fotoPedidos.length===1,cf);
+    const lst=(await A('GET','/msg/conversas?canal=whatsapp1&busca=com%20foto')).j.conversas||[];
+    chk('foto: a lista de conversas informa a versão da foto',lst.length===1&&lst[0].foto===cf.foto_em,lst);
+    const rf=await w.fetch(ped('GET','/msg/perfil?c='+cf.id,'tk2.admin'),env,{});
+    chk('foto: rota autenticada devolve a imagem com cache privado',rf.status===200&&rf.headers.get('Content-Type')==='image/jpeg'&&/^private/.test(rf.headers.get('Cache-Control')||'')&&(await rf.arrayBuffer()).byteLength===900);
+    const sem=await w.fetch(ped('GET','/msg/perfil?c='+cf.id,''),env,{});
+    chk('foto: rota exige sessão',sem.status===401||sem.status===403,sem.status);
+    const cli=await w.fetch(ped('GET','/msg/perfil?c='+cf.id,'tk2.cliente'),env,{});
+    chk('foto: conta sem acesso às Mensagens não vê a foto',cli.status===403,cli.status);
+    await wh('/wh/wafly/1/'+seg,msg('FP2','5588977000001','de novo',{momment:em(-899),senderPhoto:'https://pps.fake/b.jpg'}));
+    chk('foto: dentro de 7 dias não baixa de novo',fotoPedidos.length===1);
+    await DB.prepare('UPDATE msg_conversa SET foto_em=? WHERE id=?').bind(new Date(Date.now()-8*86400000).toISOString(),cf.id).run();
+    await wh('/wh/wafly/1/'+seg,msg('FP3','5588977000001','depois de 8 dias',{momment:em(-898),senderPhoto:'https://pps.fake/c.jpg'}));
+    cf=await conv('5588977000001');
+    chk('foto: guardada há mais de 7 dias é atualizada',fotoPedidos.length===2&&Date.parse(cf.foto_em)>Date.now()-60000,cf);
+    await wh('/wh/wafly/1/'+seg,msg('FP4','120363999-group','grupo com foto',{isGroup:true,chatName:'Grupo foto',momment:em(-897),senderPhoto:'https://pps.fake/g.jpg'}));
+    const g=await conv('120363999-group');
+    chk('foto: grupo é ignorado',fotoPedidos.length===2&&g&&!g.foto_chave);
+    chk('foto: grupo não tem rota de foto',(await w.fetch(ped('GET','/msg/perfil?c='+g.id,'tk2.admin'),env,{})).status===404);
+    await wh('/wh/wafly/1/'+seg,msg('FP5','5588977000002','eu mesma',{fromMe:true,momment:em(-896),senderPhoto:'https://pps.fake/loja.jpg'}));
+    chk('foto: mensagem enviada pela loja é ignorada',fotoPedidos.length===2&&!(await conv('5588977000002')).foto_chave);
+    await wh('/wh/wafly/1/'+seg,msg('FP6','5588977000003','html',{momment:em(-895),senderPhoto:'https://pps.fake/html'}));
+    chk('foto: recusa conteúdo que não é imagem',fotoPedidos.length===3&&!(await conv('5588977000003')).foto_chave);
+    await wh('/wh/wafly/1/'+seg,msg('FP7','5588977000004','grande',{momment:em(-894),photo:'https://pps.fake/grande'}));
+    chk('foto: recusa imagem acima de 1 MB (campo photo também é lido)',fotoPedidos.length===4&&!(await conv('5588977000004')).foto_chave);
+    const rFal=await wh('/wh/wafly/1/'+seg,msg('FP8','5588977000005','rede ruim',{momment:em(-893),senderPhoto:'https://pps.fake/falha'}));
+    const mFal=await DB.prepare("SELECT id FROM msg_mensagem WHERE ext_id='FP8'").first();
+    chk('foto: falha no download não impede gravar a mensagem',rFal.r.status===200&&!!mFal&&fotoPedidos.length===5&&!(await conv('5588977000005')).foto_chave);
+    await wh('/wh/wafly/1/'+seg,msg('FP9','5588977000006','link sem https',{momment:em(-892),senderPhoto:'http://pps.fake/a.jpg'}));
+    chk('foto: só aceita link https',fotoPedidos.length===5);
+    globalThis.fetch=fetchFoto;
+  }
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) { console.log(falhas.join('\n')); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

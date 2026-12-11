@@ -300,6 +300,37 @@
   }
   function iniciais(c) { const t = rotuloContato(c).replace(/[^\p{L}\p{N} ]/gu, '').trim(); return t ? (t.split(/\s+/).slice(0, 2).map((x) => x[0]).join('')).toUpperCase() : '?'; }
   function corAvatar(c) { let h = 0; const s = String(c.contato || c.id); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return ['#7a4a1e', '#2f5d62', '#5b3a6b', '#6b5a1e', '#3d5a3d', '#7a2f3d'][h % 6]; }
+  /* 10/12/2026: foto de perfil do cliente por cima das iniciais. Baixada com a sessão (rota privada), só quando o círculo aparece,
+   * e mostrada só depois de carregada: as iniciais continuam como fundo, o círculo não muda de tamanho e nada pisca. Grupos não têm foto. */
+  const fotosPerfil_ = new Map();               // "época|id|versão" -> promessa do endereço local
+  function fotoPerfilUrl_(c) {
+    const k = epocaConta_ + '|' + c.id + '|' + c.foto;
+    if (fotosPerfil_.has(k)) return fotosPerfil_.get(k);
+    if (fotosPerfil_.size > 400) { fotosPerfil_.forEach((p) => p.then((u) => URL.revokeObjectURL(u), () => {})); fotosPerfil_.clear(); }
+    const epoca = epocaConta_, sess = (typeof getSessao === 'function' && getSessao()) || null;
+    const p = (async () => {
+      if (!sess) throw new Error('sem sessão');
+      const r = await fetch(INSTAGRAM_URL + '/msg/perfil?c=' + encodeURIComponent(c.id), { headers: { 'X-TK-Whats': sess.whatsapp, 'X-TK-Sessao': sess.sessao } });
+      if (!r.ok) throw new Error('sem foto');
+      const blob = await r.blob();
+      if (epoca !== epocaConta_ || !/^image\//.test(blob.type || 'image/')) throw new Error('sem foto');
+      return URL.createObjectURL(blob);
+    })();
+    fotosPerfil_.set(k, p); return p;
+  }
+  const obsPerfil_ = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { obsPerfil_.unobserve(e.target); if (e.target._fotoPerfil) e.target._fotoPerfil(); } }), { rootMargin: '160px' }) : null;
+  function fotoNoAvatar_(av, c) {
+    if (!av || !c || c.grupo || !c.foto) return;
+    av._fotoPerfil = () => {
+      fotoPerfilUrl_(c).then((u) => {
+        if (!av.isConnected || av.querySelector('.ms-av-foto')) return;
+        const tmp = el('span'); tmp.innerHTML = '<img class="ms-av-foto" alt="" decoding="async" ' + atribSrc(u) + '>';
+        const img = tmp.firstElementChild;
+        img.onload = () => { if (av.isConnected && !av.querySelector('.ms-av-foto')) av.appendChild(img); };
+      }, () => { /* sem foto: ficam as iniciais */ });
+    };
+    if (obsPerfil_) obsPerfil_.observe(av); else av._fotoPerfil();
+  }
   const TIPO_ROTULO = { 'imagem': '📷 Foto', 'vídeo': '🎬 Vídeo', 'áudio': '🎤 Áudio', 'documento': '📄 Documento', 'figurinha': 'Figurinha', 'contato': '👤 Contato', 'localização': '📍 Localização', 'reação': 'Reação', 'resposta': 'Resposta', 'compartilhamento': 'Compartilhamento', 'menção em story': 'Menção em story', 'reel': 'Reel' };
   const STATUS = { pendente: ['🕓', 'Enviando', ''], fila: ['⏳', 'Na fila', ''], espera: ['⏳', 'Aguardando a anterior', ''], enviada: ['✓', 'Enviada', ''], entregue: ['✓✓', 'Entregue', ''], lida: ['✓✓', 'Lida', 'lida'], incerta: ['⚠', 'Sem confirmação', 'incerta'], falhou: ['⚠', 'Não enviada', 'incerta'] };
   function selo(status) { const s = STATUS[status] || STATUS.enviada, e = el('span', 'ms-tique ' + s[2], s[0]); e.title = s[1]; e.setAttribute('role', 'img'); e.setAttribute('aria-label', s[1]); return e; }
@@ -425,6 +456,7 @@
       .ms-conv { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: #fff; border: 0; border-bottom: 1px solid #f0ece2; padding: 10px 12px; min-height: 68px; cursor: pointer; font: inherit; box-sizing: border-box; }
       .ms-conv:hover, .ms-conv:focus-visible { background: #faf7f0; } .ms-conv[aria-current=true] { background: #f5efe0; }
       .ms-av { flex: none; width: 44px; height: 44px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; }
+      .ms-av { position: relative; overflow: hidden; } .ms-av > .ms-av-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
       .ms-conv-corpo { flex: 1; min-width: 0; }
       .ms-conv .ms-l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
       .ms-conv .ms-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111; }
@@ -1481,12 +1513,12 @@
     b.className = 'ms-conv' + (nova ? ' nova' : '')+(c.nome&&lista.some(x=>x.id!==c.id&&x.nome===c.nome&&x.contato!==c.contato)?' ms-homonimo':''); if (aberta && aberta.id === c.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     const marcada = !!(selecao && selecao.has(c.id));
     if (selecao) b.setAttribute('aria-pressed', String(marcada)); else b.removeAttribute('aria-pressed');
-    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', selecao ? (marcada ? 'S' : 's') : ''].join('|');
+    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', selecao ? (marcada ? 'S' : 's') : '', c.foto || ''].join('|');
     if (li.dataset.ass === assinatura) return li;
     li.dataset.ass = assinatura; b.textContent = '';
     let av;
     if (selecao) { av = el('span', 'ms-marca', marcada ? '✓' : ''); av.setAttribute('aria-hidden', 'true'); }
-    else { av = el('span', 'ms-av', iniciais(c)); av.style.background = corAvatar(c); av.setAttribute('aria-hidden', 'true'); }
+    else { av = el('span', 'ms-av', iniciais(c)); av.style.background = corAvatar(c); av.setAttribute('aria-hidden', 'true'); fotoNoAvatar_(av, c); }
     const corpo = el('span', 'ms-conv-corpo');
     const l1 = el('span', 'ms-l1'); l1.appendChild(el('span', 'ms-nome', rotuloContato(c)));
     l1.appendChild(el('time', '', horaLista(c.ultima_em)));
@@ -2864,7 +2896,7 @@
     const cab = el('div', 'ms-cab'+(!c.grupo?' ms-com-relacionamento':''));
     const v = botao('ms-ico ms-voltar', '←', 'voltar'); v.setAttribute('aria-label', 'Voltar para as conversas');
     v.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();voltarLista();});
-    const av = el('span', 'ms-av', iniciais(c)); av.style.background = corAvatar(c); av.setAttribute('aria-hidden', 'true');
+    const av = el('span', 'ms-av', iniciais(c)); av.style.background = corAvatar(c); av.setAttribute('aria-hidden', 'true'); fotoNoAvatar_(av, c);
     if (!c.grupo) { av.dataset.ms = 'ficha'; av.style.cursor = 'pointer'; }   // v7.40.14: nome/avatar abrem a ficha do cliente (o teclado usa o botão do nome)
     const q = botao('ms-quem', '', c.grupo ? 'pessoa' : 'ficha');q.setAttribute('aria-label',c.grupo?'Grupo '+rotuloContato(c):'Abrir a ficha do cliente '+rotuloContato(c));q.style.textAlign='left';q.style.background='transparent';q.appendChild(el('b', '', rotuloContato(c)));
     q.appendChild(el('span', '', NOME_CANAL[c.canal] + (c.grupo ? ' · grupo' : (/^\d{10,15}$/.test(c.contato) ? ' · ' + foneBonito_(c.contato) : ''))));
