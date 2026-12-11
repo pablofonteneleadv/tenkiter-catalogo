@@ -212,6 +212,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("mensagens_grupos_busca_ui.py", lambda o: "OK 1440" in o),
     ("mensagens_layout_compacto.py", lambda o: "OK 1440" in o),
     ("mensagens_lista_secoes_ui.py", lambda o: "OK 1440" in o),
+    ("mensagens_abre_no_fim_ui.py", lambda o: "OK 1440" in o),
+    ("mensagens_aguardando_espera_ui.py", lambda o: "OK 1440" in o),
     ("tempo_presenca_ui.py", lambda o: "OK: interação" in o),
     ("mensagens_gestor_ui.py", lambda o: "OK 1440" in o),
     ("mensagens_exportar_ui.py", lambda o: "FALHAS=0" in o),

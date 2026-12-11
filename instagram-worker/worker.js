@@ -7692,12 +7692,19 @@ async function equipeAtendimento_(env, url) {
   const antes = Number(url.searchParams.get('antes')) || 0;
   const onde = " FROM msg_atividade a WHERE NOT EXISTS(SELECT 1 FROM msg_conversa g WHERE g.id=a.conversa_id AND g.grupo=1) AND acao NOT IN ('online','visualizar','espiar') AND em>=? AND em<=?" + (usuario ? ' AND usuario=?' : '');
   const args = [new Date(inicio).toISOString(), new Date(fim).toISOString(), ...(usuario ? [usuario] : [])];
-  const presencas = (await env.DB.prepare('SELECT usuario,nome,em,conversa_id FROM msg_presenca ORDER BY em DESC LIMIT 200').all()).results;
+  /* Presença respeita o período escolhido (Hoje/7/30 dias): quem não abriu Mensagens no período não aparece em "Agora".
+     Quem está on-line (sinal nos últimos 2 min) sempre aparece. */
+  const agoraMs = Date.now(), onlineDesde = new Date(agoraMs - 120000).toISOString();
+  const presencas = (await env.DB.prepare('SELECT usuario,nome,em,conversa_id FROM msg_presenca WHERE (em>=? AND em<=?) OR em>=? ORDER BY em DESC LIMIT 200').bind(new Date(inicio).toISOString(), new Date(fim).toISOString(), onlineDesde).all()).results;
   const totais = (await env.DB.prepare("SELECT usuario,MAX(nome) AS nome,COUNT(*) AS acoes,SUM(acao='responder') AS respostas,SUM(acao='encerrar') AS encerramentos,SUM(acao='notas') AS notas" + onde + ' GROUP BY usuario ORDER BY respostas DESC,acoes DESC').bind(...args).all()).results;
   const historico = (await env.DB.prepare('SELECT a.id,a.usuario,a.nome,a.acao,a.conversa_id,a.em,(SELECT nome FROM msg_conversa c WHERE c.id=a.conversa_id) AS cliente' + onde + (antes ? ' AND a.id<?' : '') + ' ORDER BY a.id DESC LIMIT 51').bind(...args, ...(antes ? [antes] : [])).all()).results;
+  /* Dois números com o mesmo nome (ex.: a mesma pessoa em dois aparelhos ou xarás): o rótulo ganha o final do número. */
+  const chaveNome = (n) => String(n || '').trim().toLowerCase(), numerosPorNome = new Map();
+  for (const p of [...presencas, ...totais]) { const k = chaveNome(p.nome); if (!k) continue; if (!numerosPorNome.has(k)) numerosPorNome.set(k, new Set()); numerosPorNome.get(k).add(String(p.usuario)); }
+  const rotulo = (p) => { const nome = String(p.nome || '').trim(), fim4 = String(p.usuario || '').replace(/\D/g, '').slice(-4); return nome && fim4 && (numerosPorNome.get(chaveNome(nome)) || new Set()).size > 1 ? nome + ' … ' + fim4 : nome; };
   return { ok: true, de, ate, agora: agora(),
-    presencas: presencas.map(p => ({ ...p, online: Date.now() - Date.parse(p.em) < 120000 })),
-    totais, atividades: historico.slice(0, 50), temMais: historico.length > 50, proximo: historico[49] ? historico[49].id : 0 };
+    presencas: presencas.map(p => ({ ...p, rotulo: rotulo(p), online: agoraMs - Date.parse(p.em) < 120000 })),
+    totais: totais.map(t => ({ ...t, rotulo: rotulo(t) })), atividades: historico.slice(0, 50), temMais: historico.length > 50, proximo: historico[49] ? historico[49].id : 0 };
 }
 
 /* v7.40.34 — "Nova conversa" envia pelo WhatsApp e só abre pelo Instagram.
