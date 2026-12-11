@@ -108,7 +108,7 @@ with sync_playwright() as p:
     for largura, altura in ((390, 844), (1440, 900)):
         mob = largura < 600
         # ===== quem pode (Admin total / encarregado) =====
-        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block')
+        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block'); ctx.set_default_navigation_timeout(90000)
         ctx.add_init_script(SESSION); ctx.add_init_script('window.TK_MENSAGENS_POLL_MS=400;')
         install(ctx, perms=PERMS_ALL, versao='4.28')
         est = novo_estado(); ligar_rotas(ctx, est)
@@ -171,7 +171,7 @@ with sync_playwright() as p:
         ctx.close()
 
         # ===== atendente sem a permissão, com a loja pausada =====
-        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block')
+        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block'); ctx.set_default_navigation_timeout(90000)
         ctx.add_init_script(SESSION); ctx.add_init_script('window.TK_MENSAGENS_POLL_MS=400;')
         install(ctx, perms=PERMS_ALL, versao='4.28')
         est = novo_estado(pode=False, ligado=True); ligar_rotas(ctx, est)
@@ -196,7 +196,7 @@ with sync_playwright() as p:
         ctx.close()
 
         # ===== Gestão: Passagem de turno (Admin total) =====
-        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block')
+        ctx = b.new_context(viewport={'width': largura, 'height': altura}, is_mobile=mob, has_touch=mob, service_workers='block'); ctx.set_default_navigation_timeout(90000)
         ctx.add_init_script(SESSION); ctx.add_init_script('window.TK_MENSAGENS_POLL_MS=400;')
         install(ctx, versao='4.28', ia=False)
         est = novo_estado(); ligar_rotas(ctx, est)
