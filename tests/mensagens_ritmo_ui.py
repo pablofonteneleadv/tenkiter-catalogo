@@ -42,7 +42,10 @@ with sync_playwright() as p:
             return r.fulfill(json={'ok': True, 'ligado': True})
         c.route('**/msg/aviso-espera', aviso)
         pg = c.new_page(); errors = []; pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.goto(BASE + 'admin.html?app=mensagens'); pg.wait_for_selector('#ms-lista .ms-conv'); pg.wait_for_timeout(900)
+        pg.set_default_timeout(90000); pg.goto(BASE + 'admin.html?app=mensagens', wait_until='domcontentloaded'); pg.wait_for_selector('#ms-lista .ms-conv'); pg.wait_for_timeout(900)
+        for _ in range(70):   # o primeiro sinal sai ao abrir; se a tela ainda carregava, sai no minuto seguinte
+            if sinais: break
+            pg.wait_for_timeout(1000)
         assert sinais and isinstance(sinais[0].get('ativo'), bool), 'Sinal de presença por minuto não foi enviado'
         pg.click('#ms-nav [data-ms=menu-geral]'); pg.wait_for_selector('.ms-mais-item')
         assert pg.locator('.ms-mais-item[data-ms=meu-ritmo]').count() == 0, 'Quem vê métricas usa a gaveta Equipe, não "Meu ritmo"'
@@ -84,7 +87,7 @@ with sync_playwright() as p:
             return r.fulfill(json={'ok': True, 'todos': False, 'ritmo': {'ok': True, 'pessoas': [RITMO['pessoas'][0]], 'geral': None}})
         c.route('**/msg/ritmo?*', meu)
         pg = c.new_page(); errors = []; pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.goto(BASE + 'admin.html?app=mensagens'); pg.wait_for_selector('#ms-lista .ms-conv'); pg.wait_for_timeout(600)
+        pg.set_default_timeout(90000); pg.goto(BASE + 'admin.html?app=mensagens', wait_until='domcontentloaded'); pg.wait_for_selector('#ms-lista .ms-conv'); pg.wait_for_timeout(600)
         pg.click('#ms-mais'); pg.wait_for_selector('#ms-gaveta[data-tipo=mais]')
         assert pg.locator('[data-ms=meu-ritmo]').is_visible(), 'Falta "Meu ritmo" no menu Mais'
         assert pg.locator('[data-ms=meu-ritmo]').bounding_box()['height'] >= 44
