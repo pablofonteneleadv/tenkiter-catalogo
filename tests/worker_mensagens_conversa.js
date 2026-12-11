@@ -268,6 +268,19 @@ function d1() {
   const nov2 = (await A('GET', '/msg/novidades?desde=' + encodeURIComponent(cur) + '&conversa=' + c.id + '&depois=' + (ultId + 99) + '&st=' + encodeURIComponent(cur))).j;
   chk('mudança só de status (tique azul) também chega ao vivo', nov2.mensagens.some((m) => m.status === 'lida'), nov2.mensagens);
   chk('contagem leve para o selo do botão', (await A('GET', '/msg/contagem')).j.contagens.whatsapp1.nao_lidas >= 1);
+  // 10/12/2026: número do painel do app (2.7.3) = só conversas individuais abertas com não lidas (sem grupos nem encerradas)
+  const ctA = (await A('GET', '/msg/contagem')).j;
+  const indivSql = async () => Number((await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE total>0 AND grupo=0 AND encerrada_em='' AND nao_lidas>0").first()).n);
+  const gruposNaoLidos = Number((await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE total>0 AND grupo=1 AND nao_lidas>0").first()).n);
+  chk('contagem do app: individuais = conversas individuais abertas com não lidas', ctA.ok && typeof ctA.individuais === 'number' && ctA.individuais >= 1 && ctA.individuais === await indivSql() && ctA.individuais === ctA.contagens.todos.individuais_nao_lidas, ctA);
+  chk('contagem do app: grupos com não lidas ficam de fora', gruposNaoLidos >= 1 && ctA.individuais + gruposNaoLidos === ctA.contagens.todos.nao_lidas, [ctA.individuais, gruposNaoLidos, ctA.contagens.todos.nao_lidas]);
+  chk('contagem do app: campo antigo individuais (abertas) continua igual', ctA.contagens.todos.individuais >= ctA.individuais);
+  const alvoEnc = await DB.prepare("SELECT id FROM msg_conversa WHERE total>0 AND grupo=0 AND encerrada_em='' AND nao_lidas>0 LIMIT 1").first();
+  await DB.prepare("UPDATE msg_conversa SET encerrada_em='2026-10-25T21:00:00Z' WHERE id=?").bind(alvoEnc.id).run();
+  const ctEnc = (await A('GET', '/msg/contagem')).j;
+  await DB.prepare("UPDATE msg_conversa SET encerrada_em='' WHERE id=?").bind(alvoEnc.id).run();
+  chk('contagem do app: conversa encerrada com não lidas sai do número', ctEnc.individuais === ctA.individuais - 1, [ctA.individuais, ctEnc.individuais]);
+  chk('contagem do app exige login (401)', (await w.fetch(ped('GET', '/msg/contagem', ''), env, {})).status === 401);
 
   // ---- exportar ----
   const bruto = async (q) => { const r = await w.fetch(ped('GET', '/msg/exportar?' + q, 'tk2.admin'), env, {}); return { r, t: await r.text() }; };
@@ -1682,6 +1695,23 @@ function d1() {
   chk('canal antigo atualizado sobe levando todo o bloco e muda a ordem interna',all[0].id===tail.meta.last_row_id&&all.slice(0,3).every(c=>c.pessoa==='bloco-pessoa'));
   const only=(await A('GET','/msg/conversas?canal=instagram')).j.conversas;
   chk('filtro de Instagram preservado sem vazar canais WhatsApp',only.every(c=>c.canal==='instagram'));
+  // T5 (10/12/2026): "Agora" da gaveta Equipe respeita o período e diferencia nomes iguais pelo final do número.
+  const diaF=(ms)=>new Date(ms-3*3600000).toISOString().slice(0,10),hojeF=diaF(Date.now()),ha30=diaF(Date.now()-29*86400000);
+  await DB.prepare('DELETE FROM msg_presenca').run();
+  const presIns=(u,n,ms)=>DB.prepare('INSERT INTO msg_presenca(usuario,nome,em,conversa_id) VALUES(?,?,?,0)').bind(u,n,new Date(ms).toISOString()).run();
+  await presIns('5588911110001','Rita Antiga',Date.now()-20*86400000);
+  await presIns('5588911111234','Iara',Date.now()-30000);
+  await presIns('5588922225678','Iara',Date.now()-60*60000);
+  const eqH=(await A('GET','/msg/equipe?de='+hojeF+'&ate='+hojeF)).j;
+  chk('equipe Hoje não mostra presença de semanas atrás',eqH.ok&&!eqH.presencas.some(p=>p.usuario==='5588911110001'),eqH.presencas);
+  chk('equipe Hoje mostra quem está on-line como agora',eqH.presencas.some(p=>p.usuario==='5588911111234'&&p.online===true));
+  const iaras=eqH.presencas.filter(p=>p.nome==='Iara').map(p=>p.rotulo).sort();
+  chk('nomes iguais com números diferentes ganham o final do número',iaras.length===2&&iaras[0]==='Iara … 1234'&&iaras[1]==='Iara … 5678',iaras);
+  const eq30=(await A('GET','/msg/equipe?de='+ha30+'&ate='+hojeF)).j;
+  const rita=eq30.presencas.find(p=>p.usuario==='5588911110001');
+  chk('presença dentro de 30 dias aparece no filtro de 30 dias, sem número no rótulo quando o nome é único',!!rita&&rita.online===false&&rita.rotulo==='Rita Antiga',eq30.presencas);
+  await DB.prepare('UPDATE msg_presenca SET em=? WHERE usuario=?').bind(new Date(Date.now()-40*86400000).toISOString(),'5588911110001').run();
+  chk('presença de 40 dias atrás fica fora até do filtro de 30 dias',!(await A('GET','/msg/equipe?de='+ha30+'&ate='+hojeF)).j.presencas.some(p=>p.usuario==='5588911110001'));
   globalThis.fetch=fetchPerfil;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) { console.log(falhas.join('\n')); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });
