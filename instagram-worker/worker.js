@@ -4452,6 +4452,95 @@ export async function appPin_(env, req, url, J, perms) {
   }
   return J({ ok: false, erro: 'Rota do PIN inválida.' }, 404);
 }
+/* ===================== Mensagens do sistema (RH 3.44, 10/12/2026, pedido do Pablo) =====================
+ * O RH (Apps Script) pede aqui o envio do código de "Esqueci a senha" e das boas-vindas de estágio pelo WhatsApp 1.
+ * POST /msg/sistema/enviar {tipo, whats, texto, ticket}: sem sessão de pessoa. Autoriza se (a) o cabeçalho
+ * X-TK-Sistema-Segredo bate com o secret RH_SISTEMA_SEGREDO do Worker (opcional) ou (b) o RH confirma o bilhete
+ * (action sistema_conferir em env.RH_URL): bilhete de uso único com o hash de tipo+número+texto, criado pelo
+ * próprio RH segundos antes. Sem isso: 401. Nunca guarda o texto nem o código: só tipo, número mascarado, estado e,
+ * para reconhecer o eco (fromMe) e não criar conversa no Mensageiro, o id da Wafly e um HMAC (segredo do Worker) do texto.
+ * Se o cliente responder, a conversa aparece normal. GET /msg/sistema (só Admin total) lista o que saiu sozinho. */
+export const MSG_SIS_TIPOS_ = ['senha', 'boas_vindas'];
+async function msgSisTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sistema (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, whats_mascarado TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'enviando', em TEXT NOT NULL, ext_id TEXT NOT NULL DEFAULT '', eco TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '')").run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_sistema_em ON msg_sistema (em)').run();
+}
+export function msgSisMascara_(fone) {
+  const d = String(fone || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.charAt(2) + '****-' + d.slice(-4);
+  return d ? '****' + d.slice(-4) : '';
+}
+async function msgSisEcoHash_(env, contato, texto, segredo) {
+  const f = foneNormal_(contato), chave = f.ok ? f.chave : String(contato || '').replace(/\D/g, '');
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredo || await msgSegredo_(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const assin = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(chave + '|' + String(texto || '').trim()));
+  return Array.from(new Uint8Array(assin), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+/** Eco (fromMe) de uma mensagem do sistema: não vira mensagem nem conversa no Mensageiro. */
+export async function msgSisEhEco_(env, m, segredo) {
+  if (!m || m.direcao !== 'saida' || m.grupo) return false;
+  try {
+    const desde = new Date(Date.now() - 30 * 60000).toISOString();
+    if (m.extId && await env.DB.prepare("SELECT 1 AS x FROM msg_sistema WHERE ext_id=? AND ext_id<>'' LIMIT 1").bind(String(m.extId)).first()) return true;
+    const eco = await msgSisEcoHash_(env, m.contato, m.texto, segredo);
+    return !!(await env.DB.prepare('SELECT 1 AS x FROM msg_sistema WHERE eco=? AND em>=? LIMIT 1').bind(eco, desde).first());
+  } catch (e) { return false; }   // sem a tabela ainda: nada do sistema foi enviado
+}
+async function msgSisAutorizado_(env, req, b) {
+  const seg = String(env.RH_SISTEMA_SEGREDO || '');
+  if (seg.length >= 24 && igualConst_(req.headers.get('X-TK-Sistema-Segredo') || '', seg)) return true;
+  const ticket = String(req.headers.get('X-TK-Sistema') || b.ticket || '');
+  if (!/^[a-f0-9]{64}$/.test(ticket) || !env.RH_URL) return false;
+  try {
+    const hash = await sha(b.tipo + '|' + b.whats + '|' + b.texto);
+    const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sistema_conferir', ticket, tipo: b.tipo, whats: b.whats, hash }) });
+    const j = await r.json().catch(() => null);
+    return !!(j && j.ok === true && j.confere === true);
+  } catch (e) { return false; }
+}
+export async function rotaMsgSistemaEnviar_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  const bruto = (await req.text()).slice(0, 8000);
+  let b = null; try { b = JSON.parse(bruto); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  b = { tipo: String(b.tipo || ''), whats: String(b.whats || '').replace(/\D/g, '').slice(0, 15), texto: String(b.texto || ''), ticket: String(b.ticket || '') };
+  const f = foneNormal_(b.whats);
+  if (!MSG_SIS_TIPOS_.includes(b.tipo) || !f.ok || !f.br || !b.texto.trim() || b.texto.length > 1500) return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  // freio: no máximo 30 pedidos por minuto (cada pedido custa uma conferência no RH)
+  const minuto = 'msgsis_min_' + Math.floor(Date.now() / 60000);
+  try {
+    const n = Number(await env.CACHE.get(minuto)) || 0;
+    if (n >= 30) return J({ ok: false, erro: 'Muitos pedidos agora. Tente de novo em 1 minuto.' }, 429);
+    await env.CACHE.put(minuto, String(n + 1), { expirationTtl: 120 });
+  } catch (e) { /* sem KV: segue, a conferência no RH continua obrigatória */ }
+  if (!(await msgSisAutorizado_(env, req, b))) return J({ ok: false, erro: 'Não autorizado.' }, 401);
+  await iniciar(env); await msgSisTabela_(env);
+  const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, f.d, b.texto, segredo);
+  const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(b.tipo, msgSisMascara_(f.d), new Date().toISOString(), eco).run();
+  const id = ins.meta.last_row_id;
+  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: f.d }, '/send-text', { message: b.texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
+  await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
+  return J(r.ok ? { ok: true, id } : { ok: false, id, incerto: !!r.incerto, erro: r.erro || 'Não consegui enviar pelo WhatsApp 1.' });
+}
+/** GET /msg/sistema?dias=1|7|30 (Admin total): mensagens do sistema e respostas automáticas/IA do período. Sem códigos. */
+export async function msgSisListar_(env, url) {
+  const dias = [1, 7, 30].includes(Number(url.searchParams.get('dias'))) ? Number(url.searchParams.get('dias')) : 7;
+  // "Hoje" = desde a meia-noite de Fortaleza (UTC-3)
+  const desde = dias === 1 ? new Date(Math.floor((Date.now() - 3 * 3600e3) / 864e5) * 864e5 + 3 * 3600e3).toISOString() : new Date(Date.now() - dias * 864e5).toISOString();
+  let sistema = [], automaticas = [];
+  try {
+    await msgSisTabela_(env);
+    sistema = (await env.DB.prepare('SELECT id, tipo, whats_mascarado AS whats, estado, em FROM msg_sistema WHERE em>=? ORDER BY em DESC LIMIT 300').bind(desde).all()).results || [];
+  } catch (e) { sistema = []; }
+  try {
+    const sql = "SELECT m.id, m.conversa_id AS conversa, m.canal, m.enviada_em AS em, substr(COALESCE(m.texto, ''), 1, 140) AS previa, COALESCE(c.nome, '') AS nome"
+      + " FROM msg_mensagem m LEFT JOIN msg_conversa c ON c.id = m.conversa_id"
+      + " WHERE m.direcao = 'saida' AND (m.automatica = 1 OR m.por = 'auto') AND m.enviada_em >= ? ORDER BY m.enviada_em DESC LIMIT 300";
+    automaticas = (await env.DB.prepare(sql).bind(desde).all()).results || [];
+  } catch (e) { automaticas = []; }
+  return { ok: true, dias, desde, sistema, automaticas };
+}
 /* ===================== Área "Equipe" (comunicação interna, 27/11/2026) =====================
  * Pedido do Pablo: tirar o trabalho do celular pessoal; tudo pelo app, no celular da loja (troca de pessoa com PIN).
  * Comunicados com "Li e entendi" individual (publicam o Admin total e quem ele escolher: Pablo e Karla no início),
@@ -5196,6 +5285,7 @@ async function rotaWebhookMensagens_(env, req, url, ctx) {
     const m = normalizarWafly_(b);
     if (!m) return ok(200, { ok: true, ignorado: true });
     if (pinEhAlerta_(m)) return ok(200, { ok: true, ignorado: 'alerta sigiloso' });   // app 2.6: alerta de PIN errado não aparece nas Mensagens
+    if (canal === 'whatsapp1' && await msgSisEhEco_(env, m, segredo)) return ok(200, { ok: true, ignorado: 'mensagem do sistema' });   // RH 3.44: código de senha e boas-vindas não viram conversa
     const campos=o=>Object.keys(o||{}).filter(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/.test(k)).slice(0,40);
     const diagnostico={em:agora(),campos:campos(b),tipo:m.tipo,ctx:m.ctxTipo,isStatusReply:b.isStatusReply===true,temRef:!!b.referenceMessageId,temStatusReply:!!b.statusReply,interno:campos(b[({imagem:'image','vídeo':'video','áudio':'audio',documento:'document',figurinha:'sticker',texto:'text'})[m.tipo]])};
     return ok(200,await aceitarEntrada_(env,ctx,'mensagens',canal,{mensagens:[m],diagnostico}));
@@ -8028,6 +8118,7 @@ export default {
       const m = g.metadata || {}, nome = String(m.nome || 'mensagens.txt').replace(/[^A-Za-z0-9._-]/g, '_');
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
+    if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {
@@ -8095,6 +8186,10 @@ export default {
           }
           const tipoAlvo=url.searchParams.get('tipo'),alvoConsulta=url.searchParams.get('alvo');
           return J({ok:true,regras:await msgRegras_(env),ferramentas:MSG_FERRAMENTAS_,alvo:alvoConsulta?(tipoAlvo==='perfil'?msgPerfil_(alvoConsulta):msgTelefone_(alvoConsulta)):undefined});
+        }
+        if (p === '/msg/sistema' && req.method === 'GET') {   // RH 3.44: aba Automáticos (só Admin total)
+          if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Esta área é exclusiva do Admin total.' }, 403);
+          return J(await msgSisListar_(env, url));
         }
         direitos = calculados;
         if (!direitos.acessar) return J({ok:false,erro:'Sua conta não tem acesso ao módulo Mensagens. A gestão libera em Acessos: "'+MSG_FERRAMENTAS_.acessar+'".',ferramenta:'acessar'},403);

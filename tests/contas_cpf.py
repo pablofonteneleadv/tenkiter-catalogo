@@ -23,6 +23,8 @@ def novo(b,perms=PERMS_ALL,cfg=None):
             body=json.loads(r.post_data or "{}"); a=body.get("action"); cfg["acoes"].append(body)
             if a=="login" and cfg.get("loginSemCpf"):
                 return route.fulfill(json={"ok":True,"sessao":"tk2.x.y","usuario":{"whatsapp":"88999999999","name":"Ana Estagiária","level":2,"permissoes":["portal","catalogo_cadastrar","catalogo_admin"],"perfil":"Estagiário","cpf":""}})
+            if a in ("senha_codigo_pedir","senha_codigo_trocar"):   # RH 3.43 publicado: ação nova desconhecida -> a janela cai no fluxo antigo
+                return route.fulfill(json={"ok":False,"erro":"Ação desconhecida."})
             if a=="recuperar_senha":
                 if body.get("cpf")!=("52998224725"): return route.fulfill(json={"ok":False,"naoConfere":True,"restam":4,"erro":"Os dados não conferem. Restam 4 tentativas."})
                 return route.fulfill(json={"ok":True,"sessao":"tk2.n.z","usuario":{"whatsapp":"88999999999","name":"Ana Estagiária","level":2,"permissoes":["portal","catalogo_cadastrar","catalogo_admin"],"perfil":"Estagiário","cpf":CPF_OK}})
@@ -66,7 +68,7 @@ with sync_playwright() as p:
     ctx,cfg=novo(b); pg=ctx.new_page(); pg.on("dialog",lambda d:d.accept())
     pg.goto(BASE+"treinamentos.html"); pg.wait_for_timeout(1200)
     pg.fill("#login-whats","88999999999"); pg.click("#link-esqueci"); pg.wait_for_timeout(400)
-    ov=pg.locator("#tkc-recuperar"); axe(pg,"janela Esqueci a senha")
+    ov=pg.locator("#tkc-recuperar"); pg.click("#tkc-enviar"); pg.wait_for_timeout(500); axe(pg,"janela Esqueci a senha")
     chk("janela traz o identificador já digitado",ov.locator("input").first.input_value()=="88999999999")
     ins=ov.locator("input"); n=ins.count()
     # campos: identificador, CPF, nascimento, nova senha
@@ -80,7 +82,7 @@ with sync_playwright() as p:
     print("== recuperação por código do WhatsApp ==")
     ctx,cfg=novo(b); pg=ctx.new_page()
     pg.goto(BASE+"treinamentos.html"); pg.wait_for_timeout(1200)
-    pg.fill("#login-whats","ana@email.com"); pg.click("#link-esqueci"); pg.wait_for_timeout(300)
+    pg.fill("#login-whats","ana@email.com"); pg.click("#link-esqueci"); pg.wait_for_timeout(300); pg.click("#tkc-enviar"); pg.wait_for_timeout(500)
     pg.locator("#tkc-recuperar button:has-text('Receber código')").click(); pg.wait_for_timeout(400)
     chk("resposta genérica não confirma se a conta existe","se houver uma conta" in pg.locator("#tkc-recuperar").inner_text().lower())
     pg.fill("#tkc-codigo","ERRADO0000"); pg.fill("#tkc-senha-zap","senha-nova-segura")
@@ -92,7 +94,7 @@ with sync_playwright() as p:
     axe(pg,"recuperação por código do WhatsApp")
     ctx.close()
     ctx,cfg=novo(b); pg=ctx.new_page()
-    pg.goto(BASE+"treinamentos.html"); pg.wait_for_timeout(1200); pg.fill("#login-whats","88999999999"); pg.click("#link-esqueci"); pg.wait_for_timeout(300)
+    pg.goto(BASE+"treinamentos.html"); pg.wait_for_timeout(1200); pg.fill("#login-whats","88999999999"); pg.click("#link-esqueci"); pg.wait_for_timeout(300); pg.click("#tkc-enviar"); pg.wait_for_timeout(500)
     pg.locator("#tkc-recuperar button:has-text('Não lembro')").click(); pg.wait_for_timeout(300)
     hr=pg.locator("#tkc-recuperar a").first.get_attribute("href") or ""
     chk("link de ajuda não expõe CPF, e-mail nem identificador", "52998224725" not in hr and "@" not in hr and "identificador" not in hr.lower())
