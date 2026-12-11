@@ -57,7 +57,10 @@ with sync_playwright() as p:
 
         # rolar para cima é intenção da pessoa: as fotos que chegam depois não a puxam de volta
         caixa = pg.locator('#ms-fio').bounding_box(); pg.mouse.move(caixa['x'] + caixa['width'] / 2, caixa['y'] + caixa['height'] / 2)
-        pg.mouse.wheel(0, -1400); pg.wait_for_timeout(600)
+        pg.mouse.wheel(0, -1400)
+        try: pg.wait_for_function('() => { const f = document.getElementById("ms-fio"); return f && f.scrollHeight - f.scrollTop - f.clientHeight > 300; }', timeout=8000)   # rolagem suave termina no tempo do aparelho
+        except Exception: pass
+        pg.wait_for_timeout(600)   # e as fotos que chegam depois não puxam de volta
         topo = pg.evaluate("document.getElementById('ms-fio').scrollTop"); longe = pg.evaluate(DIST)
         assert longe > 300, ('rolou para cima', longe)
         pg.wait_for_timeout(300); soltar(); pg.wait_for_timeout(700)

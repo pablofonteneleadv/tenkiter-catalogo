@@ -2024,7 +2024,7 @@
     box.appendChild(botao('ms-btn ms-motivo-cancelar', 'Cancelar', 'motivo-cancelar'));
     fundo.appendChild(box); sheet.appendChild(fundo);
     if (window.TKCamadas) TKCamadas.empilhar('ms-motivos', () => { const m = $('ms-motivos'); if (m) m.remove(); idsMotivo_ = null; });
-    const p = box.querySelector('.ms-motivo'); if (p) p.focus();
+    const p = box.querySelector('.ms-motivo.padrao') || box.querySelector('.ms-motivo'); if (p) p.focus();   // foco no "Concluído" (como antes): um Enter sem querer não registra venda
   }
   async function encerrar_(ids, reabrir, motivo) {
     if (!ids.length) return;
