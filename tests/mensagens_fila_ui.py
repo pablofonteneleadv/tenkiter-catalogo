@@ -26,7 +26,7 @@ window.fetch=function(u,i){if(/\\/msg\\/enviar/.test(String(u))&&i&&i.method==='
 
 import re
 def saidas(s, conv=None):
-    return [re.sub(r'^\*[^*]+:\*\n', '', m['texto']) for m in s['msgs'] if m['direcao'] == 'saida' and (conv is None or m['conversa_id'] == conv)]
+    return [re.sub(r'^(\*[^*\n]+:\*|[^*\n:]{1,40}:)\n', '', m['texto']) for m in s['msgs'] if m['direcao'] == 'saida' and (conv is None or m['conversa_id'] == conv)]
 
 def tiques(pg):
     return pg.evaluate("[...document.querySelectorAll('#ms-fio .ms-bolha.saida')].map(b=>[(b.querySelector('.ms-bolha-tx,.ms-tx')||b).textContent.slice(0,40),b.querySelector('.ms-tique')?.getAttribute('aria-label')||''])")
