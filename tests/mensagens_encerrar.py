@@ -93,7 +93,8 @@ with sync_playwright() as p:
     foto(pg, "03-selecao.png")
     pg.click("[data-ms=sel-encerrar]"); pg.wait_for_timeout(300)
     motivos = pg.evaluate("[...document.querySelectorAll('#ms-motivos [data-ms=motivo] b')].map(x=>x.textContent)")
-    chk("v7.27: Encerrar pergunta o motivo (Concluído primeiro)", motivos == ["Concluído", "Vendeu", "Cliente parou de responder", "Engano ou spam"] and pg.evaluate("document.activeElement && document.activeElement.dataset.m") == "concluido", motivos)
+    chk("T8.6: Encerrar pergunta o motivo (Vendeu primeiro, com um toque)", motivos == ["Vendeu", "Concluído", "Cliente parou de responder", "Engano ou spam"] and pg.evaluate("document.activeElement && document.activeElement.dataset.m") == "concluido", motivos)   # foco em Concluído: Enter sem querer não registra venda
+    chk("T8.6: Vendeu é botão visível e em destaque", pg.locator("#ms-motivos [data-m=vendeu].venda").is_visible() and pg.locator("#ms-motivos [data-m=vendeu]").bounding_box()["height"] >= 44)
     axe(pg, "escolha do motivo")
     foto(pg, "06-motivos.png")
     pg.click("[data-ms=motivo][data-m=sem_resposta]"); pg.wait_for_timeout(700)
