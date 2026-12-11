@@ -792,6 +792,16 @@
       .ms-eq-pessoa{display:grid;gap:2px;text-align:left;min-height:48px;padding:8px 10px;border:1px solid #e3e3e3;border-radius:8px;background:#fff;cursor:pointer;color:#222}
       .ms-eq-pessoa.on{border-color:#0d0d0d;background:#f6f1e8}
       .ms-eq-num{color:#555;font-size:.78rem}
+      /* 10/12: ritmo do atendimento (placar do período, fila por hora e Meu ritmo). Compacto, sem cor nova. */
+      .ms-eq-ritmo,.ms-eq-fila{display:grid;gap:6px;margin-top:6px}
+      .ms-rt-card{display:grid;gap:2px;padding:8px 10px;border:1px solid #e3e3e3;border-radius:8px;background:#fff;color:#222;font-size:.84rem}
+      .ms-rt-card b{font-size:.9rem}
+      .ms-rt-lin{color:#444;line-height:1.35}
+      .ms-rt-hora{display:grid;grid-template-columns:3.2em 1fr auto;align-items:center;gap:8px;min-height:28px;font-size:.82rem;color:#333}
+      .ms-rt-barra{height:10px;border-radius:5px;background:#eee;overflow:hidden}
+      .ms-rt-barra>span{display:block;height:100%;background:var(--laranja)}
+      .ms-rt-ajuda{font-size:.8rem;color:#555}
+      .ms-rt-ajuda summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
       /* Campos da gaveta Nova conversa: rótulo em cima, campo embaixo (o flex antigo
          espremia o rótulo e cortava "WhatsApp com DDD"/"Mensagem" em tela estreita). */
       .ms-nova-linha{display:grid;gap:6px;font-weight:600;margin:10px 0 0;min-width:0}
@@ -1210,6 +1220,7 @@
     corpo.querySelectorAll('[data-ms=lista-dividida],[data-ms=lista-continua]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.ms==='lista-dividida'?'dividida':'continua')===visualLista_())));
     grupo('Disponibilidade',[['Meu status: disponível ou em pausa','disponibilidade']]);
     grupo('Atendimento',[['Nova conversa','nova-conversa'],['Equipe e atividade','equipe-atividade'],['Selecionar conversas','selecionar'],['Painel de atendimento','painel'],['Agendamentos','agenda-painel'],['Etapas da venda','funil'],['Respostas automáticas','auto-cfg'],['Atualizar agora','atualizar']]);
+    if(!podeFerramenta_('metricas')){mapa['meu-ritmo']='equipe';grupo('Seu atendimento',[['Meu ritmo','meu-ritmo']]);}
     grupo('Conta e aplicativo',[['Configurações de leitura e nome','leitura-cfg'],['Trocar usuário','trocar-usuario'],...(window.TKAndroid?[['Atualizar app','app-atualizar'],['Permissões do app','app-permissoes']]:[]),...(canal!=='todos'?[['Conexão deste canal','conexao']]:[])]);
     grupo('Exportar',[...(canal!=='todos'?[['Este canal (CSV)','exp',{params:'formato=csv&canal='+canal,rotulo:'o canal'}],['Este canal (TXT para IA)','exp',{params:'formato=txt&canal='+canal,rotulo:'o canal'}]]:[]),['Tudo (CSV, três canais)','exp',{params:'formato=csv',rotulo:'tudo'}],['Tudo (JSON)','exp',{params:'formato=json',rotulo:'tudo'}]]);
     corpo.querySelectorAll('.ms-mais-grupo').forEach(sec=>{if(![...sec.querySelectorAll('button')].some(b=>!b.hidden))sec.hidden=true;});
@@ -1846,13 +1857,14 @@
     desenhar(); corpo.appendChild(box);
   }
   /* ---- v7.40.9: respostas automáticas (desligadas por padrão). Tudo é salvo junto, no botão Salvar fixo no pé da gaveta ---- */
-  let autoEdit_ = null, autoUlt_ = null;
+  let autoEdit_ = null, autoUlt_ = null, avisoEspera_ = null, avisoEsperaSalvo_ = null;
   const dataCurta_ = (iso) => String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + '/' + String(iso).slice(0, 4);
   async function abrirAuto_() {
     const anterior=document.activeElement,corpo = gaveta_('Respostas automáticas'); if (!corpo) return;
     const painel=propostaGaveta_('automacoes',anterior);
     const g = $('ms-gaveta'), gen = g.dataset.gen; corpo.appendChild(el('p', 'ms-vazio', 'Carregando…'));
-    const r = await worker_('/msg/auto', 'GET');
+    const [r, ae] = await Promise.all([worker_('/msg/auto', 'GET'), podeGestorTotal_() ? worker_('/msg/aviso-espera', 'GET') : Promise.resolve(null)]);
+    avisoEspera_ = avisoEsperaSalvo_ = ae && ae.ok ? !!ae.ligado : null;
     const g2 = $('ms-gaveta'); if (!g2 || g2.dataset.gen !== gen) return;      // a pessoa fechou ou abriu outra gaveta enquanto carregava
     if (!r.ok) { corpo.textContent = ''; corpo.appendChild(el('p', 'ms-vazio', r.erro || 'Não foi possível carregar agora. Feche e abra de novo.')); return; }
     autoEdit_ = JSON.parse(JSON.stringify(r.auto)); autoUlt_ = r; desenharAuto_();
@@ -1892,6 +1904,13 @@
       const final=el('textarea','ms-copia');final.rows=3;final.maxLength=900;final.value=autoEdit_.acompanhamento.textoFinal;final.setAttribute('aria-label','Mensagem ao encerrar o acompanhamento');final.hidden=!ch.checked;final.addEventListener('input',()=>autoEdit_.acompanhamento.textoFinal=final.value);
       ch.addEventListener('change',()=>{autoEdit_.acompanhamento.mensagemFinal=ch.checked;final.hidden=!ch.checked;});s.appendChild(final);
       s.appendChild(el('p','ms-auto-exp','Acompanhar é ativado em cada conversa. Qualquer resposta do cliente cancela os próximos passos.'));w.appendChild(s);
+    }
+    if (avisoEspera_ !== null) {
+      const s = el('section', 'ms-auto-sec'), lb = el('label', 'ms-cfg-linha'), c = el('input'); c.type = 'checkbox'; c.id = 'ms-aviso-espera'; c.checked = avisoEspera_;
+      c.addEventListener('change', () => { avisoEspera_ = c.checked; });
+      lb.append(c, document.createTextNode('Aviso de cliente esperando')); s.appendChild(lb);
+      s.appendChild(el('p', 'ms-auto-exp', 'No horário da loja, avisa no celular quando um cliente espera 10 min (responsável da conversa, escala do dia ou quem está no app) e 20 min (também a gestão). Só o tempo e o canal, sem a mensagem.'));
+      w.appendChild(s);
     }
     w.appendChild(el('p', 'ms-auto-exp', 'Nunca vai para grupos, respostas a status sem texto nem mensagens da própria loja. A mensagem automática aparece na conversa com o selo “Automática” e a conversa continua em “Falta responder”.'));
     const u = autoUlt_ && autoUlt_.ultimo;
@@ -1933,7 +1952,9 @@
   async function salvarAuto_(b) {
     if (!autoEdit_) return;
     const enviado=JSON.parse(JSON.stringify(autoEdit_)),epoca=epocaConta_,gen=$('ms-gaveta')?.dataset.gen,status=$('ms-auto-status');
-    b.disabled = true;if(status)status.textContent='Salvando…'; const r = await worker_('/msg/auto', 'POST', enviado); b.disabled = false;
+    b.disabled = true;if(status)status.textContent='Salvando…'; const r = await worker_('/msg/auto', 'POST', enviado);
+    if (r.ok && avisoEspera_ !== null && avisoEspera_ !== avisoEsperaSalvo_) { const a = await worker_('/msg/aviso-espera', 'POST', { ligado: avisoEspera_ }); if (a.ok) avisoEsperaSalvo_ = !!a.ligado; else { r.ok = false; r.erro = a.erro || 'Não foi possível salvar o aviso de espera. Tente de novo.'; } }
+    b.disabled = false;
     if(epoca!==epocaConta_||$('ms-gaveta')?.dataset.gen!==gen)return;
     if (!r.ok) { if(status)status.textContent=r.erro||'Não foi possível salvar. Tente de novo.';b.focus();return; }
     autoUlt_=r;
@@ -3220,6 +3241,7 @@
   function pegarAdiantada_(path) { const x = adiantadas_.get(path); adiantadas_.delete(path); return x && Date.now() - x.em < 8000 ? x.p : null; }
   async function abrirConversa(id, espiar) {
     citacaoPend_ = null;   // a citacao nunca atravessa para outra conversa
+    ritmoToque_ = Date.now();   // abrir conversa conta como atividade no sinal do minuto
     const w = ++abrindo;
     espiando = !!espiar;
     const jaNaTela = aberta && aberta.id === id;
@@ -3635,6 +3657,7 @@
     const listaOn = el('div', 'ms-eq-on'); listaOn.id = 'ms-eq-online'; on.appendChild(listaOn); corpo.appendChild(on);
     const resumo = el('section', 'ms-mais-grupo'); resumo.appendChild(el('h4', '', 'No período'));
     const tab = el('div', 'ms-eq-totais'); tab.id = 'ms-eq-totais'; resumo.appendChild(tab); corpo.appendChild(resumo);
+    { const rt = el('div', 'ms-eq-ritmo'); rt.id = 'ms-eq-ritmo'; resumo.appendChild(rt); const fh = el('section', 'ms-mais-grupo'); fh.id = 'ms-eq-fila-sec'; fh.hidden = true; fh.appendChild(el('h4', '', 'Fila por hora')); const fl = el('div', 'ms-eq-fila'); fl.id = 'ms-eq-fila'; fh.appendChild(fl); corpo.appendChild(fh); }
     const hist = el('section', 'ms-mais-grupo'); hist.appendChild(el('h4', '', 'Ações'));
     const lista = el('div', 'ms-eq-hist'); lista.id = 'ms-eq-hist'; hist.appendChild(lista);
     const mais = botao('ms-btn', 'Ver mais', 'equipe-mais'); mais.id = 'ms-eq-mais'; hist.appendChild(mais); corpo.appendChild(hist);
@@ -3688,6 +3711,7 @@
         tt.appendChild(b);
       });
     }
+    desenharRitmo_($('ms-eq-ritmo'), $('ms-eq-fila'), r.ritmo);
     const hist = $('ms-eq-hist');
     if (hist) {
       hist.textContent = '';
@@ -3704,6 +3728,73 @@
       if(aoVivo){if(usuarioFoco)tt?.querySelector('[data-usuario="'+CSS.escape(usuarioFoco)+'"]')?.focus({preventScroll:true});if(rolagem)rolagem.scrollTop=posicao;}
     }
   }
+  /* Ritmo do atendimento (10/12/2026). Placar: números do período com explicação curta, em ordem alfabética (não é ranking). */
+  const minutosTxt_ = (n) => { n = Math.round(Number(n) || 0); return n < 60 ? n + ' min' : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : ''); };
+  function linhaRitmo_(p) {
+    const c = el('div', 'ms-rt-card'); c.appendChild(el('b', '', p.nome || 'Atendente'));
+    c.appendChild(el('span', 'ms-rt-lin', 'No app ' + minutosTxt_(p.appMin) + ' · ativo ' + minutosTxt_(p.ativoMin) + ' · ' + plural_(p.respostas, 'resposta', 'respostas')));
+    const e = p.espera || {};
+    c.appendChild(el('span', 'ms-rt-lin', e.amostra ? 'Espera do cliente: metade até ' + minutosTxt_(e.medianaMin) + ' · 9 em 10 até ' + minutosTxt_(e.p90Min) + ' · ' + p.mais15 + ' acima de 15 min · ' + p.mais60 + ' acima de 1 h' : 'Espera do cliente: sem respostas no período.'));
+    if (p.rajadas) c.appendChild(el('span', 'ms-rt-lin', plural_(p.rajadas, 'rajada', 'rajadas') + ' (última às ' + new Date(p.rajadasLista[p.rajadasLista.length - 1].em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ')'));
+    return c;
+  }
+  function ajudaRitmo_() {
+    const d = el('details', 'ms-rt-ajuda'); d.appendChild(el('summary', '', 'Como ler estes números'));
+    ['No app: minutos com a tela das Mensagens aberta; ativo: minutos em que houve toque, rolagem ou digitação.',
+     'Espera do cliente: de cada mensagem do cliente até a próxima resposta de alguém da equipe, só no horário da loja. Conta para quem respondeu.',
+     'Rajada: pausa de 30 min ou mais com cliente esperando, seguida de respostas a 5 conversas em 10 min.',
+     'Maior intervalo: o maior tempo com cliente esperando e ninguém respondendo.'].forEach((t) => d.appendChild(el('p', '', t)));
+    return d;
+  }
+  function desenharRitmo_(alvo, fila, ritmo) {
+    if (!alvo) return; alvo.textContent = '';
+    if (!ritmo) return;
+    if (!ritmo.ok) { alvo.appendChild(el('p', 'ms-dica', ritmo.erro || 'Não consegui calcular o ritmo agora. Tente de novo.')); return; }
+    const g = ritmo.geral;
+    if (g) {
+      const c = el('div', 'ms-rt-card'); c.appendChild(el('b', '', 'Equipe'));
+      c.appendChild(el('span', 'ms-rt-lin', g.espera.amostra ? 'Espera do cliente: metade até ' + minutosTxt_(g.espera.medianaMin) + ' · 9 em 10 até ' + minutosTxt_(g.espera.p90Min) + ' · ' + g.mais15 + ' acima de 15 min · ' + g.mais60 + ' acima de 1 h' : 'Sem respostas no período.'));
+      if (g.semResposta.total) c.appendChild(el('span', 'ms-rt-lin', plural_(g.semResposta.total, 'mensagem ainda sem resposta', 'mensagens ainda sem resposta') + ' (' + g.semResposta.mais15 + ' acima de 15 min)'));
+      if (g.buraco) c.appendChild(el('span', 'ms-rt-lin', 'Maior intervalo sem resposta com cliente esperando: ' + new Date(g.buraco.inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ', ' + minutosTxt_(g.buraco.minutos) + (g.buraco.aberto ? ' (ainda agora)' : '')));
+      alvo.appendChild(c);
+    }
+    (ritmo.pessoas || []).forEach((p) => alvo.appendChild(linhaRitmo_(p)));
+    if (!(ritmo.pessoas || []).length && !g) alvo.appendChild(el('p', 'ms-dica', 'Sem números neste período.'));
+    alvo.appendChild(ajudaRitmo_());
+    const sec = fila && fila.closest('section'); if (!fila) return; fila.textContent = '';
+    const horas = g ? g.porHora.filter((h) => h.esperas) : [];
+    if (sec) sec.hidden = !horas.length;
+    const max = Math.max(1, ...horas.map((h) => h.mais15));
+    horas.forEach((h) => {
+      const l = el('div', 'ms-rt-hora'), b = el('div', 'ms-rt-barra'), s = el('span'); s.style.width = Math.round(100 * h.mais15 / max) + '%'; b.appendChild(s); b.setAttribute('aria-hidden', 'true');
+      l.append(el('span', '', h.hora + 'h'), b, el('span', '', h.mais15 + ' de ' + h.esperas + ' acima de 15 min')); fila.appendChild(l);
+    });
+  }
+  let ritmoMeuDias_ = 7; const ritmoMeuCache_ = new Map();
+  function abrirMeuRitmo_(recarregar) {
+    const corpo = gaveta_('Meu ritmo'); if (!corpo) return;
+    propostaGaveta_('meu-ritmo', $('ms-nav')?.querySelector('[data-ms=menu-geral]'));   // também ao trocar o período: mesma folha
+    const topo = el('div', 'ms-ag-pesquisa');
+    [['1', 'Hoje'], ['7', '7 dias'], ['30', '30 dias']].forEach(([d, t]) => { const bt = botao('ms-btn' + (String(ritmoMeuDias_) === d ? ' prim' : ''), t, 'ritmo-periodo', { dias: d }); bt.setAttribute('aria-pressed', String(String(ritmoMeuDias_) === d)); topo.appendChild(bt); });
+    const alvo = el('div', 'ms-eq-ritmo'); alvo.id = 'ms-ritmo-meu'; alvo.setAttribute('aria-live', 'polite');
+    corpo.append(topo, alvo);
+    const dias = ritmoMeuDias_, chave = String(dias); if (ritmoMeuCache_.has(chave)) desenharRitmo_(alvo, null, ritmoMeuCache_.get(chave));
+    const iso = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 10);
+    worker_('/msg/ritmo?de=' + iso(Date.now() - (dias - 1) * 86400000) + '&ate=' + iso(Date.now()), 'GET').then((r) => {
+      if (!alvo.isConnected || dias !== ritmoMeuDias_) return;
+      if (!r.ok) { if (!ritmoMeuCache_.has(chave)) { alvo.textContent = ''; alvo.appendChild(el('p', 'ms-dica', r.erro || 'Não consegui carregar agora. Tente de novo.')); } return; }
+      const antes = JSON.stringify(ritmoMeuCache_.get(chave) || null); ritmoMeuCache_.set(chave, r.ritmo);
+      if (antes !== JSON.stringify(r.ritmo)) desenharRitmo_(alvo, null, r.ritmo);
+    });
+  }
+  /* 8.1: 1 sinal por minuto enquanto a tela das Mensagens está visível; "ativo" = tocou, rolou, digitou ou abriu conversa no último minuto.
+     Invisível para a equipe; qualquer falha é ignorada (não atrasa nem muda a tela). */
+  let ritmoTimer_ = 0, ritmoToque_ = 0;
+  ['pointerdown', 'keydown', 'input', 'wheel', 'touchmove', 'scroll'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.isTrusted && e.target instanceof Element && e.target.closest('#overlay-mensagens')) ritmoToque_ = Date.now(); }, { capture: true, passive: true }));
+  function ritmoVisivel_() { try { return document.visibilityState === 'visible' && !!document.querySelector('#overlay-mensagens.aberto') && (!window.TKAndroid?.telaMensagensVisivel || !!TKAndroid.telaMensagensVisivel()); } catch (_) { return false; } }
+  function ritmoSinal_() { try { if (ritmoVisivel_()) Promise.resolve(worker_('/msg/presenca-min', 'POST', { ativo: Date.now() - ritmoToque_ < 60000 })).catch(() => {}); } catch (_) { /* nunca atrapalha a tela */ } }
+  function ligarRitmo_() { if (ritmoTimer_) return; ritmoSinal_(); ritmoTimer_ = setInterval(() => { if (document.querySelector('#overlay-mensagens.aberto')) ritmoSinal_(); else { clearInterval(ritmoTimer_); ritmoTimer_ = 0; } }, 60000); }
+  window.addEventListener('tk:mensagens-sair', () => { clearInterval(ritmoTimer_); ritmoTimer_ = 0; });
   /* Presença: enquanto a pessoa está com Mensagens aberta, avisa o servidor a cada 45 s.
      É aproximada (2 minutos de validade) e existe só para a equipe se localizar. */
   let presencaTimer_ = 0;
@@ -3723,7 +3814,7 @@
   }
   window.addEventListener('tk:mensagens-sair', () => { clearInterval(presencaTimer_); presencaTimer_ = 0; });
 
-  function ligarAoVivo() { lembrarSessao_(); pararAoVivo(); offline = false; espera = ESPERA_MS; atualizarVivo(); iniciarEventos_(); agendar(1200); ligarPresenca_(); }
+  function ligarAoVivo() { lembrarSessao_(); pararAoVivo(); offline = false; espera = ESPERA_MS; atualizarVivo(); iniciarEventos_(); agendar(1200); ligarPresenca_(); ligarRitmo_(); }
   function pararAoVivo() { clearTimeout(timerLive); timerLive = null; if(eventosAoVivo_)eventosAoVivo_.parar(); }
   window.addEventListener('tk:sessao',()=>{if(eventosAoVivo_)eventosAoVivo_.sincronizar();});
   window.addEventListener('storage',e=>{if(e.key==='tm_session'&&eventosAoVivo_)eventosAoVivo_.sincronizar();});
@@ -4185,6 +4276,8 @@
     else if (a === 'agenda-painel') { fecharMenu(); abrirPainelAgenda_(); }
     else if (a === 'nova-conversa') { fecharMenu(); abrirNovaConversa_(); }
     else if (a === 'equipe-atividade') { fecharMenu(); abrirEquipe_(); }
+    else if (a === 'meu-ritmo') { fecharMenu(); abrirMeuRitmo_(); }
+    else if (a === 'ritmo-periodo') { ritmoMeuDias_ = Number(b.dataset.dias) || 7; abrirMeuRitmo_(true); }
     else if (a === 'nova-conversa-ir') await irParaConversa_(b);
     else if (a === 'equipe-periodo') { equipeFiltros_.dias = Number(b.dataset.dias) || 7; abrirEquipe_(true); }
     else if (a === 'equipe-usuario') { const u = b.dataset.usuario || ''; equipeFiltros_.usuario = equipeFiltros_.usuario === u ? '' : u; abrirEquipe_(true); }
