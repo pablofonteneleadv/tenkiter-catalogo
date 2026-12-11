@@ -661,6 +661,13 @@
     "tests/worker_mensageiro_treino.js": [
       "mensagens"
     ],
+    "tests/worker_loja_cheia.js": [
+      "mensagens"
+    ],
+    "tests/loja_cheia_ui.py": [
+      "mensagens",
+      "catalogo"
+    ],
     "tests/mensagens_treino_ui.py": [
       "mensagens",
       "treinamentos"

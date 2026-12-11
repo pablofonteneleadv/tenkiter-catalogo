@@ -74,10 +74,10 @@ try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token
   .passagem-turno .pt-bt.pri { background: var(--laranja); border-color: var(--laranja); }
   .passagem-turno .pt-bt:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   /* 10/12/2026: Loja cheia (pausar/retomar o atendimento online; admin-turno.js) */
-  .passagem-turno .pt-disj { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .passagem-turno .pt-disj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
   .passagem-turno .pt-disj.ligado { padding: 6px 6px 6px 10px; border-radius: 10px; background: #fff6d6; border: 1px solid #e0c56e; font-size: 0.8rem; color: #3b2a00; }
-  .passagem-turno .pt-disj span { flex: 1; min-width: 0; }
-  .passagem-turno .pt-disj.ligado .pt-bt { flex: none; padding: 0 12px; }
+  .passagem-turno .pt-disj span { flex: 1 1 200px; min-width: 0; }
+  .passagem-turno .pt-disj.ligado .pt-bt { flex: 1 0 auto; padding: 0 12px; }
   .dashboard-card.esgotados strong { color: var(--vermelho); }
   .dashboard-card.disponiveis strong { color: var(--verde); }
 

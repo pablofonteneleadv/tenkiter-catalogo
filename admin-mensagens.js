@@ -4331,7 +4331,7 @@
     montar(); abrirComHistorico_('overlay-mensagens');
     escopoAtendimento_='todos';vista = 'lista'; $('ms-app').dataset.vista = 'lista'; ajustarViewport();
     $('ms-extra').textContent = 'Carregando…';
-    aplicarDisjuntor_(disjGuardado_()); atualizarDisjuntor_();   // 10/12: Loja cheia — o último estado deste aparelho primeiro, o servidor confirma
+    if (!disj_) aplicarDisjuntor_(disjGuardado_()); pintarDisjuntor_(); atualizarDisjuntor_();   // 10/12: Loja cheia — o último estado deste aparelho primeiro, o servidor confirma
     await recarregar(); ligarAoVivo();
     const f = $('ms-fechar'); if (f && larga()) f.focus();
   }
@@ -4374,7 +4374,7 @@
     if (ligado) {
       form.classList.add('ms-pausado'); form.dataset.pausado = '1';
       form.querySelectorAll('button,textarea').forEach((x) => { x.disabled = true; });
-      if (ta) { ta.placeholder = 'Atendimento online pausado'; ta.setAttribute('aria-describedby', 'ms-disj-conv'); }
+      if (ta) { ta.placeholder = 'Online pausado'; ta.setAttribute('aria-describedby', 'ms-disj-conv'); }
     } else if (form.dataset.pausado) {
       delete form.dataset.pausado; form.classList.remove('ms-pausado');
       form.querySelectorAll('button,textarea').forEach((x) => { if (x !== bt) x.disabled = false; });
@@ -4409,7 +4409,7 @@
   function abrirLigar_() {
     const d = disj_ || {};
     if (!d.podeAlternar) { aviso_('Só o encarregado da loja pausa o atendimento online.'); return; }
-    const corpo = gaveta_('Loja cheia'); if (!corpo) return;
+    const gav = gaveta_('Loja cheia'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
     corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder por aqui até retomar. Quem está esperando resposta (últimas 24 h) e quem escrever durante a pausa recebe esta mensagem uma vez:'));
     const ta = el('textarea', 'ms-copia'); ta.id = 'ms-disj-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoPadrao || ''; ta.setAttribute('aria-label', 'Mensagem para os clientes durante a pausa'); corpo.appendChild(ta);
     const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Pausar o online', null); b.id = 'ms-disj-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
@@ -4427,7 +4427,7 @@
   function abrirRetomar_() {
     const d = disj_ || {};
     if (!d.podeAlternar) { aviso_('Só o encarregado da loja retoma o atendimento online.'); return; }
-    const corpo = gaveta_('Retomar o online'); if (!corpo) return;
+    const gav = gaveta_('Retomar o online'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
     corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe volta a responder por aqui. O aviso vai só para quem recebeu a mensagem da pausa ou escreveu durante ela, uma vez.'));
     const ta = el('textarea', 'ms-copia'); ta.id = 'ms-disj-volta'; ta.rows = 3; ta.maxLength = 1000; ta.value = d.textoVoltaPadrao || ''; ta.setAttribute('aria-label', 'Aviso de volta para os clientes'); corpo.appendChild(ta);
     const acoes = el('div', 'ms-disj-acoes'), sem = botao('ms-btn', 'Retomar sem aviso', null), com = botao('ms-btn prim', 'Retomar com aviso', null);
@@ -4447,6 +4447,7 @@
   window.TKLojaCheia = {
     estado: () => disj_ || disjGuardado_(),
     guardado: disjGuardado_,
+    aplicar: aplicarDisjuntor_,
     atualizar: async () => { if (!podeGerir()) return null; return atualizarDisjuntor_(); },
     abrir: async (acao) => { if (!podeGerir()) { TKAviso.aviso('Sua conta não tem acesso a Mensagens.'); return; } await abrir(); await atualizarDisjuntor_(); (acao === 'retomar' ? abrirRetomar_ : abrirLigar_)(); }
   };

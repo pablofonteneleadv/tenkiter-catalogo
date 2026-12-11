@@ -5618,7 +5618,7 @@ function disjuntorAlerta_(d, ms) { if (!d.ligado) return ''; const ini = Date.pa
 async function disjuntorPublico_(env, perms) {
   const d = await disjuntor_(env), pode = disjuntorPode_(perms);
   const out = { ligado: !!d.ligado, podeAlternar: pode };
-  if (d.ligado) { out.desde = d.desde; out.nome = d.nome || ''; out.pausaId = d.pausaId; }
+  if (d.ligado) { out.desde = d.desde; out.nome = d.nome || ''; out.pausaId = d.pausaId; }   // telefone de quem ligou nunca vai para a tela
   if (pode) {
     out.textoPadrao = DISJ_TEXTO_PADRAO_; out.textoVoltaPadrao = DISJ_VOLTA_PADRAO_;
     if (d.ligado) {
@@ -5651,7 +5651,8 @@ async function ligarDisjuntor_(env, req, perms, d) {
   const texto = textoAuto_(d && d.texto) || DISJ_TEXTO_PADRAO_;
   const por = msgTelefone_(req.headers.get('X-TK-Whats')), nome = (await nomeDisjuntor_(env, req, perms)) || 'Encarregado';
   const desde = agora(), pausaId = 'p' + Date.now().toString(36) + hex(4);
-  if (!await disjuntorTrocar_(env, raw, { ligado: true, por, nome, desde, pausaId })) return { ok: false, cod: 409, erro: 'Outra pessoa mudou a pausa agora. Confira e tente de novo.' };
+  const fone = (req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20);   // mesmo formato do aparelho registrado para o push (msg_mobile.dono)
+  if (!await disjuntorTrocar_(env, raw, { ligado: true, por, nome, desde, pausaId, fone })) return { ok: false, cod: 409, erro: 'Outra pessoa mudou a pausa agora. Confira e tente de novo.' };
   await env.DB.prepare('INSERT OR IGNORE INTO msg_pausa (id, por, nome, inicio, texto) VALUES (?,?,?,?,?)').bind(pausaId, por, nome, desde, texto).run();
   const limite = new Date(Date.now() - DIA_MS_).toISOString();
   const ids = ((await env.DB.prepare("SELECT id FROM msg_conversa WHERE grupo=0 AND COALESCE(encerrada_em,'')='' AND ult_dir='entrada' AND ult_entrada_em>=? AND total>0 AND canal IN ('whatsapp1','whatsapp2','instagram') ORDER BY ult_entrada_em, id LIMIT 500").bind(limite).all()).results || []).map((r) => r.id);
@@ -5729,7 +5730,7 @@ export async function processarDisjuntor_(env, agoraMs) {
       ['alerta_18h', ms >= proximas18h_(ini), 'Loja cheia: já são 18h', 'O atendimento online segue pausado desde ' + hora + '. Lembre de retomar em Mensagens.']]) {
       if (!p || p[col] || !vence) continue;
       const r = await env.DB.prepare('UPDATE msg_pausa SET ' + col + '=? WHERE id=? AND ' + col + "=''").bind(new Date(ms).toISOString(), d.pausaId).run();
-      if (r.meta && r.meta.changes === 1) { alerta = col; try { await eqAvisar_(env, [d.por], titulo, texto, { area: 'mensagens' }, true); } catch (e) { /* sem push: a faixa da tela avisa */ } }
+      if (r.meta && r.meta.changes === 1) { alerta = col; try { await eqAvisar_(env, [d.fone || d.por], titulo, texto, { area: 'mensagens' }, true); } catch (e) { /* sem push: a faixa da tela avisa */ } }
     }
   }
   const rs = (await env.DB.prepare("SELECT conversa_id, tipo, periodo FROM msg_auto_envio WHERE tipo IN ('disjuntor','disjuntor_volta') AND res='fila' ORDER BY em, conversa_id LIMIT ?").bind(DISJ_POR_MINUTO_).all()).results || [];

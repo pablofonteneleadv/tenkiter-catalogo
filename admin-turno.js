@@ -64,12 +64,21 @@
       if (j && j.ok && w && w === dono() && ehAdminTotal(usuario())) {   // conta não mudou durante o pedido
         try { localStorage.setItem(CHAVE + w, JSON.stringify(j)); } catch (e) {}
         desenhar(j);
-        if (window.TKLojaCheia) TKLojaCheia.atualizar().catch(function () {});   // confirma a Loja cheia (redesenha só se mudou)
+        atualizarLojaCheia(s, w);
       }
     } catch (e) { /* sem rede: fica o último guardado (ou nada) */ }
     finally { pedindo = false; }
   }
 
+  // Confirma a Loja cheia no servidor (quem pode alternar é decidido lá); redesenha só se mudou (evento tk:loja-cheia).
+  async function atualizarLojaCheia(s, w) {
+    if (!window.TKLojaCheia || typeof TKLojaCheia.aplicar !== 'function') return;
+    try {
+      var r = await fetch(INSTAGRAM_URL + '/msg/disjuntor', { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } });
+      var j = await r.json().catch(function () { return null; });
+      if (j && j.ok && j.disjuntor && w === dono() && ehAdminTotal(usuario())) TKLojaCheia.aplicar(j.disjuntor);
+    } catch (e) { /* sem rede: fica o último guardado */ }
+  }
   document.addEventListener('click', function (e) {
     var lc = e.target && e.target.closest && e.target.closest('[data-pt="ligar"],[data-pt="retomar"]');
     if (lc) { if (window.TKLojaCheia) TKLojaCheia.abrir(lc.getAttribute('data-pt')); return; }
