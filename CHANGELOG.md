@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.13.0 — Conversa abre no fim, Equipe e atividade pelo período, fila por maior espera, Vendeu em primeiro e número certo no app (2.7.3)
+
+- **Conversa abre no fim:** às vezes a conversa abria no topo (a rolagem acontecia antes de a tela ficar visível no celular). Agora fica presa na última mensagem enquanto fotos, vídeos e áudios carregam, e só solta quando a pessoa rola com o dedo, a roda do mouse ou o teclado.
+- **Equipe e atividade:** o bloco "Agora" mostra só quem abriu as Mensagens dentro do período escolhido (Hoje, 7 ou 30 dias), mais quem está on-line. Nomes iguais com números diferentes ganham o final do número.
+- **Aguardando equipe:** ordenada por maior espera (mais antiga primeiro), com "⚠ Esperando há X min" em destaque a partir de 10 minutos.
+- **Encerrar:** "Vendeu" aparece primeiro, em destaque, com um toque. O foco continua em "Concluído", para um Enter sem querer não registrar venda.
+- **App 2.7.3:** o número de Mensagens no painel do app passa a contar só conversas individuais abertas com não lidas (vinha da cópia do celular e somava grupos: mostrava 39 quando eram 4). Novo campo `individuais` em `/msg/contagem`; sem ele, o app conta só individuais abertas da cópia local.
+- Testes: `worker_mensagens_conversa.js` 545 ok; novos `mensagens_abre_no_fim_ui.py` (falha na 8.12.1) e `mensagens_aguardando_espera_ui.py`; `mensagens_encerrar.py`, `janelas_sem_estouro.py`, `mensagens_lista_secoes_ui.py` e `mensagens_gestor_ui.py` sem falhas; `ContadoresTest.kt` novo (roda no CI do Android).
+
 ## 8.12.1 — Transcrição de áudios não fica mais parada durante o dia
 
 - Em 10/12 os áudios pararam de ser transcritos às 8h33. Causa: o dia da cota da Cloudflare vira às 21h em Fortaleza, e de madrugada o histórico (áudios antigos desde 25/10) podia usar o teto inteiro (3.000); quando a loja abria, não sobrava cota até as 21h.

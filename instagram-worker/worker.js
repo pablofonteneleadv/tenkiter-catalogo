@@ -5642,7 +5642,7 @@ const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "
 const MSG_Q_ = (c) => "(SELECT q." + c + " FROM msg_mensagem q WHERE q.canal=msg_mensagem.canal AND q.ext_id=msg_mensagem.ctx_ref AND msg_mensagem.ctx_ref<>'' LIMIT 1)";
 const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, transcricao, transc_estado, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
 async function msgContagens_(env, canal, tipo) {
-  const fields={esperando:"encerrada_em='' AND grupo=0 AND NOT "+MSG_ATENDIDO_SQL_,em_atendimento:"encerrada_em='' AND grupo=0 AND "+MSG_ATENDIDO_SQL_,conversas:"(grupo=1 OR encerrada_em='')",nao_lidas:"encerrada_em='' AND nao_lidas>0",sem_resposta:MSG_ESPERA_SQL_,grupos:"grupo=1",individuais:"encerrada_em='' AND grupo=0",encerradas:"grupo=0 AND encerrada_em<>''",ambos:"encerrada_em='' AND pessoa<>'' AND "+MSG_OUTRO_SQL_+" IS NOT NULL"};
+  const fields={esperando:"encerrada_em='' AND grupo=0 AND NOT "+MSG_ATENDIDO_SQL_,em_atendimento:"encerrada_em='' AND grupo=0 AND "+MSG_ATENDIDO_SQL_,conversas:"(grupo=1 OR encerrada_em='')",nao_lidas:"encerrada_em='' AND nao_lidas>0",sem_resposta:MSG_ESPERA_SQL_,grupos:"grupo=1",individuais:"encerrada_em='' AND grupo=0",individuais_nao_lidas:"encerrada_em='' AND grupo=0 AND nao_lidas>0",encerradas:"grupo=0 AND encerrada_em<>''",ambos:"encerrada_em='' AND pessoa<>'' AND "+MSG_OUTRO_SQL_+" IS NOT NULL"};
   const key="CASE WHEN grupo=1 THEN 'grupo:'||id ELSE COALESCE(NULLIF("+MSG_IDENTIDADE_SQL_+",''),'conversa:'||id) END";
   const pendenteDesde="COALESCE((SELECT MIN(p.enviada_em) FROM msg_mensagem p WHERE p.conversa_id=msg_conversa.id AND p.direcao='entrada' AND COALESCE(p.cortesia,0)=0 AND p.enviada_em>COALESCE("+MSG_ULT_ENC_+",'')),NULLIF(ult_entrada_em,''),NULLIF(criado_em,''))";
   const cols=Object.entries(fields).map(([name,condition])=>"COUNT(DISTINCT CASE WHEN "+condition+" THEN "+key+" END) AS "+name).join(',')+",MIN(CASE WHEN "+fields.esperando+" THEN "+pendenteDesde+" END) AS esperando_desde";
@@ -7692,12 +7692,19 @@ async function equipeAtendimento_(env, url) {
   const antes = Number(url.searchParams.get('antes')) || 0;
   const onde = " FROM msg_atividade a WHERE NOT EXISTS(SELECT 1 FROM msg_conversa g WHERE g.id=a.conversa_id AND g.grupo=1) AND acao NOT IN ('online','visualizar','espiar') AND em>=? AND em<=?" + (usuario ? ' AND usuario=?' : '');
   const args = [new Date(inicio).toISOString(), new Date(fim).toISOString(), ...(usuario ? [usuario] : [])];
-  const presencas = (await env.DB.prepare('SELECT usuario,nome,em,conversa_id FROM msg_presenca ORDER BY em DESC LIMIT 200').all()).results;
+  /* Presença respeita o período escolhido (Hoje/7/30 dias): quem não abriu Mensagens no período não aparece em "Agora".
+     Quem está on-line (sinal nos últimos 2 min) sempre aparece. */
+  const agoraMs = Date.now(), onlineDesde = new Date(agoraMs - 120000).toISOString();
+  const presencas = (await env.DB.prepare('SELECT usuario,nome,em,conversa_id FROM msg_presenca WHERE (em>=? AND em<=?) OR em>=? ORDER BY em DESC LIMIT 200').bind(new Date(inicio).toISOString(), new Date(fim).toISOString(), onlineDesde).all()).results;
   const totais = (await env.DB.prepare("SELECT usuario,MAX(nome) AS nome,COUNT(*) AS acoes,SUM(acao='responder') AS respostas,SUM(acao='encerrar') AS encerramentos,SUM(acao='notas') AS notas" + onde + ' GROUP BY usuario ORDER BY respostas DESC,acoes DESC').bind(...args).all()).results;
   const historico = (await env.DB.prepare('SELECT a.id,a.usuario,a.nome,a.acao,a.conversa_id,a.em,(SELECT nome FROM msg_conversa c WHERE c.id=a.conversa_id) AS cliente' + onde + (antes ? ' AND a.id<?' : '') + ' ORDER BY a.id DESC LIMIT 51').bind(...args, ...(antes ? [antes] : [])).all()).results;
+  /* Dois números com o mesmo nome (ex.: a mesma pessoa em dois aparelhos ou xarás): o rótulo ganha o final do número. */
+  const chaveNome = (n) => String(n || '').trim().toLowerCase(), numerosPorNome = new Map();
+  for (const p of [...presencas, ...totais]) { const k = chaveNome(p.nome); if (!k) continue; if (!numerosPorNome.has(k)) numerosPorNome.set(k, new Set()); numerosPorNome.get(k).add(String(p.usuario)); }
+  const rotulo = (p) => { const nome = String(p.nome || '').trim(), fim4 = String(p.usuario || '').replace(/\D/g, '').slice(-4); return nome && fim4 && (numerosPorNome.get(chaveNome(nome)) || new Set()).size > 1 ? nome + ' … ' + fim4 : nome; };
   return { ok: true, de, ate, agora: agora(),
-    presencas: presencas.map(p => ({ ...p, online: Date.now() - Date.parse(p.em) < 120000 })),
-    totais, atividades: historico.slice(0, 50), temMais: historico.length > 50, proximo: historico[49] ? historico[49].id : 0 };
+    presencas: presencas.map(p => ({ ...p, rotulo: rotulo(p), online: agoraMs - Date.parse(p.em) < 120000 })),
+    totais: totais.map(t => ({ ...t, rotulo: rotulo(t) })), atividades: historico.slice(0, 50), temMais: historico.length > 50, proximo: historico[49] ? historico[49].id : 0 };
 }
 
 /* v7.40.34 — "Nova conversa" envia pelo WhatsApp e só abre pelo Instagram.
@@ -8515,7 +8522,7 @@ export default {
         h2.set('Content-Disposition',baixar||!seguro?'attachment; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(limpo).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()):'inline');h2.set('Access-Control-Expose-Headers','Content-Disposition,Content-Length');
         return new Response(obj.body, { status: 200, headers: h2 });
       }
-      if (p === '/msg/contagem' && req.method === 'GET') return J({ ok: true, contagens: await msgContagens_(env) });
+      if (p === '/msg/contagem' && req.method === 'GET') { const contagens = await msgContagens_(env); return J({ ok: true, contagens, individuais: Number(contagens.todos.individuais_nao_lidas) || 0 }); }   // 10/12/2026: número do painel do app = conversas individuais abertas com não lidas (sem grupos nem encerradas)
       if (p === '/msg/enviar' && req.method === 'POST') {
         const d = await req.json().catch(() => ({}));delete d._acompanhamento;delete d._janelaAutomatica;
         if (treino) { const ct = await env.DB.prepare('SELECT contato, grupo FROM msg_conversa WHERE id=?').bind(Number(d.conversa) || 0).first(); if (!ct || ct.grupo || !msgTreinoPode_(treino, ct.contato)) return J(msgTreinoErro_(treino), 403); }
