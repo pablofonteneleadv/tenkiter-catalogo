@@ -273,6 +273,9 @@
     "tests/mensagens_lista_secoes_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_foto_perfil_ui.py": [
+      "mensagens"
+    ],
     "tests/mensagens_abre_no_fim_ui.py": [
       "mensagens"
     ],
