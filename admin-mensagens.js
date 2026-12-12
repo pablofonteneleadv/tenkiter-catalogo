@@ -1282,7 +1282,7 @@
     secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||'Mensagem do sistema','WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
     secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
     const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
-    secao('Pausas do modo loja cheia',pausas,x=>{const ini=x.inicio||x.em||x.desde,fim=x.fim||x.ate||'';return item(x.motivo?String(x.motivo):'Atendimento online pausado',[x.nome||x.por?'Por '+(x.nome||x.por):'',fim?'Voltou '+hora(fim):'Ainda pausado'].filter(Boolean).join(' · '),ini,'',false);});
+    secao('Pausas do modo loja cheia',pausas,x=>{const ini=x.inicio||x.em||x.desde,fim=x.fim||x.ate||'';return item(x.motivo?String(x.motivo):'Atendimento online pausado',[x.nome||x.por?'Por '+(x.nome||x.por):'',fim?'Voltou '+hora(fim):'Ainda pausado',x.avisados?x.avisados+' avisados'+(x.voltaram?', '+x.voltaram+' voltaram a falar':''):''].filter(Boolean).join(' · '),ini,'',false);});
   }
   function abrirMais_(){
     const anterior=document.activeElement,corpo=gaveta_('Mais');if(!corpo)return;propostaGaveta_('mais',anterior);
