@@ -41,7 +41,7 @@ def axe(pg, rotulo):
     chk('axe — ' + rotulo, not r, r)
 
 
-PADRAO = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Por aqui, por um tempinho, quem te responde é a assistente virtual da TENKiTER. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛'
+PADRAO = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Assim que liberar, a gente te responde por aqui. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛'
 VOLTA = 'Oi! Voltamos 😊 Agora é com a gente — me conta como posso te ajudar?'
 ERRO = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.'
 TURNO = {'ok': True, 'em': '2026-12-10T12:00:00Z', 'esperando': 4, 'semDono': 2, 'retornos': 1, 'incertas': 0, 'fotosVelhas': 3, 'naoAchou': 1}

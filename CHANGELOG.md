@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.14.1 — Textos certos no fim de semana e na loja cheia
+
+- **Fora do expediente:** o "Amanhã cedo" do texto padrão agora acompanha a próxima abertura: sábado depois das 18h vira "Na segunda cedo", de madrugada "Hoje às 7h30" e em feriado "No dia 26/12 cedo".
+- **Loja cheia:** o aviso padrão não fala mais em assistente virtual (ela continua desligada até a aprovação): "Assim que liberar, a gente te responde por aqui." A etiqueta da conversa virou "Avisado: loja cheia".
+- **Fotos do WhatsApp:** registro no servidor quando a Wafly não manda a foto do cliente ou o link falha, para achar a causa (no Instagram a foto já aparece).
+- Testes: `worker_loja_cheia.js` 68 ok (novos: "Amanhã cedo" por dia), `worker_mensagens_conversa.js` 559 ok, `worker_msg_sistema.js` 27 ok.
+
 ## 8.14.0 — Modo loja cheia, fotos de perfil nas Mensagens e base do RH 3.44 (senha por código e automação do estágio)
 
 - **Modo loja cheia (encarregado ou Admin total):** um toque pausa o atendimento online quando a loja lota. Quem escrever recebe um aviso educado (texto editável) e, ao retomar, quem foi avisado recebe a mensagem de volta. Enquanto pausado, respostas manuais esperam e o servidor recusa envio com aviso em português. Histórico das pausas (quantos foram avisados e quantos voltaram a falar) na aba "Automáticos" do Admin total.
