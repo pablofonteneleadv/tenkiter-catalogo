@@ -63,6 +63,8 @@ with sync_playwright() as p:
     chk("mostra o número mascarado", "(88) 9****-2748" in ov.inner_text())
     c6 = pg.locator("#tkc-codigo6")
     chk("campo do código: 6 dígitos, teclado numérico, código de uso único", c6.get_attribute("inputmode") == "numeric" and c6.get_attribute("maxlength") == "6" and c6.get_attribute("autocomplete") == "one-time-code")
+    try: pg.wait_for_function("document.activeElement && document.activeElement.id === 'tkc-codigo6'", timeout=3000)   # o foco vem num setTimeout curto
+    except Exception: pass
     chk("foco vai para o código", pg.evaluate("document.activeElement && document.activeElement.id") == "tkc-codigo6")
     axe(pg, "tela do código"); pg.screenshot(path=os.path.join(SAIDA, "2-codigo-celular.png"))
     c6.fill("48a2b9"); chk("só números no código", c6.input_value() == "4829")
