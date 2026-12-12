@@ -460,6 +460,14 @@
       .ms-saude { margin: 0 12px 4px; padding: 8px 12px; border-radius: 8px; background: #fdecec; color: #8f1d1d; border: 1px solid #f3c7c7; font-size: 0.85rem; display: flex; align-items:center; gap:8px; }
       .ms-saude>div{min-width:0;flex:1}.ms-saude>button{flex:none;min-height:44px}.ms-saude b,.ms-saude span{display:block}
       .ms-saude b { color: #c62828; }
+      /* 10/12/2026: Loja cheia (disjuntor do atendimento online) */
+      .ms-disj { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; }
+      .ms-disj.ligado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fff6d6; border: 1px solid #e0c56e; color: #3b2a00; font-size: 0.85rem; }
+      .ms-disj>div { flex: 1; min-width: 0; } .ms-disj b, .ms-disj span { display: block; } .ms-disj .ms-btn { min-height: 44px; flex: none; }
+      .ms-disj-conv { flex: 0 0 auto; padding: 8px 12px; background: #fff6d6; border-bottom: 1px solid #e0c56e; color: #3b2a00; font-size: 0.85rem; font-weight: 600; }
+      .ms-compor.ms-pausado textarea { background: #f3f1ec; }
+      .ms-assistente-tag { font-size: 0.72rem; font-weight: 600; color: #3b2a00; background: #fff6d6; border-radius: 8px; padding: 1px 6px; }
+      .ms-disj-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .ms-disj-acoes .ms-btn { min-height: 44px; }
       .ms-aviso { position: absolute; left: 12px; right: 12px; bottom: 88px; z-index: 7; margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff3cd; color: #5a4300; font-size: 0.85rem; box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
       .ms-aviso[hidden] { display: none; } .ms-aviso .ms-aviso-baixar { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; text-decoration: none; }
       /* v7.22: número ao lado do nome, mesma pessoa nos 2 WhatsApp, seleção e encerradas */
@@ -984,7 +992,8 @@
     const nav=el('nav','ms-nav');nav.id='ms-nav';nav.setAttribute('aria-label','Navegação das mensagens');
     [['Conversas','inicio','conversas'],['Funil','funil','funil'],['Com notas','inicio-notas','notas'],['Mais','menu-geral','mais']].forEach(([nome,acao,ico])=>{const b=botao('',nome,acao);b.prepend(iconeFluido_(ico));nav.appendChild(b);});
     const intro=el('div','ms-intro');intro.id='ms-intro';const resultados=el('span');resultados.id='ms-resultados';intro.append(resultados,botao('','Selecionar','selecionar'));
-    lat.append(topo, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
+    const disjEl = el('div', 'ms-disj'); disjEl.id = 'ms-disjuntor'; disjEl.hidden = true;   // 10/12: Loja cheia
+    lat.append(topo, disjEl, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
     // v7.22: segurar o dedo numa conversa começa a seleção (como no WhatsApp)
     ul.addEventListener('pointerdown', (ev) => { const b = ev.target.closest('.ms-conv'); if (!b || selecao) return; clearTimeout(timerToque); toqueLongo = false; timerToque = setTimeout(() => { toqueLongo = true; iniciarSelecao_(Number(b.dataset.id)); if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { /* sem vibração */ } }, 550); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => ul.addEventListener(t, () => clearTimeout(timerToque)));
@@ -1487,7 +1496,7 @@
     b.className = 'ms-conv' + (nova ? ' nova' : '')+(c.nome&&lista.some(x=>x.id!==c.id&&x.nome===c.nome&&x.contato!==c.contato)?' ms-homonimo':''); if (aberta && aberta.id === c.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     const marcada = !!(selecao && selecao.has(c.id));
     if (selecao) b.setAttribute('aria-pressed', String(marcada)); else b.removeAttribute('aria-pressed');
-    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', selecao ? (marcada ? 'S' : 's') : ''].join('|');
+    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', c.assistente ? 'A' : '', selecao ? (marcada ? 'S' : 's') : ''].join('|');
     if (li.dataset.ass === assinatura) return li;
     li.dataset.ass = assinatura; b.textContent = '';
     let av;
@@ -1503,6 +1512,7 @@
     if (c.nome && !c.grupo && c.canal!=='instagram' && /^\d{10,15}$/.test(c.contato || '')) l3.appendChild(el('span', 'ms-fone', foneBonito_(c.contato)));
     if(busca.trim()||c.grupo)l3.appendChild(el('span','ms-situacao '+(c.grupo?'interno':c.encerrada_em?'encerrado':c.em_atendimento?'atendimento':'pendente'),c.grupo?'Grupo interno':c.encerrada_em?'Encerrado':c.em_atendimento?'Em atendimento':'Pendente'));
     if(c.dono){const dono=el('span','ms-dono-tag',c.dono);dono.setAttribute('aria-label','Responsável: '+c.dono);l3.appendChild(dono);}
+    if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Atendido pela assistente'));   // 10/12: Loja cheia
     if(!c.grupo&&c.relacionamento?.totalEventos>0){const h=el('span','ms-relacionamento-mini',rotuloRelacionamento_(c.relacionamento));h.title='Pontuação de relacionamento de 0 a 100. Cliente com vários canais conta uma vez (média dos canais). Veja os motivos dentro da conversa.';l3.appendChild(h);}
     if (Number(c.agenda_pendente) > 0) {
       const quantidade = Number(c.agenda_pendente);
@@ -2883,6 +2893,7 @@
     if (!c.grupo) { av.dataset.ms = 'ficha'; av.style.cursor = 'pointer'; }   // v7.40.14: nome/avatar abrem a ficha do cliente (o teclado usa o botão do nome)
     const q = botao('ms-quem', '', c.grupo ? 'pessoa' : 'ficha');q.setAttribute('aria-label',c.grupo?'Grupo '+rotuloContato(c):'Abrir a ficha do cliente '+rotuloContato(c));q.style.textAlign='left';q.style.background='transparent';q.appendChild(el('b', '', rotuloContato(c)));
     q.appendChild(el('span', '', NOME_CANAL[c.canal] + (c.grupo ? ' · grupo' : (/^\d{10,15}$/.test(c.contato) ? ' · ' + foneBonito_(c.contato) : ''))));
+    if (c.assistente && !c.grupo) q.appendChild(el('span', 'ms-assistente-tag', 'Atendido pela assistente'));   // 10/12: Loja cheia
     const mais = botao('ms-ico', '⋯', 'menu-conversa'); mais.id = 'ms-mais-conv'; mais.setAttribute('aria-label', 'Opções da conversa'); mais.setAttribute('aria-haspopup', 'dialog');
     cab.append(v,av,q);if(!c.grupo){const h=botao('ms-relacionamento-abrir',rotuloRelacionamento_(c.relacionamento),'relacionamento',{id:String(c.id)});h.setAttribute('aria-label','Ver histórico de relacionamento de '+rotuloContato(c));h.setAttribute('aria-haspopup','dialog');cab.appendChild(h);}cab.appendChild(mais);return cab;
   }
@@ -2965,6 +2976,7 @@
     const mic = botao('ms-ico', '🎤', 'gravar'); mic.id = 'ms-mic'; mic.setAttribute('aria-label', 'Gravar áudio'); if (!(window.TKAndroid && typeof TKAndroid.audioNativo==='function' && TKAndroid.audioNativo()) && !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) mic.hidden = true;
     const bt = botao('ms-enviar', 'Enviar', 'enviar'); bt.id = 'ms-enviar'; bt.disabled = !ta.value.trim() && !anexoPend;
     form.append(clip, arq, audioArquivo, ta, mic, bt); pai.appendChild(form);
+    pintarDisjuntor_();   // 10/12: Loja cheia — faixa no topo e compositor bloqueado
     if (espiando || !podeFerramenta_('responder')) form.hidden = true;        // para responder, toque em Atender (aí marca como lida)
     const cresce = () => { if (expandirAtalho_(ta)) return; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; bt.disabled = !ta.value.trim() && !anexoPend; rascunhoSalvar_(c.id, ta.value); desenharPrevia_(); };
     ta.addEventListener('input', cresce);
@@ -3500,6 +3512,7 @@
     if (falhas) aviso_(falhas === 1 ? 'Uma mensagem guardada neste aparelho não foi enviada. Abra a conversa e toque em Tentar de novo.' : falhas + ' mensagens guardadas neste aparelho não foram enviadas. Abra as conversas e toque em Tentar de novo.');
   }
   async function enviar(reenvio) {
+    if (disj_ && disj_.ligado) { aviso_(ERRO_PAUSA_); return; }   // 10/12: Loja cheia (o servidor também recusa)
     if (!fila) { aviso_('Atualize a página para enviar.'); return; }
     if (cacheConversa) { aviso_('Aguarde atualizar a conversa para responder.'); return; }
     if (reenvio) {       // "Tentar de novo": a mesma chave, o servidor não duplica
@@ -3771,6 +3784,7 @@
     await atualizarGestao_();
     r.mensagens.forEach((m) => { if (typeof m.id === 'number' && m.id > ultIdSrv) ultIdSrv = m.id; });
     if (r.saude) pintarSaude_(r.saude);
+    if (r.disjuntor) aplicarDisjuntor_(r.disjuntor);
     contagens = r.contagens || contagens; desenharAbas(); desenharFiltros(); selarBotao();
     if(busca.trim())for(const c of r.conversas){const atual=lista.find(x=>x.id===c.id);if(atual)Object.assign(atual,c);}
     /* v7.71.0: a mensagem nova aparece na conversa aberta sem esperar a lista inteira recarregar (a lista atualiza em paralelo). */
@@ -4339,6 +4353,7 @@
     montar(); abrirComHistorico_('overlay-mensagens');
     escopoAtendimento_='todos';vista = 'lista'; $('ms-app').dataset.vista = 'lista'; ajustarViewport();
     $('ms-extra').textContent = 'Carregando…';
+    if (!disj_) aplicarDisjuntor_(disjGuardado_()); pintarDisjuntor_(); atualizarDisjuntor_();   // 10/12: Loja cheia — o último estado deste aparelho primeiro, o servidor confirma
     await recarregar(); ligarAoVivo();
     const f = $('ms-fechar'); if (f && larga()) f.focus();
   }
@@ -4356,5 +4371,107 @@
     const espiar = () => { const o = $('overlay-mensagens'); if (o) obs.observe(o, { attributes: true, attributeFilter: ['class'] }); };
     botao_.addEventListener('click', () => setTimeout(espiar, 50));
   })();
+
+  /* ---------- 10/12/2026 (T9): Loja cheia — disjuntor do atendimento online ----------
+   * Estado vem do servidor (GET /msg/disjuntor e o campo `disjuntor` de /msg/novidades); quem pode pausar também é decidido lá (podeAlternar).
+   * Sem troca ao carregar: o último estado desta conta neste aparelho pinta primeiro; só redesenha se mudou. */
+  const ERRO_PAUSA_ = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.';
+  const DISJ_CHAVE_ = 'tk_disj_v1:';
+  let disj_ = null;
+  function disjGuardado_() { const w = contaSessao_(typeof getSessao === 'function' && getSessao()); if (!w) return null; try { return JSON.parse(localStorage.getItem(DISJ_CHAVE_ + w) || 'null'); } catch (_) { return null; } }
+  function horaCurta_(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function disjFrase_(d) { return 'Loja cheia: atendimento online pausado desde ' + horaCurta_(d.desde) + (d.nome ? ' por ' + d.nome : ''); }
+  function aplicarDisjuntor_(d) {
+    if (!d || typeof d !== 'object') return;
+    if (JSON.stringify(d) === JSON.stringify(disj_)) return;
+    disj_ = d; const w = contaSessao_(typeof getSessao === 'function' && getSessao());
+    if (w) { try { localStorage.setItem(DISJ_CHAVE_ + w, JSON.stringify(d)); } catch (_) { /* sem armazenamento: só não guarda */ } }
+    pintarDisjuntor_();
+    try { window.dispatchEvent(new CustomEvent('tk:loja-cheia', { detail: d })); } catch (_) { /* navegador antigo */ }
+  }
+  async function atualizarDisjuntor_() { const r = await worker_('/msg/disjuntor', 'GET'); if (r && r.ok && r.disjuntor) aplicarDisjuntor_(r.disjuntor); return disj_; }
+  function travarCompositor_(form, ligado) {
+    if (!form) return;
+    const ta = form.querySelector('#ms-texto'), bt = form.querySelector('#ms-enviar');
+    if (ligado) {
+      form.classList.add('ms-pausado'); form.dataset.pausado = '1';
+      form.querySelectorAll('button,textarea').forEach((x) => { x.disabled = true; });
+      if (ta) { ta.placeholder = 'Online pausado'; ta.setAttribute('aria-describedby', 'ms-disj-conv'); }
+    } else if (form.dataset.pausado) {
+      delete form.dataset.pausado; form.classList.remove('ms-pausado');
+      form.querySelectorAll('button,textarea').forEach((x) => { if (x !== bt) x.disabled = false; });
+      if (ta) { ta.placeholder = 'Mensagem'; ta.removeAttribute('aria-describedby'); }
+      if (bt) bt.disabled = !(ta && ta.value.trim()) && !anexoPend;
+    }
+  }
+  function pintarDisjuntor_() {
+    const d = disj_ || { ligado: false }, f = $('ms-disjuntor');
+    if (f) {
+      f.textContent = ''; f.className = 'ms-disj' + (d.ligado ? ' ligado' : '');
+      if (d.ligado) {
+        f.setAttribute('role', 'status');
+        const t = el('div'); t.append(el('b', '', disjFrase_(d)), el('span', '', d.alerta === '18h' ? 'Já são 18h. Lembre de retomar o online.' : d.alerta === '3h' ? 'Pausado há mais de 3 h. Se a loja acalmou, retome.' : 'Por aqui só sai a mensagem automática até retomar.'));
+        f.appendChild(t);
+        if (d.podeAlternar) { const b = botao('ms-btn prim', 'Retomar o online', null); b.id = 'ms-disj-retomar'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', abrirRetomar_); f.appendChild(b); }
+        f.hidden = false;
+      } else if (d.podeAlternar) {
+        f.removeAttribute('role');
+        const b = botao('ms-btn', 'Loja cheia: pausar o online', null); b.id = 'ms-disj-ligar'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', abrirLigar_); f.appendChild(b);
+        f.hidden = false;
+      } else f.hidden = true;
+    }
+    const cv = $('ms-conversa'); if (!cv) return;
+    let fx = cv.querySelector('.ms-disj-conv');
+    if (d.ligado && cv.querySelector('.ms-compor')) {
+      if (!fx) { fx = el('div', 'ms-disj-conv'); fx.id = 'ms-disj-conv'; fx.setAttribute('role', 'status'); const cab = cv.querySelector('.ms-cab'); if (cab) cab.after(fx); else cv.prepend(fx); }
+      if (fx.textContent !== disjFrase_(d)) fx.textContent = disjFrase_(d);
+    } else if (fx) fx.remove();
+    travarCompositor_(cv.querySelector('.ms-compor'), !!d.ligado);
+  }
+  function abrirLigar_() {
+    const d = disj_ || {};
+    if (!d.podeAlternar) { aviso_('Só o encarregado da loja pausa o atendimento online.'); return; }
+    const gav = gaveta_('Loja cheia'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
+    corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder por aqui até retomar. Quem está esperando resposta (últimas 24 h) e quem escrever durante a pausa recebe esta mensagem uma vez:'));
+    const ta = el('textarea', 'ms-copia'); ta.id = 'ms-disj-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoPadrao || ''; ta.setAttribute('aria-label', 'Mensagem para os clientes durante a pausa'); corpo.appendChild(ta);
+    const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Pausar o online', null); b.id = 'ms-disj-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
+    b.addEventListener('click', async () => {
+      if (!confirm('Pausar o atendimento online agora? Ninguém da equipe vai conseguir responder pelas Mensagens até retomar, e cada cliente esperando recebe a mensagem automática.')) return;
+      const texto = ta.value.trim(); b.disabled = true;
+      const r = await worker_('/msg/disjuntor', 'POST', { acao: 'ligar', texto: texto === String(d.textoPadrao || '').trim() ? '' : texto });
+      b.disabled = false;
+      if (!r.ok) { aviso_(r.erro || 'Não foi possível pausar agora. Tente de novo.'); return; }
+      fecharGaveta_(); aplicarDisjuntor_(r.disjuntor);
+      aviso_(r.jaLigado ? 'O online já estava pausado.' : 'Online pausado.' + (r.enfileirados ? ' ' + r.enfileirados + (r.enfileirados === 1 ? ' cliente esperando recebe' : ' clientes esperando recebem') + ' o aviso aos poucos.' : ''));
+    });
+    ta.focus();
+  }
+  function abrirRetomar_() {
+    const d = disj_ || {};
+    if (!d.podeAlternar) { aviso_('Só o encarregado da loja retoma o atendimento online.'); return; }
+    const gav = gaveta_('Retomar o online'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
+    corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe volta a responder por aqui. O aviso vai só para quem recebeu a mensagem da pausa ou escreveu durante ela, uma vez.'));
+    const ta = el('textarea', 'ms-copia'); ta.id = 'ms-disj-volta'; ta.rows = 3; ta.maxLength = 1000; ta.value = d.textoVoltaPadrao || ''; ta.setAttribute('aria-label', 'Aviso de volta para os clientes'); corpo.appendChild(ta);
+    const acoes = el('div', 'ms-disj-acoes'), sem = botao('ms-btn', 'Retomar sem aviso', null), com = botao('ms-btn prim', 'Retomar com aviso', null);
+    sem.id = 'ms-disj-sem'; com.id = 'ms-disj-com'; acoes.append(sem, com); corpo.appendChild(acoes);
+    const retomar = async (aviso) => {
+      sem.disabled = com.disabled = true;
+      const r = await worker_('/msg/disjuntor', 'POST', { acao: 'retomar', aviso, texto: aviso ? ta.value.trim() : '' });
+      sem.disabled = com.disabled = false;
+      if (!r.ok) { aviso_(r.erro || 'Não foi possível retomar agora. Tente de novo.'); return; }
+      fecharGaveta_(); aplicarDisjuntor_(r.disjuntor);
+      aviso_('Online retomado.' + (r.avisos ? ' ' + r.avisos + (r.avisos === 1 ? ' cliente recebe' : ' clientes recebem') + ' o aviso aos poucos.' : ''));
+    };
+    sem.addEventListener('click', () => retomar(false)); com.addEventListener('click', () => retomar(true));
+    com.focus();
+  }
+  // Gestão (Passagem de turno): o mesmo fluxo, aberto por cima das Mensagens.
+  window.TKLojaCheia = {
+    estado: () => disj_ || disjGuardado_(),
+    guardado: disjGuardado_,
+    aplicar: aplicarDisjuntor_,
+    atualizar: async () => { if (!podeGerir()) return null; return atualizarDisjuntor_(); },
+    abrir: async (acao) => { if (!podeGerir()) { TKAviso.aviso('Sua conta não tem acesso a Mensagens.'); return; } await abrir(); await atualizarDisjuntor_(); (acao === 'retomar' ? abrirRetomar_ : abrirLigar_)(); }
+  };
   window.TKMobileOpenGestor=async function(){if(!podeGestorTotal_())return false;await abrir();await abrirGestao_();return true;};
 })();

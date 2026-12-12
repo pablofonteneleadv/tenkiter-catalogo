@@ -109,6 +109,9 @@ function d1() {
   const cfg = (k, v) => DB.prepare('INSERT OR REPLACE INTO cfg (chave, valor) VALUES (?, ?)').bind(k, v).run();
   await wh('/wh/wafly/1/inicial', {});                                  // cria tabelas e o segredo
   const seg = (await DB.prepare("SELECT valor FROM cfg WHERE chave='msg_wh_segredo'").first()).valor;
+  // 10/12/2026: o padrão passou a ser "fora do horário" LIGADO (texto confirmado pelo Pablo) e sábado até 18h (coberto em tests/worker_loja_cheia.js).
+  // Este arquivo foi escrito com o padrão antigo; simula um gestor que salvou exatamente aquela configuração, que continua sendo respeitada.
+  await DB.prepare('INSERT OR REPLACE INTO cfg (chave, valor) VALUES (?, ?)').bind('msg_auto', JSON.stringify({ boasVindas: { ligado: false, texto: 'Oi! Que bom ter você aqui 😊 Já já uma das meninas te responde. Se já viu alguma peça, pode mandar o print ou o código que agiliza.' }, foraHorario: { ligado: false, texto: 'Oi! A loja tá fechada agora, mas sua mensagem ficou guardada aqui. A gente volta {abertura} e te responde 😊 Se quiser, já deixa o print da peça e seu tamanho.' }, feriados: [], expediente: { semana: { 0: [], 1: [[450, 1080]], 2: [[450, 1080]], 3: [[450, 1080]], 4: [[450, 1080]], 5: [[450, 1080]], 6: [[450, 840]] }, excecoes: {} } })).run();
   const msg = (id, fone, texto, extra) => Object.assign({ type: 'ReceivedCallback', messageId: id, phone: fone, momment: Date.parse('2026-10-25T20:00:00Z'), text: { message: texto }, senderName: 'Maria' }, extra || {});
   const t0 = Date.parse('2026-10-25T20:00:00Z'), em = (min) => t0 + min * 60000;
 
@@ -1326,7 +1329,7 @@ function d1() {
 
     // Respostas automáticas: contatos próprios, sem histórico de outros cenários.
     let a0 = await A('GET', '/msg/auto');
-    chk('automáticas: desligadas por padrão, com os textos padrão e sem feriados', a0.j.ok && a0.j.auto.boasVindas.ligado === false && a0.j.auto.foraHorario.ligado === false && a0.j.auto.boasVindas.texto.startsWith('Oi! Que bom ter você aqui') && a0.j.auto.foraHorario.texto.includes('{abertura}') && a0.j.auto.feriados.length === 0, a0.j);
+    chk('automáticas: configuração salva pelo gestor (desligadas, textos dele, sem feriados) é respeitada', a0.j.ok && a0.j.auto.boasVindas.ligado === false && a0.j.auto.foraHorario.ligado === false && a0.j.auto.boasVindas.texto.startsWith('Oi! Que bom ter você aqui') && a0.j.auto.foraHorario.texto.includes('{abertura}') && a0.j.auto.feriados.length === 0, a0.j);
     let autoEnvios = [], autoModo = 'ok';
     const fAuto = globalThis.fetch, DataReal = globalThis.Date;
     globalThis.fetch = async (u, init) => {
