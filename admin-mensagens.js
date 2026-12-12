@@ -417,6 +417,11 @@
       .ms-filtros { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; }
       .ms-chip { flex: none; min-height: 44px; padding: 6px 12px; border: 1px solid #d5d5d5; border-radius: 22px; background: #fff; font: inherit; font-size: 0.82rem; font-weight: 600; color: #222; cursor: pointer; }
       .ms-chip[aria-pressed=true] { background: #fbe9d6; border-color: var(--laranja, #E67E22); color: #5c2e00; }
+      .ms-auto-dias { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; } .ms-auto-sec { margin: 0 0 14px; } .ms-auto-sec h4 { margin: 0 0 6px; font-size: 0.9rem; }
+      .ms-auto-ul { list-style: none; margin: 0; padding: 0; } .ms-auto-item { border: 1px solid #e3e3e3; border-radius: 10px; padding: 8px 10px; margin: 0 0 6px; background: #fff; }
+      .ms-auto-topo { display: flex; justify-content: space-between; gap: 8px; font-size: 0.86rem; } .ms-auto-hora { color: #555; white-space: nowrap; font-size: 0.8rem; }
+      .ms-auto-sub { margin: 2px 0 0; font-size: 0.8rem; color: #444; overflow-wrap: anywhere; } .ms-auto-estado { display: inline-block; margin-top: 4px; font-size: 0.75rem; font-weight: 700; color: #14532d; } .ms-auto-estado.ruim { color: #8a1111; }
+      .ms-auto-vazio { margin: 0; font-size: 0.82rem; color: #555; } .ms-auto-erro { color: #8a1111; font-weight: 600; font-size: 0.86rem; }
       .sheet-mensagens .ms-busca { width: auto; align-self: stretch; }   /* v7.22: a regra geral de input (100%) empurrava a busca 24 px para fora da coluna */
       .ms-busca { width: calc(100% - 24px); margin: 0 12px 8px; padding: 11px 12px; min-height: 44px; border: 1px solid #ccc; border-radius: 10px; font-size: 0.95rem; box-sizing: border-box; }
       .ms-estado { margin: 0 12px 8px; padding: 8px 10px; border-radius: 10px; background: #f7f4ec; font-size: 0.8rem; color: #333; display: flex; gap: 8px; align-items: center; }
@@ -1248,11 +1253,42 @@
     const etapas=(ETQ||[]).filter(e=>e.venda);if(etapas.length){const e=sec('Etapa da venda');selecao(e,'ms-ft-etapa','Etapa da venda',[['0','Todas as etapas'],...etapas.map(x=>[String(x.id),x.nome])],etqFiltro);}
     const pe=el('div','ms-filtros-pe');pe.append(botao('ms-btn','Limpar','filtros-limpar'),botao('ms-btn prim','Aplicar filtros','filtros-aplicar'));painel.appendChild(pe);
   }
+  /* RH 3.44 (10/12/2026) — aba "Automáticos" (só Admin total): o que a loja mandou sozinha. Códigos de senha e
+   * boas-vindas (msg_sistema), respostas automáticas/IA e as pausas do modo loja cheia (/msg/pausas: 404 = lista vazia).
+   * Nunca mostra código. A lista anterior fica na tela enquanto o novo período carrega (sem texto provisório). */
+  let autoDias_=1,autoSeq_=0;
+  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio'};
+  const AUTO_ESTADO_={enviado:'Enviada',erro:'Falhou',sem_confirmacao:'Sem confirmação do WhatsApp',enviando:'Enviando'};
+  const AUTO_CANAL_={whatsapp1:'WhatsApp 1',whatsapp2:'WhatsApp 2',instagram:'Instagram'};
+  async function abrirAutomaticos_(){
+    if(!podeGestorTotal_()){aviso_('Esta área é exclusiva do Admin total.');return;}
+    const corpo=gaveta_('Automáticos');if(!corpo)return;corpo.classList.add('ms-auto');
+    const chips=el('div','ms-auto-dias');chips.setAttribute('role','group');chips.setAttribute('aria-label','Período');
+    const lista=el('div','ms-auto-lista');lista.id='ms-auto-lista';
+    [[1,'Hoje'],[7,'7 dias'],[30,'30 dias']].forEach(([d,rot])=>{const b=el('button','ms-chip',rot);b.type='button';b.dataset.dias=String(d);b.setAttribute('aria-pressed',String(d===autoDias_));b.addEventListener('click',()=>{if(autoDias_===d)return;autoDias_=d;chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));void carregarAutomaticos_(lista);});chips.appendChild(b);});
+    corpo.append(el('p','ms-dica','O que a loja enviou sozinha: códigos de senha, boas-vindas, respostas automáticas e as pausas do modo loja cheia. Os códigos nunca aparecem aqui.'),chips,lista);
+    await carregarAutomaticos_(lista);
+  }
+  async function carregarAutomaticos_(lista){
+    const meu=++autoSeq_,dias=autoDias_;lista.setAttribute('aria-busy','true');
+    const [r,p]=await Promise.all([worker_('/msg/sistema?dias='+dias),worker_('/msg/pausas?dias='+dias)]);
+    if(meu!==autoSeq_||!lista.isConnected)return;
+    lista.removeAttribute('aria-busy');lista.textContent='';
+    if(!r.ok){lista.appendChild(el('p','ms-auto-erro',r.erro||'Não consegui carregar os automáticos agora. Tente de novo.'));return;}
+    const secao=(titulo,itens,linha)=>{const s=el('section','ms-auto-sec');const h=el('h4','',titulo+' ('+itens.length+')');s.appendChild(h);
+      if(!itens.length)s.appendChild(el('p','ms-auto-vazio','Nada neste período.'));
+      else{const ul=el('ul','ms-auto-ul');itens.forEach(x=>ul.appendChild(linha(x)));s.appendChild(ul);}lista.appendChild(s);};
+    const item=(titulo,sub,quando,estado,ruim)=>{const li=el('li','ms-auto-item');const topo=el('div','ms-auto-topo');topo.append(el('b','',titulo),el('span','ms-auto-hora',hora(quando)));li.appendChild(topo);if(sub)li.appendChild(el('p','ms-auto-sub',sub));if(estado){const e=el('span','ms-auto-estado'+(ruim?' ruim':''),estado);li.appendChild(e);}return li;};
+    secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||'Mensagem do sistema','WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
+    secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
+    const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
+    secao('Pausas do modo loja cheia',pausas,x=>{const ini=x.inicio||x.em||x.desde,fim=x.fim||x.ate||'';return item(x.motivo?String(x.motivo):'Atendimento online pausado',[x.nome||x.por?'Por '+(x.nome||x.por):'',fim?'Voltou '+hora(fim):'Ainda pausado'].filter(Boolean).join(' · '),ini,'',false);});
+  }
   function abrirMais_(){
     const anterior=document.activeElement,corpo=gaveta_('Mais');if(!corpo)return;propostaGaveta_('mais',anterior);
-    const mapa={selecionar:'selecao',painel:'painel',funil:'funil','auto-cfg':'auto','agenda-painel':'agenda',atualizar:'atualizar','leitura-cfg':'config','trocar-usuario':'usuario','app-atualizar':'baixar','app-permissoes':'permissoes',conexao:'conexao',exp:'baixar','nova-conversa':'selecao','equipe-atividade':'equipe'};
+    const mapa={selecionar:'selecao',painel:'painel',funil:'funil','auto-cfg':'auto','agenda-painel':'agenda',atualizar:'atualizar','leitura-cfg':'config','trocar-usuario':'usuario','app-atualizar':'baixar','app-permissoes':'permissoes',conexao:'conexao',exp:'baixar','nova-conversa':'selecao','equipe-atividade':'equipe',automaticos:'auto'};
     const grupo=(titulo,itens)=>{const sec=el('section','ms-mais-grupo');sec.appendChild(el('h4','',titulo));itens.forEach(([nome,acao,dados])=>{const b=botao('ms-mais-item','',acao,dados);b.append(iconeFluido_(mapa[acao]),el('span','ms-mais-texto',nome),iconeFluido_('chevron'));sec.appendChild(b);});corpo.appendChild(sec);};
-    if(podeGestorTotal_())grupo('Gestão',[['Gestão e configurações','gestor']]);
+    if(podeGestorTotal_())grupo('Gestão',[['Gestão e configurações','gestor'],['Automáticos (senha, boas-vindas, respostas e pausas)','automaticos']]);
     grupo('Visual da lista',[['Não respondidos primeiro','lista-dividida'],['Lista contínua (ordem atual)','lista-continua']]);
     corpo.querySelectorAll('[data-ms=lista-dividida],[data-ms=lista-continua]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.ms==='lista-dividida'?'dividida':'continua')===visualLista_())));
     grupo('Disponibilidade',[['Meu status: disponível ou em pausa','disponibilidade']]);
@@ -4115,6 +4151,7 @@
     if(a==='cortesia-rever'){b.disabled=true;const r=await worker_('/msg/cortesia/rever','POST',{mensagem:Number(b.dataset.id)});if(!r.ok){aviso_(r.erro||'Não consegui revisar a mensagem.');if(b.isConnected)b.disabled=false;return;}aviso_('Mensagem tratada como solicitação. Nenhuma resposta foi enviada.');if(aberta)await abrirConversa(aberta.id,espiando);await carregarLista(true);return;}
     if(a==='lista-dividida'||a==='lista-continua'){if($('ms-gaveta')){$('ms-gaveta').remove();await desempilharEsperando_('ms-gaveta');}salvarVisualLista_(a==='lista-dividida'?'dividida':'continua');$('ms-nav')?.querySelector('[data-ms=menu-geral]')?.focus();return;}
     if(a==='gestor'){await abrirGestao_();return;}
+    if(a==='automaticos'){await abrirAutomaticos_();return;}
     if(a==='solicitacoes'){await abrirSolicitacoes_();return;}
     if(a==='cliente-foto'||a==='cliente-pedido'){if(!podeFerramenta_('responder'))return;abrirRegistroCliente_(a==='cliente-foto'?'foto':'pedido');return;}
     if($('ms-gaveta')?.dataset.tipo==='ficha'&&!b.closest('#ms-gaveta')&&fichaMudou_()){if(!sairFicha_())return;fichaOrig_=null;}

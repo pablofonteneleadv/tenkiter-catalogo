@@ -21,6 +21,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("rh_modelos.py", lambda o: "OK jornada RH 320" in o),
     ("backend_modelos.js", lambda o: "FALHAS=0" in o),
     ("worker_acessos_modelos.js", lambda o: "0 falhas" in o),
+    ("worker_msg_sistema.js", lambda o: "0 falha(s)" in o),   # RH 3.44: /msg/sistema/enviar (bilhete/segredo), msg_sistema, eco ignorado, GET só Admin total
     ("worker_credenciais.py", lambda out: True),
     ("estoque_opcional.js", lambda out: "PASS estoque opcional:" in out),
     ("worker_og_runtime.cjs", lambda out: "PASS OG runtime:" in out),
@@ -98,6 +99,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("admin_editar_link.py", lambda o: "FALHAS=0" in o),   # v7.48.0: link "Editar no cadastro" da Esteira (admin.html?editar=ID)
     ("convite_app.py", lambda o: "FALHAS=0" in o),        # plaquinha flutuante de convite para instalar o app (só no site em celular)
     ("contas_cpf.py", lambda o: "FALHAS=0" in o),         # telas: login múltiplo, Esqueci a senha, conta já existe, faixa vermelha de CPF, CPF obrigatório no currículo
+    ("recuperar_senha_codigo_ui.py", lambda o: " 0 falhas" in o),   # RH 3.44: Esqueci a senha por código de 6 números (RH 3.44 e 3.43 simulados)
+    ("rh344_automaticos_ui.py", lambda o: " 0 falhas" in o),        # RH 3.44: resumo dos acessos automáticos no currículo + aba Automáticos das Mensagens
     ("backend_func.js", lambda o: "FALHAS=0" in o),      # backend de Funcionários/Acessos: vários perfis por pessoa + travas de Admin
     ("acessos_perfis.py", lambda o: "FALHAS=0" in o),    # painel de Acessos do RH: caixinhas de perfil
     ("worker_og.js", lambda o: "FALHAS=0" in o),         # Worker da Cloudflare com o Apps Script simulado
