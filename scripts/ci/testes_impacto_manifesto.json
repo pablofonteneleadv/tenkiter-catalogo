@@ -273,6 +273,12 @@
     "tests/mensagens_lista_secoes_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_abre_no_fim_ui.py": [
+      "mensagens"
+    ],
+    "tests/mensagens_aguardando_espera_ui.py": [
+      "mensagens"
+    ],
     "tests/mensagens_pendentes_espiar.js": [
       "mensagens",
       "ci"

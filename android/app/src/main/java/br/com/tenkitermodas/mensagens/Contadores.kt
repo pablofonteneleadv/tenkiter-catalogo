@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * 2.6.1 (fase 3 do app 2.6) — o que espera pela pessoa em cada área, no painel do ícone.
- * Mensagens: conversas não lidas guardadas neste celular (sem consulta). Esteira: o que falta fazer hoje + pedidos a conferir
+ * Mensagens (2.7.3): conversas individuais abertas com não lidas, pelo servidor (/msg/contagem); sem resposta, a cópia do celular. Esteira: o que falta fazer hoje + pedidos a conferir
  * (o mesmo resumo que a Esteira já usa, /esteira/menu?resumo=1). Postagens (2.6.3): postagens com erro esperando alguém agir
  * (contagem que a fila das Postagens já devolve, /posts). Currículos: fica sem número (a lista vem do Apps Script).
  * Regra "Sem troca ao carregar": o painel pinta na hora com o último número guardado (por pessoa) e só troca se mudou.
@@ -51,11 +51,15 @@ object Contadores {
         val repo = NativeRepository.get(c); val nativa = repo.store.auth()
         val p = Pessoas.ativa(c)
         atualizarEquipe(c)?.let { if (it > 0) out[Modulo.EQUIPE] = it }   // 2.6.9: a Equipe primeiro (comunicados e trava do urgente)
-        if (nativa != null && repo.canReadLocal(nativa) && (p == null || p.owner == nativa.owner)) {
-            val naoLidas = runCatching { repo.store.conversations().count { it.optInt("nao_lidas") > 0 } }.getOrDefault(0)
+        val auth = p?.let { NativeAuth(it.owner, it.session, it.nome) } ?: nativa
+        // 2.7.3: o número de Mensagens vem do servidor (/msg/contagem → individuais): só conversas individuais abertas com não
+        // lidas, como a lista "Em atendimento". Sem resposta (ou Worker antigo), conta a cópia local com a mesma regra.
+        val localOk = nativa != null && repo.canReadLocal(nativa) && (p == null || p.owner == nativa.owner)
+        if (auth != null && (localOk || Pessoas.podeArea(p, Modulo.MENSAGENS))) {
+            val servidor = individuaisDoServidor(runCatching { NativeApi().call("/msg/contagem", auth, null, "GET") }.getOrNull())
+            val naoLidas = servidor ?: if (localOk) runCatching { naoLidasLocais(repo.store.conversations()) }.getOrDefault(0) else 0
             if (naoLidas > 0) out[Modulo.MENSAGENS] = naoLidas
         }
-        val auth = p?.let { NativeAuth(it.owner, it.session, it.nome) } ?: nativa
         if (auth != null && Pessoas.podeArea(p, Modulo.ESTEIRA)) runCatching {
             val j = NativeApi().call("/esteira/menu?resumo=1", auth)
             val r = j.optJSONObject("resumoHoje")
@@ -74,6 +78,14 @@ object Contadores {
         runCatching { prefs(c).edit().putString(chave(c), j.toString()).apply() }
         return out
     }
+
+    /** 2.7.3: número de Mensagens que o Worker devolve em /msg/contagem; null se a consulta falhou ou o Worker é antigo (sem o campo). */
+    fun individuaisDoServidor(j: JSONObject?): Int? =
+        if (j == null || !j.optBoolean("ok", false) || !j.has("individuais")) null else j.optInt("individuais", 0).coerceAtLeast(0)
+
+    /** 2.7.3: reserva com a cópia do celular — só conversas individuais (sem grupos), não encerradas, com mensagens não lidas. */
+    fun naoLidasLocais(conversas: List<JSONObject>): Int =
+        conversas.count { !InboxRules.group(it) && it.optString("encerrada_em").isBlank() && it.optInt("nao_lidas") > 0 }
 
     // ---------- áreas mais usadas no menu de segurar o ícone ----------
     private fun usoPrefs(c: Context) = c.applicationContext.getSharedPreferences("uso-areas", Context.MODE_PRIVATE)

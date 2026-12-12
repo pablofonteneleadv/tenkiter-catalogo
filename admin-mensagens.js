@@ -37,7 +37,11 @@
   let seqLista = 0, ultIdSrv = 0, nPoll = 0, timerBusca = null, timerLive = null, timerSelo = null, espera = ESPERA_MS, offline = false, abrindo = 0, novasAbaixo = 0, menuAberto = null, aviso = '';
   const rascunhos = {}, elMsgs = new Map(), elConvs = new Map(), pendentes = new Map();
   const blobs = new Map();                     // mídia já baixada nesta conversa: "id" ou "id|c" (story) -> promessa do endereço local
-  let anexoPend = null, anexosFila_ = [], gravacao = null, colarFimAte = 0;
+  let anexoPend = null, anexosFila_ = [], gravacao = null;
+  /* T4 (10/12/2026): a conversa abre e fica no FIM enquanto fotos, vídeos e áudios terminam de carregar.
+     colarFim_ liga ao abrir/ir ao fim e desliga assim que a pessoa rola para cima (gesto dela: dedo, roda, teclado). */
+  let colarFim_ = false, gestoFio_ = 0, fioRO_ = null;
+  const seguirFim_ = () => { const f = $('ms-fio'); if (f && colarFim_) f.scrollTop = f.scrollHeight; };
   let agendadas_ = [], timerAgenda_ = null, agendaQuando_ = 0, agendaAtalho_ = '';   // v7.40.13: mensagens agendadas da conversa aberta
   let acompanhamento_=null;
   let agendaAnexo_=null,agendaPedido_=null;
@@ -563,6 +567,8 @@
       .sheet-mensagens .ms-motivo { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; padding: 10px 12px; border: 1px solid #e3ddd3; border-radius: 10px; background: #fff; font: inherit; text-align: left; cursor: pointer; }
       .sheet-mensagens .ms-motivo:hover, .sheet-mensagens .ms-motivo:focus-visible { border-color: #141414; }
       .sheet-mensagens .ms-motivo.padrao { border: 2px solid #141414; }
+      .sheet-mensagens .ms-motivo.venda { border: 2px solid #0f6b3f; background: #e8f3ec; } .sheet-mensagens .ms-motivo.venda b { color: #0f6b3f; font-size: 1rem; }
+      .sheet-mensagens .ms-motivo.venda:hover, .sheet-mensagens .ms-motivo.venda:focus-visible { border-color: #0a4d2d; }
       .ms-motivo b { font-size: 0.92rem; } .ms-motivo span { font-size: 0.78rem; color: #4a443b; }
       .sheet-mensagens .ms-motivo-cancelar { align-self: stretch; }
       .ms-motivo-tag { flex: none; font-size: 0.68rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #f1ede3; color: #3d362c; white-space: nowrap; }
@@ -854,7 +860,7 @@
       .sheet-mensagens .ms-pesquisa{position:relative;padding:12px 16px 10px;gap:8px;flex:none}.sheet-mensagens .ms-pesquisa>.ms-linha-icone{position:absolute;left:26px;top:24px;color:#656d5e;pointer-events:none}.sheet-mensagens .ms-pesquisa .ms-busca{background:#f7f6f2;border-color:#e0e1d8;border-radius:10px;font-size:.875rem;padding:10px 8px 10px 36px;min-height:44px}.sheet-mensagens .ms-pesquisa>.ms-btn{display:flex;align-items:center;justify-content:center;gap:6px;max-width:none;min-width:88px;white-space:nowrap;padding:8px;border-color:#e0e1d8;font-size:.75rem;font-weight:600}
       .sheet-mensagens .ms-filtros{display:flex;flex-wrap:wrap;padding:0 16px 4px;gap:4px;flex:none}.sheet-mensagens .ms-filtros[hidden]{display:none}.sheet-mensagens .ms-filtros .ms-chip{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:7px 5px;border:0;border-radius:8px;background:#f4f4ef;font-size:.75rem;font-weight:500;color:#555d4f}.sheet-mensagens .ms-filtros .ms-chip[aria-pressed=true]{background:#292b25;color:#fff}.ms-fila-conta{font-weight:750;margin:0;font-size:.72rem;flex:none}
       .ms-intro{padding:0 16px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;flex:none;color:#62695a;font-size:.7rem}.ms-intro button{min-width:64px;min-height:44px;border:0;background:none;color:#805324;font:inherit;font-weight:600;padding:4px}
-      .sheet-mensagens .ms-lista{padding:0 12px 16px}.sheet-mensagens .ms-conv-li{border-bottom:1px solid #e7e7e0}.sheet-mensagens .ms-conv{gap:10px;padding:10px 4px;min-height:92px;align-items:flex-start;background:transparent}.sheet-mensagens .ms-av{width:38px;height:38px;flex:0 0 38px;border-radius:50%;font-size:.75rem;margin-top:3px;background:#dce7e3!important;color:#345f54}.sheet-mensagens .ms-conv-li:nth-child(3n) .ms-av{background:#e8dfda!important;color:#6a4b3e}.sheet-mensagens .ms-conv-li:nth-child(3n+2) .ms-av{background:#e0e5d6!important;color:#4b553c}.sheet-mensagens .ms-nome{font-size:.91rem;font-weight:650;line-height:1.35}.sheet-mensagens .ms-l1 time{font-size:.69rem;color:#697060;font-weight:400;white-space:nowrap}.sheet-mensagens .ms-l2{font-size:.85rem;line-height:1.4;margin-top:3px;color:#5e6457}.sheet-mensagens .nova .ms-l2{color:#252a21}.sheet-mensagens .ms-l3{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:.67rem;margin-top:5px;color:#62695a}.sheet-mensagens .ms-l3>span{flex:none;max-width:100%;overflow-wrap:anywhere}.sheet-mensagens .ms-l3 .ms-fone{display:none}.sheet-mensagens .ms-homonimo .ms-l3 .ms-fone{display:inline-block}.sheet-mensagens .ms-dono-tag{white-space:normal}.sheet-mensagens .ms-canal-tag{font-size:.63rem;font-weight:600;border-radius:4px;padding:2px 5px}.sheet-mensagens .ms-aguarda{font-size:.69rem;font-weight:500;line-height:1.4;margin-top:4px}.sheet-mensagens .ms-espiar{width:44px;min-height:44px;margin:0 0 0 4px;border:0;background:none;font-size:.63rem;color:#645d50;align-self:center}.sheet-mensagens .ms-espiar .ms-olho{width:19px;height:19px}
+      .sheet-mensagens .ms-lista{padding:0 12px 16px}.sheet-mensagens .ms-conv-li{border-bottom:1px solid #e7e7e0}.sheet-mensagens .ms-conv{gap:10px;padding:10px 4px;min-height:92px;align-items:flex-start;background:transparent}.sheet-mensagens .ms-av{width:38px;height:38px;flex:0 0 38px;border-radius:50%;font-size:.75rem;margin-top:3px;background:#dce7e3!important;color:#345f54}.sheet-mensagens .ms-conv-li:nth-child(3n) .ms-av{background:#e8dfda!important;color:#6a4b3e}.sheet-mensagens .ms-conv-li:nth-child(3n+2) .ms-av{background:#e0e5d6!important;color:#4b553c}.sheet-mensagens .ms-nome{font-size:.91rem;font-weight:650;line-height:1.35}.sheet-mensagens .ms-l1 time{font-size:.69rem;color:#697060;font-weight:400;white-space:nowrap}.sheet-mensagens .ms-l2{font-size:.85rem;line-height:1.4;margin-top:3px;color:#5e6457}.sheet-mensagens .nova .ms-l2{color:#252a21}.sheet-mensagens .ms-l3{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:.67rem;margin-top:5px;color:#62695a}.sheet-mensagens .ms-l3>span{flex:none;max-width:100%;overflow-wrap:anywhere}.sheet-mensagens .ms-l3 .ms-fone{display:none}.sheet-mensagens .ms-homonimo .ms-l3 .ms-fone{display:inline-block}.sheet-mensagens .ms-dono-tag{white-space:normal}.sheet-mensagens .ms-canal-tag{font-size:.63rem;font-weight:600;border-radius:4px;padding:2px 5px}.sheet-mensagens .ms-aguarda{font-size:.69rem;font-weight:500;line-height:1.4;margin-top:4px}.sheet-mensagens .ms-aguarda.ms-espera-longa,.ms-aguarda.ms-espera-longa{display:inline-block;font-size:.74rem;font-weight:700;color:#b42318;background:#fdecea;border-radius:4px;padding:1px 6px}.sheet-mensagens .ms-espiar{width:44px;min-height:44px;margin:0 0 0 4px;border:0;background:none;font-size:.63rem;color:#645d50;align-self:center}.sheet-mensagens .ms-espiar .ms-olho{width:19px;height:19px}
       .sheet-mensagens .ms-vinculo-principal{border:1px solid #e4e1d8;border-bottom:0;border-radius:12px 12px 0 0;background:#fcfbf7;margin-top:6px}.sheet-mensagens .ms-vinculada{background:#fcfbf7;border-left:1px solid #e4e1d8;border-right:1px solid #e4e1d8;margin:0;padding-left:44px}.sheet-mensagens .ms-vinculada .ms-conv{padding:8px 6px;min-height:60px}.sheet-mensagens .ms-vinculada .ms-av{display:none}.sheet-mensagens .ms-vinculada .ms-nome{font-size:.76rem;font-weight:500}.sheet-mensagens .ms-vinculada .ms-l2{font-size:.76rem}.sheet-mensagens .ms-vinculada .ms-fone,.sheet-mensagens .ms-vinculada .ms-dono-tag{display:none}.sheet-mensagens .ms-vinculo-fim{border:1px solid #e4e1d8;border-top:0;border-radius:0 0 12px 12px;margin-bottom:6px}
       .sheet-mensagens .ms-nav{padding:5px 8px calc(6px + var(--ms-safe-bottom, env(safe-area-inset-bottom)));border-top:1px solid #e7e7e0;gap:0}.sheet-mensagens .ms-nav button{position:relative;display:flex;flex-direction:column;gap:5px;align-items:center;justify-content:center;min-height:52px;font-size:.7rem;font-weight:500;background:transparent;color:#62695a;padding:4px}.sheet-mensagens .ms-nav button[aria-current=page]{color:var(--laranja-txt);background:transparent;border-radius:0;font-weight:700}.sheet-mensagens .ms-nav button[aria-current=page]::before{content:'';position:absolute;top:-5px;left:30%;right:30%;height:3px;background:#d97116;border-radius:0 0 3px 3px}
       @media(prefers-reduced-motion:no-preference){.sheet-mensagens .ms-aba,.sheet-mensagens .ms-chip,.sheet-mensagens .ms-nav button{transition:background-color 160ms,color 160ms}}
@@ -1023,7 +1029,7 @@
     const sheet = o.querySelector('.sheet-mensagens'); if (!sheet) return;
     sheet.style.setProperty('--ms-h', Math.round(vv ? vv.height : window.innerHeight) + 'px');
     sheet.style.setProperty('--ms-top', Math.round(vv ? vv.offsetTop : 0) + 'px');
-    const f = $('ms-fio'); if (f && perto_(f, 140)) f.scrollTop = f.scrollHeight;
+    const f = $('ms-fio'); if (f && (colarFim_ || perto_(f, 140))) f.scrollTop = f.scrollHeight;
   }
   const perto_ = (e, px) => e.scrollHeight - e.scrollTop - e.clientHeight < (px || 80);
 
@@ -1992,7 +1998,8 @@
   }
   /* v7.27: motivo do encerramento. Concluído (padrão), Vendeu e Cliente parou de responder contam como atendimento resolvido na hora;
    * Engano ou spam fica fora das métricas. */
-  const MOTIVOS_ = [['concluido', 'Concluído', 'O atendimento terminou. Conta como respondido agora.'], ['vendeu', 'Vendeu', 'Terminou com venda.'],
+  // T8.6 (10/12/2026): "Vendeu" vem primeiro, em destaque, para registrar a venda com um toque.
+  const MOTIVOS_ = [['vendeu', 'Vendeu', 'Terminou com venda.'], ['concluido', 'Concluído', 'O atendimento terminou. Conta como respondido agora.'],
     ['sem_resposta', 'Cliente parou de responder', 'Fica no histórico do cliente.'], ['engano', 'Engano ou spam', 'Não entra nas métricas.']];
   const NOME_MOTIVO_ = { concluido: 'Concluído', vendeu: 'Vendeu', sem_resposta: 'Cliente parou de responder', engano: 'Engano ou spam' };
   let idsMotivo_ = null;
@@ -2013,11 +2020,11 @@
       const outros = r && r.ok ? (r.canais || []).filter((x) => !x.grupo && !x.encerrada_em && x.id !== ids[0]) : [];
       if (outros.length && nota.isConnected) { nota.textContent = 'Ao encerrar este atendimento, os outros canais do mesmo cliente também serão encerrados: ' + outros.map((x) => NOME_CANAL[x.canal] || x.canal).join(', ') + '.'; nota.hidden = false; }
     });
-    MOTIVOS_.forEach(([id, nome, desc], i) => { const b = botao('ms-motivo' + (i === 0 ? ' padrao' : ''), '', 'motivo', { m: id }); b.append(el('b', '', nome), el('span', '', desc)); box.appendChild(b); });
+    MOTIVOS_.forEach(([id, nome, desc], i) => { const b = botao('ms-motivo' + (id === 'vendeu' ? ' venda' : id === 'concluido' ? ' padrao' : ''), '', 'motivo', { m: id }); b.append(el('b', '', nome), el('span', '', desc)); box.appendChild(b); });
     box.appendChild(botao('ms-btn ms-motivo-cancelar', 'Cancelar', 'motivo-cancelar'));
     fundo.appendChild(box); sheet.appendChild(fundo);
     if (window.TKCamadas) TKCamadas.empilhar('ms-motivos', () => { const m = $('ms-motivos'); if (m) m.remove(); idsMotivo_ = null; });
-    const p = box.querySelector('.ms-motivo'); if (p) p.focus();
+    const p = box.querySelector('.ms-motivo.padrao') || box.querySelector('.ms-motivo'); if (p) p.focus();   // foco no "Concluído" (como antes): um Enter sem querer não registra venda
   }
   async function encerrar_(ids, reabrir, motivo) {
     if (!ids.length) return;
@@ -2034,6 +2041,9 @@
   async function nomesGoogle_(){if(!podeFerramenta_('configuracoes'))return;if(indexandoNomes)return;indexandoNomes=true;try{for(let i=0;i<40;i++){const r=await worker_('/msg/pessoas/google','POST',{});if(!r.ok||r.fim)break;}await carregarLista(true);}finally{indexandoNomes=false;}}
   function visualLista_(){const conta=getSessao()?.whatsapp||'';try{const n=globalThis.TKAndroid?.visualLista?.(conta);if(['dividida','continua'].includes(n))return n;}catch(_){}try{return localStorage.getItem('tk_ms_visual_v1:'+conta)==='continua'?'continua':'dividida';}catch(_){return 'dividida';}}
   function salvarVisualLista_(visual){const conta=getSessao()?.whatsapp||'';try{localStorage.setItem('tk_ms_visual_v1:'+conta,visual);globalThis.TKAndroid?.salvarVisualLista?.(conta,visual);}catch(_){}pintarLista();}
+  /* T8.5: na seção "Aguardando equipe", a partir de 10 min a espera aparece em destaque, na cor de alerta de "⚠ Falta responder". */
+  const ESPERA_DESTAQUE_MS=10*60000;
+  function destacarEspera_(li,c){const a=li.querySelector('.ms-aguarda');if(!a||!aguardaResposta_(c))return;const desde=c.ult_entrada_em||c.ultima_em;if(!(Date.now()-Date.parse(desde)>=ESPERA_DESTAQUE_MS))return;a.className='ms-aguarda atrasada ms-espera-longa';a.textContent='⚠ Esperando há '+espera_(desde);}
   function aguardaResposta_(c){return !c.grupo&&!c.encerrada_em&&(c.aguarda_resposta!==undefined?!!Number(c.aguarda_resposta):Number(c.nao_lidas)>0||c.ult_dir==='entrada');}
   function pintarLista() {
     const ul = $('ms-lista'), extra = $('ms-extra'); if (!ul || painel === 'metricas' || painel === 'funil') return;
@@ -2046,10 +2056,13 @@
     const blocos=new Map();lista.forEach(c=>{const key=c.grupo?'grupo:'+c.id:c.pessoa||(c.outro_id?'par:'+Math.min(c.id,c.outro_id):'conversa:'+c.id);if(!blocos.has(key))blocos.set(key,[]);blocos.get(key).push(c);});
     const ordenados=[...blocos.values()].map(b=>b.sort((a,c)=>String(c.ultima_em).localeCompare(String(a.ultima_em))||c.id-a.id)).sort((a,b)=>String(b[0].ultima_em).localeCompare(String(a[0].ultima_em))||b[0].id-a[0].id);
     const dividida=!busca.trim()&&visualLista_()==='dividida'&&filtro!=='encerradas'&&abaAtiva_!=='encerrados';
-    const secoes=dividida?[['Aguardando equipe',ordenados.filter(b=>b.some(aguardaResposta_))],['Demais conversas',ordenados.filter(b=>!b.some(aguardaResposta_))]]:[['',ordenados]];
+    /* T8.5 (10/12/2026): em "Aguardando equipe" quem espera há mais tempo vem primeiro (as outras seções não mudam). */
+    const esperaDesde_=c=>Date.parse(c.ult_entrada_em||c.ultima_em)||Infinity,esperaBloco_=b=>Math.min(...b.filter(aguardaResposta_).map(esperaDesde_));
+    const secoes=dividida?[['Aguardando equipe',ordenados.filter(b=>b.some(aguardaResposta_)).sort((a,b)=>esperaBloco_(a)-esperaBloco_(b))],['Demais conversas',ordenados.filter(b=>!b.some(aguardaResposta_))]]:[['',ordenados]];
     for(const [titulo,bs]of secoes){
       if(titulo&&bs.length){const li=el('li','ms-lista-secao'),h=el('h3','',titulo);h.appendChild(el('small','',' · '+bs.length));li.appendChild(h);ul.insertBefore(li,ref);}
-      bs.forEach(b=>b.forEach((c,i)=>{const li=linhaConversa(c);let resumo=li.querySelector('.ms-canais-resumo');if(busca.trim()&&i===0&&b.length>1){if(!resumo){resumo=el('span','ms-canais-resumo');li.querySelector('.ms-l3')?.appendChild(resumo);}resumo.textContent=b.length+' canais';}else if(resumo)resumo.remove();li.classList.toggle('ms-vinculada',i>0);li.classList.toggle('ms-vinculo-principal',b.length>1&&i===0);li.classList.toggle('ms-vinculo-fim',b.length>1&&i===b.length-1);li.style.marginLeft='';li.style.background='';if(li!==ref)ul.insertBefore(li,ref);else ref=ref.nextSibling;}));
+      const aguardando=titulo==='Aguardando equipe';
+      bs.forEach(b=>b.forEach((c,i)=>{let li=linhaConversa(c);if(aguardando)destacarEspera_(li,c);else if(li.querySelector('.ms-espera-longa')){delete li.dataset.ass;li=linhaConversa(c);}let resumo=li.querySelector('.ms-canais-resumo');if(busca.trim()&&i===0&&b.length>1){if(!resumo){resumo=el('span','ms-canais-resumo');li.querySelector('.ms-l3')?.appendChild(resumo);}resumo.textContent=b.length+' canais';}else if(resumo)resumo.remove();li.classList.toggle('ms-vinculada',i>0);li.classList.toggle('ms-vinculo-principal',b.length>1&&i===0);li.classList.toggle('ms-vinculo-fim',b.length>1&&i===b.length-1);li.style.marginLeft='';li.style.background='';if(li!==ref)ul.insertBefore(li,ref);else ref=ref.nextSibling;}));
     }
     extra.textContent = '';
     if(busca.trim()&&maisBusca_)extra.appendChild(botao('ms-btn','Carregar mais resultados','busca-mais'));
@@ -2134,7 +2147,7 @@
   function carregarImg_(img, id, story) {
     img._carregar = () => {
       midiaBlob_(id, story).then((u) => {
-        img.onload = () => { const fio = $('ms-fio'); if (fio && Date.now() < colarFimAte) fio.scrollTop = fio.scrollHeight; };
+        img.onload = seguirFim_;
         img.src = u; img.removeAttribute('data-erro');
       }, () => { img.alt = 'Imagem indisponível'; img.dataset.erro = '1'; });
     };
@@ -2340,7 +2353,8 @@
   const canalDaConversa = () => (aberta && aberta.canal) || canal;
   function pintarFio(forcarFim) {
     const fio = $('ms-fio'); if (!fio) return;
-    const fim = forcarFim || perto_(fio, 90);
+    const fim = forcarFim || colarFim_ || perto_(fio, 90);
+    colarFim_ = fim;
     let ancora = null, ancoraY = 0;                       // quem lê o meio/começo: prende a primeira bolha visível, para nada pular
     if (!fim) for (const f of fio.children) { if (f.offsetTop + f.offsetHeight > fio.scrollTop) { ancora = f; ancoraY = f.offsetTop - fio.scrollTop; break; } }
     const naFila = (m) => typeof m.id === 'string' && m.id.indexOf('tmp-') === 0;   // v7.70.0: o que ainda não saiu fica sempre depois do que o servidor já confirmou
@@ -2354,8 +2368,9 @@
       if (dia && dia !== ultimoDia) { ultimoDia = dia; const d = el('div', 'ms-dia', diaRotulo(m.enviada_em)); fio.insertBefore(d, ref); }
       const b = bolha(m);
       if (b !== ref) fio.insertBefore(b, ref); else ref = ref.nextSibling;
+      if (fioRO_) fioRO_.observe(b);   // bolha que cresce (foto, vídeo, prévia de link, transcrição) mantém o fim
     });
-    if (fim) { colarFimAte = Date.now() + 2500; fio.scrollTop = fio.scrollHeight; novasAbaixo = 0; } else if (ancora && ancora.isConnected) fio.scrollTop = ancora.offsetTop - ancoraY;
+    if (fim) { fio.scrollTop = fio.scrollHeight; novasAbaixo = 0; } else if (ancora && ancora.isConnected) fio.scrollTop = ancora.offsetTop - ancoraY;
     atualizarPill();
   }
   function atualizarPill() { const p = $('ms-nova'); if (!p) return; p.hidden = novasAbaixo <= 0; p.textContent = '↓ ' + novasAbaixo + (novasAbaixo === 1 ? ' nova mensagem' : ' novas mensagens'); }
@@ -2922,7 +2937,13 @@
     const wrap = el('div', 'ms-fio-wrap'), fio = el('div', 'ms-fio'); fio.id = 'ms-fio'; fio.tabIndex=0; fio.setAttribute('role', 'log'); fio.setAttribute('aria-live', 'polite'); fio.setAttribute('aria-label', 'Mensagens da conversa');
     const pill = botao('ms-nova', '', 'fim'); pill.id = 'ms-nova'; pill.hidden = true;
     wrap.append(fio, pill); pai.appendChild(wrap);
-    fio.addEventListener('scroll', () => { if (perto_(fio, 60) && novasAbaixo) { novasAbaixo = 0; atualizarPill(); marcarLida(); } }, { passive: true });
+    fio.addEventListener('scroll', () => { if (Date.now() < gestoFio_) colarFim_ = perto_(fio, 90); if (perto_(fio, 60) && novasAbaixo) { novasAbaixo = 0; atualizarPill(); marcarLida(); } }, { passive: true });
+    // T4: só um gesto da pessoa decide soltar ou voltar a prender no fim; crescimento de mídia nunca solta.
+    const gesto = () => { gestoFio_ = Date.now() + 1200; };
+    ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'].forEach((t) => fio.addEventListener(t, gesto, { passive: true }));
+    ['load', 'loadedmetadata', 'loadeddata', 'error'].forEach((t) => fio.addEventListener(t, seguirFim_, true));   // mídia não borbulha: captura
+    if (fioRO_) fioRO_.disconnect();
+    fioRO_ = window.ResizeObserver ? new ResizeObserver(seguirFim_) : null; if (fioRO_) fioRO_.observe(fio);
     const dica = dicaComposer(c); if (dica) { const d = el('div', 'ms-dica', dica); d.id = 'ms-dica'; pai.appendChild(d); }
     const stage = el('div', 'ms-stage'); stage.id = 'ms-stage'; stage.hidden = !anexoPend; pai.appendChild(stage);
     const assina = el('div', 'ms-assina'); assina.id = 'ms-assina'; pai.appendChild(assina);
@@ -3236,12 +3257,12 @@
       ultIdSrv=salvo.mensagens.reduce((m,x)=>(x.id>m?x.id:m),0);
       msgs=salvo.mensagens.concat(Array.from(pendentes.values()).filter((p)=>p.conversa===id).map((p)=>p.msg));
       montarConversa(aberta);pintarFio(true);
-      vista='conversa';$('ms-app').dataset.vista='conversa';
+      vista='conversa';$('ms-app').dataset.vista='conversa';seguirFim_();requestAnimationFrame(seguirFim_);
       if(!larga()&&window.TKCamadas&&!TKCamadas.aberta('ms-conversa'))TKCamadas.empilhar('ms-conversa',mostrarLista_);
     }
     if(salvo&&!rapido){
       aberta=salvo.conversa;msgs=salvo.mensagens;montarConversa(aberta);pintarFio(true);
-      vista='conversa';$('ms-app').dataset.vista='conversa';
+      vista='conversa';$('ms-app').dataset.vista='conversa';seguirFim_();requestAnimationFrame(seguirFim_);
       if(!APP_RECENTES&&!larga()&&window.TKCamadas&&!TKCamadas.aberta('ms-conversa')) TKCamadas.empilhar('ms-conversa',mostrarLista_);
       document.querySelector('.ms-compor')?.setAttribute('inert','');
       document.querySelectorAll('.ms-compor textarea,.ms-compor input,.ms-compor button').forEach(e=>{e.disabled=true;});
@@ -3263,16 +3284,17 @@
     const c = r.conversa; aberta = c; if (Array.isArray(r.agendadas)) agendadas_ = r.agendadas;if(Object.hasOwn(r,'acompanhamento'))acompanhamento_=r.acompanhamento;
     ultIdSrv = r.mensagens.reduce((m, x) => (x.id > m ? x.id : m), 0);
     msgs = r.mensagens.concat((r.notas || []).map(notaMsg_)).concat(Array.from(pendentes.values()).filter((p) => p.conversa === id).map((p) => p.msg));
-    if(!rapido||JSON.stringify(c)!==guardadoJson){const tinhaFoco=rapido&&document.activeElement&&document.activeElement.id==='ms-texto';montarConversa(c);if(tinhaFoco)$('ms-texto')?.focus();}   // v7.65: igual ao que já está na tela? não refaz o cabeçalho nem o campo de texto
-    pintarFio(true);
-    vista = 'conversa'; const app = $('ms-app'); app.dataset.vista = 'conversa';
+    const refez=!rapido||JSON.stringify(c)!==guardadoJson;
+    if(refez){const tinhaFoco=rapido&&document.activeElement&&document.activeElement.id==='ms-texto';montarConversa(c);if(tinhaFoco)$('ms-texto')?.focus();}   // v7.65: igual ao que já está na tela? não refaz o cabeçalho nem o campo de texto
+    pintarFio(refez || colarFim_);   // T4: se a pessoa rolou para cima no guardado, a resposta da rede não a puxa de volta
+    vista = 'conversa'; const app = $('ms-app'); app.dataset.vista = 'conversa'; seguirFim_(); requestAnimationFrame(seguirFim_);   // T4: o fio só tem altura depois de visível no celular
     if (!APP_RECENTES && !larga() && window.TKCamadas && !TKCamadas.aberta('ms-conversa')) TKCamadas.empilhar('ms-conversa', mostrarLista_);
     pintarLista(); marcarLida();
     if (larga() && !espiando) { const t = $('ms-texto'); if (t) t.focus(); }
   }
   function mostrarLista_() {
     // Leaving a cached chat also cancels its pending open/retry. A late response must not navigate.
-    ++abrindo; cacheConversa = false; aberta = null; vista = 'lista';
+    ++abrindo; cacheConversa = false; aberta = null; vista = 'lista'; colarFim_ = false; if (fioRO_) { fioRO_.disconnect(); fioRO_ = null; }
     const a = $('ms-app'); if (a) a.dataset.vista = 'lista';
     const c = $('ms-conversa'); if (c) { c.textContent = ''; c.appendChild(vazioConversa_()); }
     if($('ms-voltar-gestor'))voltarGestao_();
@@ -3668,10 +3690,10 @@
     if (on) {
       on.textContent = '';
       const pres = r.presencas || [];
-      if (!pres.length) on.appendChild(el('p', 'ms-dica', 'Ninguém abriu Mensagens ainda. A presença aparece assim que alguém entra.'));
+      if (!pres.length) on.appendChild(el('p', 'ms-dica', 'Ninguém abriu Mensagens neste período. A presença aparece assim que alguém entra.'));
       pres.forEach((p) => {
         const l = el('div', 'ms-eq-linha' + (p.online ? ' on' : ''));
-        l.appendChild(el('span', 'ms-eq-bola')); l.appendChild(el('b', '', p.nome || 'Sem nome'));
+        l.appendChild(el('span', 'ms-eq-bola')); l.appendChild(el('b', '', p.rotulo || p.nome || 'Sem nome'));
         l.appendChild(el('span', 'ms-eq-quando', p.online ? 'agora' : 'aberto ' + quandoRotulo_(p.em)));
         on.appendChild(l);
       });
@@ -3683,7 +3705,7 @@
       if (!tots.length) tt.appendChild(el('p', 'ms-dica', 'Sem ações registradas neste período. A trilha começa nesta atualização.'));
       tots.forEach((t) => {
         const b = botao('ms-eq-pessoa' + (equipeFiltros_.usuario === t.usuario ? ' on' : ''), '', 'equipe-usuario', { usuario: t.usuario });
-        b.appendChild(el('b', '', t.nome || t.usuario));
+        b.appendChild(el('b', '', t.rotulo || t.nome || t.usuario));
         b.appendChild(el('span', 'ms-eq-num', plural_(t.respostas, 'resposta', 'respostas') + ' · ' + plural_(t.encerramentos, 'encerramento', 'encerramentos') + ' · ' + plural_(t.acoes, 'ação', 'ações')));
         tt.appendChild(b);
       });
@@ -3768,7 +3790,7 @@
       const fio = $('ms-fio'), novas = r.mensagens.filter((m) => !msgs.some((x) => x.id === m.id));
       const mudancas = r.mensagens.filter((m) => msgs.some((x) => x.id === m.id && Object.keys(m).some(k=>x[k]!==m[k])));
       if (novas.length || mudancas.length) {
-        const noFim = !fio || perto_(fio, 90), entradas = novas.filter((m) => m.direcao === 'entrada').length;
+        const noFim = !fio || colarFim_ || perto_(fio, 90), entradas = novas.filter((m) => m.direcao === 'entrada').length;
         mudancas.forEach((m) => { const x = msgs.find((y) => y.id === m.id); if (x) Object.assign(x,m); });
         // uma mensagem nossa que acabou de voltar pelo servidor substitui a "enviando…" (mesmo texto) sem duplicar
         novas.forEach((m) => { if (m.direcao === 'saida') { const i = msgs.findIndex((x) => typeof x.id === 'string' && x.msg === undefined && x.texto === m.texto && x.tipo === m.tipo && x.status === 'pendente'); if (i >= 0) { pendentes.delete(msgs[i].id); msgs.splice(i, 1); } } });
@@ -4255,7 +4277,7 @@
     else if (a === 'stories-no-ar') { const mm = msgs.find((x) => String(x.id) === b.dataset.id); if (mm) abrirStories_(mm); }
     else if (a === 'reenviar') enviar(b.dataset.tmp);
     else if (a === 'descartar') { if (fila) await fila.descartar(String(b.dataset.tmp).replace(/^tmp-/, '')); pendentes.delete(b.dataset.tmp); msgs = msgs.filter((m) => m.id !== b.dataset.tmp); pintarFio(false); }
-    else if (a === 'fim') { const f = $('ms-fio'); if (f) { f.scrollTop = f.scrollHeight; novasAbaixo = 0; atualizarPill(); marcarLida(); } }
+    else if (a === 'fim') { const f = $('ms-fio'); if (f) { colarFim_ = true; f.scrollTop = f.scrollHeight; novasAbaixo = 0; atualizarPill(); marcarLida(); } }
     else if (a === 'conexao') { painel = painel === 'conexao' ? '' : 'conexao'; desenharEstado(); }
     else if (a === 'trocar-usuario') abrirTrocaUsuario_();
     else if (a === 'app-atualizar') { try { window.TKAndroid.atualizar(); } catch (e) { TKAviso.aviso('Atualize pelo instalador mais recente do app.'); } }
