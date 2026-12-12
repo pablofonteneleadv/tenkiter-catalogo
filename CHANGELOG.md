@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.14.0 — Modo loja cheia, fotos de perfil nas Mensagens e base do RH 3.44 (senha por código e automação do estágio)
+
+- **Modo loja cheia (encarregado ou Admin total):** um toque pausa o atendimento online quando a loja lota. Quem escrever recebe um aviso educado (texto editável) e, ao retomar, quem foi avisado recebe a mensagem de volta. Enquanto pausado, respostas manuais esperam e o servidor recusa envio com aviso em português. Histórico das pausas (quantos foram avisados e quantos voltaram a falar) na aba "Automáticos" do Admin total.
+- **Fora do expediente:** resposta automática ligada por padrão (7h30 às 18h, segunda a sábado) com o texto aprovado, enquanto a gestão não configurar outro.
+- **Fotos de perfil:** a foto do WhatsApp ou do Instagram do cliente aparece na lista e na conversa (guardada na nossa mídia, carregada só quando aparece na tela).
+- **Esqueci a senha por código no WhatsApp:** pronto no site e no servidor; passa a funcionar quando o RH 3.44 for publicado (até lá, o fluxo antigo continua igual). Admin total troca a senha só pela gestão; o código nunca aparece nas Mensagens.
+- **Currículos:** ao mudar o status, a tela mostra o que mudou nos acessos (automação do RH 3.44).
+- **Aba "Automáticos"** (Mais → Gestão, só Admin total): códigos de senha e boas-vindas enviados, respostas automáticas e pausas.
+- Testes: `worker_mensagens_conversa.js` 559 ok; novos `worker_loja_cheia.js` (63), `worker_msg_sistema.js` (27), `loja_cheia_ui.py`, `mensagens_foto_perfil_ui.py`, `recuperar_senha_codigo_ui.py` (27) e `rh344_automaticos_ui.py`.
+
+
 ## 8.13.0 — Conversa abre no fim, Equipe e atividade pelo período, fila por maior espera, Vendeu em primeiro e número certo no app (2.7.3)
 
 - **Conversa abre no fim:** às vezes a conversa abria no topo (a rolagem acontecia antes de a tela ficar visível no celular). Agora fica presa na última mensagem enquanto fotos, vídeos e áudios carregam, e só solta quando a pessoa rola com o dedo, a roda do mouse ou o teclado.

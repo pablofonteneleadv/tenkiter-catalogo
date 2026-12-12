@@ -73,6 +73,11 @@ try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token
   .passagem-turno .pt-bt { flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid #ddd; background: #fff; color: #111; font-weight: 700; font-size: 0.85rem; text-decoration: none; }
   .passagem-turno .pt-bt.pri { background: var(--laranja); border-color: var(--laranja); }
   .passagem-turno .pt-bt:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  /* 10/12/2026: Loja cheia (pausar/retomar o atendimento online; admin-turno.js) */
+  .passagem-turno .pt-disj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .passagem-turno .pt-disj.ligado { padding: 6px 6px 6px 10px; border-radius: 10px; background: #fff6d6; border: 1px solid #e0c56e; font-size: 0.8rem; color: #3b2a00; }
+  .passagem-turno .pt-disj span { flex: 1 1 200px; min-width: 0; }
+  .passagem-turno .pt-disj.ligado .pt-bt { flex: 1 0 auto; padding: 0 12px; }
   .dashboard-card.esgotados strong { color: var(--vermelho); }
   .dashboard-card.disponiveis strong { color: var(--verde); }
 
@@ -6722,7 +6727,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   })();
 </script>
 <script src="admin-gestao.js?v=8.11.0"></script>
-<script src="admin-turno.js?v=8.12.0"></script>
+<script src="admin-turno.js?v=8.14.0"></script>
 <script src="admin-push.js?v=7.58.1"></script>
 <script src="admin-conexoes.js?v=7.63.0"></script>
 <script src="mensagens-acessos.js?v=8.4.0"></script>
@@ -6735,7 +6740,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 <script src="mensagens-gestor.js?v=7.61.0"></script>
 <script src="mensagens-registros.js?v=7.64.0"></script>
 <script src="mensagens-fila.js?v=8.7.1"></script>
-<script src="admin-mensagens.js?v=8.13.0"></script>
+<script src="admin-mensagens.js?v=8.14.0"></script>
 <script src="admin-instagram.js?v=7.96.15"></script>
 <script src="admin-caixa-fotos.js?v=7.96.15"></script>
 <link rel="stylesheet" href="pedir-fotos.css?v=7.61.0">
@@ -6794,7 +6799,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 })();
 </script>
 <script src="a11y.js?v=7.87.0"></script>
-<script src="conta.js?v=7.97.0"></script>
+<script src="conta.js?v=8.14.0"></script>
 <script src="push.js?v=7.63.0"></script>
 
 <script>

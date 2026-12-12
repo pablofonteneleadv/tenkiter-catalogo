@@ -3,7 +3,8 @@
  *
  *   TKConta.ligarCpf(input)                 máscara viva 000.000.000-00
  *   TKConta.cpfValido(v) / emailValido(v)
- *   TKConta.abrirRecuperar({ identificador, chamar, whatsLoja, aoEntrar })
+ *   TKConta.abrirRecuperar({ identificador, chamar, whatsLoja, aoEntrar, chamarCodigo? })
+ *        8.13: primeiro pede um código de 6 números no WhatsApp (RH 3.44, direto no RH); se o RH ainda for o 3.43, cai no fluxo abaixo.
  *        janela "Esqueci a senha": confirma com CPF e/ou data de nascimento e troca a senha;
  *        quando não dá (conta sem CPF/nascimento ou da equipe), abre o WhatsApp da loja com a mensagem pronta.
  *   TKConta.avisoContaExiste(container, { identificador, aoEntrar, aoRecuperar })
@@ -131,6 +132,7 @@
   }
 
   /* ---------- Recuperar senha ---------- */
+  var rhVelho = false;   // RH 3.44: o RH respondeu "Ação desconhecida." (ainda 3.43): nesta página, vai direto ao fluxo antigo
   function abrirRecuperar(o) {
     css(); o = o || {};
     var ov = document.getElementById('tkc-recuperar');
@@ -161,6 +163,95 @@
       box.appendChild(el('p', { text: 'Depois que entrar, cadastre o seu CPF em "Meu perfil": assim da próxima vez você mesmo(a) recupera a senha, sem esperar ninguém.', style: 'margin-top:14px;font-size:.85rem;color:#555' }));
       var f = el('button', { type: 'button', 'class': 'tkc-sec btn-fechar', text: 'Fechar' }); f.addEventListener('click', fechar); box.appendChild(f);
     }
+    /* 8.13 / RH 3.44 — "Esqueci a senha" por código de 6 números no WhatsApp cadastrado (pedido do Pablo, 10/12/2026).
+     * Fala direto com o RH (dono das contas), qualquer que seja a página. Enquanto o RH publicado for o 3.43
+     * (responde "Ação desconhecida."), cai sozinho no fluxo antigo de CPF + nascimento. */
+    function chamarCodigo(payload) {
+      if (typeof o.chamarCodigo === 'function') return o.chamarCodigo(payload);
+      var ctl = window.AbortController ? new AbortController() : null, t = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : 0;
+      return fetch(TKConta.RH_URL, { method: 'POST', signal: ctl ? ctl.signal : undefined, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: TKConta.RH_TOKEN }, payload)) })
+        .then(function (r) { return r.json(); })
+        .finally(function () { if (t) clearTimeout(t); });
+    }
+    function semFluxoNovo(r) { return !!r && r.ok === false && /a[cç][aã]o desconhecida|token inv[aá]lido/i.test(String(r.erro || '')); }
+    function telaPedir(inicial) {
+      if (rhVelho) return formulario(inicial);
+      box.textContent = '';
+      box.appendChild(el('h2', { id: 'tkc-t', text: 'Esqueci minha senha' }));
+      box.appendChild(el('p', { text: 'Sem problema! Mandamos um código de 6 números para o WhatsApp da sua conta. Com ele você escolhe uma senha nova e já entra.' }));
+      var ident = el('input', { type: 'text', id: 'tkc-ident', autocomplete: 'username', autocapitalize: 'none', placeholder: 'WhatsApp, e-mail ou CPF', value: inicial || '' });
+      box.appendChild(el('label', { 'for': 'tkc-ident', text: 'Seu WhatsApp, e-mail ou CPF' })); box.appendChild(ident);
+      var msg = el('div', { id: 'tkc-msg', role: 'status', 'aria-live': 'polite' }); box.appendChild(msg);
+      var env = el('button', { type: 'button', 'class': 'tkc-pri', id: 'tkc-enviar', text: 'Enviar código' }); box.appendChild(env);
+      var antigo = el('button', { type: 'button', 'class': 'tkc-sec', text: 'Prefiro confirmar com CPF e nascimento' });
+      antigo.addEventListener('click', function () { formulario(ident.value.trim()); }); box.appendChild(antigo);
+      var fe = el('button', { type: 'button', 'class': 'tkc-sec btn-fechar', text: 'Cancelar' }); fe.addEventListener('click', fechar); box.appendChild(fe);
+      function erro(t) { msg.className = 'tkc-erro'; msg.textContent = t; }
+      async function pedir() {
+        var valor = ident.value.trim();
+        if (!valor) { erro('Digite seu WhatsApp, e-mail ou CPF.'); ident.focus(); return; }
+        env.disabled = true; var rot = env.textContent; env.textContent = 'Enviando…'; msg.className = ''; msg.textContent = '';
+        var r = null;
+        try { r = await chamarCodigo({ action: 'senha_codigo_pedir', identificador: valor }); } catch (e) { r = null; }
+        if (!box.isConnected) return;
+        env.disabled = false; env.textContent = rot;
+        if (semFluxoNovo(r)) { rhVelho = true; return formulario(valor); }   // RH ainda 3.43: fluxo antigo
+        if (!r) return erro('Sem conexão. Verifique a internet e tente de novo, ou confirme com CPF e nascimento.');
+        if (r.ok) return telaCodigoNovo(valor, r);
+        if (r.precisaGestao) return telaGestao('', valor, r.erro || 'Por segurança, a senha desta conta só pode ser trocada pela gestão.');
+        erro(r.erro || 'Não consegui enviar o código agora. Tente de novo.');
+      }
+      env.addEventListener('click', pedir);
+      ident.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pedir(); } });
+      setTimeout(function () { ident.focus(); }, 60);
+    }
+    function telaCodigoNovo(identificador, pedido) {
+      box.textContent = '';
+      box.appendChild(el('h2', { id: 'tkc-t', text: 'Digite o código' }));
+      box.appendChild(el('p', { id: 'tkc-enviado', text: pedido.mensagem || ('Enviamos um código para o WhatsApp ' + (pedido.mascarado || 'cadastrado') + '.') }));
+      var codigo = el('input', { type: 'text', id: 'tkc-codigo6', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', pattern: '[0-9]*', placeholder: '000000' });
+      codigo.addEventListener('input', function () { codigo.value = digitos(codigo.value).slice(0, 6); });
+      var nova = el('input', { type: 'password', id: 'tkc-nova1', autocomplete: 'new-password', placeholder: 'Mínimo 8 caracteres' });
+      var nova2 = el('input', { type: 'password', id: 'tkc-nova2', autocomplete: 'new-password', placeholder: 'Repita a senha nova' });
+      box.appendChild(el('label', { 'for': 'tkc-codigo6', text: 'Código de 6 números' })); box.appendChild(codigo);
+      box.appendChild(el('label', { 'for': 'tkc-nova1', text: 'Senha nova' })); box.appendChild(nova); ligarSenha(nova);
+      box.appendChild(el('label', { 'for': 'tkc-nova2', text: 'Repita a senha nova' })); box.appendChild(nova2);
+      var msg = el('div', { id: 'tkc-msg', role: 'status', 'aria-live': 'polite' }); box.appendChild(msg);
+      var ok = el('button', { type: 'button', 'class': 'tkc-pri', id: 'tkc-trocar', text: 'Trocar a senha e entrar' }); box.appendChild(ok);
+      var reenviar = el('button', { type: 'button', 'class': 'tkc-sec', text: 'Não chegou? Enviar outro código' }); box.appendChild(reenviar);
+      var antigo = el('button', { type: 'button', 'class': 'tkc-sec', text: 'Confirmar com CPF e nascimento' });
+      antigo.addEventListener('click', function () { formulario(identificador); }); box.appendChild(antigo);
+      var fe = el('button', { type: 'button', 'class': 'tkc-sec btn-fechar', text: 'Cancelar' }); fe.addEventListener('click', fechar); box.appendChild(fe);
+      function erro(t) { msg.className = 'tkc-erro'; msg.textContent = t; }
+      function aviso(t) { msg.className = 'tkc-ok'; msg.textContent = t; }
+      ok.addEventListener('click', async function () {
+        if (codigo.value.length !== 6) { erro('O código tem 6 números. Confira a mensagem no WhatsApp.'); codigo.focus(); return; }
+        if (!senhaOk(nova.value)) { erro('A senha nova precisa ter pelo menos ' + SENHA_MIN + ' caracteres.'); nova.focus(); return; }
+        if (nova.value !== nova2.value) { erro('As duas senhas não são iguais. Digite de novo.'); nova2.focus(); return; }
+        ok.disabled = true; var rot = ok.textContent; ok.textContent = 'Conferindo…'; msg.className = ''; msg.textContent = '';
+        var r = null;
+        try { r = await chamarCodigo({ action: 'senha_codigo_trocar', identificador: identificador, codigo: codigo.value, novaSenha: nova.value }); } catch (e) { r = null; }
+        if (!box.isConnected) return;
+        ok.disabled = false; ok.textContent = rot;
+        if (!r) return erro('Sem conexão. Verifique a internet e tente de novo.');
+        if (r.ok && r.usuario && r.sessao) { fechar(); if (o.aoEntrar) o.aoEntrar(r); return; }
+        if (r.ok) { aviso('Senha trocada! Agora é só entrar com a senha nova.'); ok.hidden = true; return; }
+        if (r.precisaGestao) return telaGestao('', identificador, r.erro);
+        if (r.bloqueado) { codigo.value = ''; }
+        erro(r.erro || 'Não consegui trocar agora. Tente de novo.');
+      });
+      reenviar.addEventListener('click', async function () {
+        reenviar.disabled = true; msg.className = ''; msg.textContent = '';
+        var r = null;
+        try { r = await chamarCodigo({ action: 'senha_codigo_pedir', identificador: identificador }); } catch (e) { r = null; }
+        if (!box.isConnected) return;
+        reenviar.disabled = false;
+        if (r && r.ok) { var p = document.getElementById('tkc-enviado'); if (p && r.mensagem) p.textContent = r.mensagem; codigo.value = ''; aviso('Mandamos outro código. Use sempre o último que chegou.'); return; }
+        erro((r && r.erro) || 'Sem conexão. Verifique a internet e tente de novo.');
+      });
+      setTimeout(function () { codigo.focus(); }, 60);
+    }
+    /* Fluxo antigo (RH 3.43 ou quem prefere): CPF + nascimento, ou o código de 10 letras do recuperar_whatsapp_*. */
     function formulario(inicial) {
       box.textContent = '';
       box.appendChild(el('h2', { id: 'tkc-t', text: 'Esqueci minha senha' }));
@@ -234,7 +325,7 @@
       var sair=el('button',{type:'button','class':'tkc-sec',text:'Fechar'});sair.addEventListener('click',fechar);box.appendChild(sair);
       codigo.focus();
     }
-    formulario(o.identificador || '');
+    telaPedir(o.identificador || '');
     ov.classList.add('aberto');
     if (window.TKCamadas) TKCamadas.empilhar('tkc-recuperar', sumir);
   }
@@ -406,6 +497,9 @@
 
   window.TKConta = { SENHA_MIN: SENHA_MIN, senhaOk: senhaOk, ligarSenha: ligarSenha, ligarCpf: ligarCpf, cpfMask: cpfMask, cpfValido: cpfValido, emailValido: emailValido, nascMask: nascMask, nascValida: nascValida, abrirRecuperar: abrirRecuperar, avisoContaExiste: avisoContaExiste, precisaCpf: precisaCpf, faixaCpf: faixaCpf,
     nomeTopo: nomeTopo, atualizarTopo: montarTopo, sair: sairTopo };
+  // RH 3.44: o código de "Esqueci a senha" sai do RH (mesmo backend e token público de curriculos.html/treinamentos.html).
+  window.TKConta.RH_URL = 'https://script.google.com/macros/s/AKfycbz5TfA0MqmKfc2deigXssPxLii_1yl-GyOokytCtnIqT4Uehja915MsUCvjHY4Z25TJ/exec';
+  window.TKConta.RH_TOKEN = 'tenkiter2026';
 })();
 
 /* v7.96.0 — App desatualizado não funciona até atualizar (pedido do Pablo, 25/11/2026: "obrigar a atualizar, invalidar

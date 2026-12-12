@@ -103,6 +103,7 @@ const r2=require('./helpers/r2_condicional.js');
  cache.clear();const grandeFila=await(await api('/msg/novidades?cont=1')).json();assert(grandeFila.saude.alerta&&grandeFila.saude.mais,'Página truncada nunca esconde backlog');
  for(const k of fila('recebidas'))MIDIA.mem.delete(k);
  // Consulta de story fica pendente, mas a mensagem e a lista já foram confirmadas.
+ cfg('msg_auto',JSON.stringify({boasVindas:{ligado:false},foraHorario:{ligado:false}}));   // 8.14.0: o fora do horário vem ligado por padrão; aqui o teste mede só a entrada (senão a resposta automática muda o total conforme a hora do CI)
  cfg('zernio_chave','sk_live_'+'x'.repeat(32));cfg('zernio_conta',JSON.stringify({id:'conta-teste'}));cfg('zernio_wh_segredo','assinatura-de-teste');
  const ev=JSON.stringify({event:'message.received',account:{accountId:'conta-teste'},message:{id:'ig-lento',platformMessageId:'ig-lento',platform:'instagram',direction:'incoming',conversationId:'cid-teste',sender:{id:'ig-contato',name:'Cliente Instagram'},text:'Tem esse?',sentAt:new Date().toISOString()}});
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode('assinatura-de-teste'),{name:'HMAC',hash:'SHA-256'},false,['sign']);const ass=Buffer.from(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(ev))).toString('hex');

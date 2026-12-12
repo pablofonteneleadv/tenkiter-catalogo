@@ -49,6 +49,7 @@ OPCIONAIS = {
     "IG_APP_SECRET",  # segredo do app Meta: valida a assinatura dos webhooks de DM do Instagram (módulo Mensagens).
     "WAME_STATUS_2",  # JSON privado: chave da instância Wame (WhatsApp 2), preservado como secret.
     "GITHUB_DISPATCH_TOKEN", # segredo opcional para acordar somente o preparo de vídeos; nunca em [vars].
+    "RH_SISTEMA_SEGREDO",  # RH 3.44: segredo opcional RH↔Worker para /msg/sistema/enviar; nunca em [vars].
     "FREECONVERT_API_KEY",  # segredo externo; cadastrar no Cloudflare, nunca em [vars].
 }
 

@@ -273,6 +273,9 @@
     "tests/mensagens_lista_secoes_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_foto_perfil_ui.py": [
+      "mensagens"
+    ],
     "tests/mensagens_abre_no_fim_ui.py": [
       "mensagens"
     ],
@@ -487,6 +490,18 @@
       "catalogo",
       "mensagens"
     ],
+    "tests/worker_msg_sistema.js": [
+      "mensagens",
+      "infra"
+    ],
+    "tests/recuperar_senha_codigo_ui.py": [
+      "catalogo",
+      "treinamentos"
+    ],
+    "tests/rh344_automaticos_ui.py": [
+      "mensagens",
+      "treinamentos"
+    ],
     "tests/worker_app_pin.js": [
       "mensagens",
       "infra"
@@ -667,6 +682,13 @@
     "tests/worker_mensageiro_treino.js": [
       "mensagens"
     ],
+    "tests/worker_loja_cheia.js": [
+      "mensagens"
+    ],
+    "tests/loja_cheia_ui.py": [
+      "mensagens",
+      "catalogo"
+    ],
     "tests/mensagens_treino_ui.py": [
       "mensagens",
       "treinamentos"
@@ -728,7 +750,9 @@
     "tests/esteira_primeiro_item_ui.py": "tests/saida/esteira-primeiro-item",
     "tests/esteira_fotos_revisao_ui.py": "tests/saida/esteira-fotos-revisao",
     "tests/esteira_continuidade_edicao_ui.py": "tests/saida/esteira-fotos/continuidade",
-    "tests/pedir_fotos_lote.py": "tests/saida/pedir-fotos-lote"
+    "tests/pedir_fotos_lote.py": "tests/saida/pedir-fotos-lote",
+    "tests/recuperar_senha_codigo_ui.py": "tests/saida/recuperar-codigo",
+    "tests/rh344_automaticos_ui.py": "tests/saida/rh344-automaticos"
   },
   "sql_fixture": [
     "tests/mensagens_solicitacoes_ui.py",

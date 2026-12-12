@@ -46,6 +46,7 @@ binding = "AI"
 
 # Secret GITHUB_DISPATCH_TOKEN: credencial GitHub restrita ao repositório, Actions:write, para disparar wafly-transcode.yml. Opcional; nunca declarar o valor em [vars].
 # Secret WAFLY_GRUPO_CLIENTES: JSON privado {instance, token, clientToken, phone}.
+# Secret RH_SISTEMA_SEGREDO (opcional, RH 3.44): mesmo valor da propriedade TK_SISTEMA_SEGREDO do Apps Script do RH; libera /msg/sistema/enviar sem a conferência de volta no RH. Sem ele, a conferência por bilhete continua valendo.
 # Secret IG_APP_SECRET: segredo do app da Meta (valida a assinatura dos webhooks de mensagens do Instagram). Sem ele, o Instagram fica "não ligado" no módulo Mensagens.
 # Secret WAME_STATUS_2: JSON privado {"key":"<chave da instância Wame do WhatsApp 2>"} (opcional "base"). Sem ele, o WhatsApp Status 2 aparece como não configurado.
 # Não declarar seu valor em vars; segredo é preservado pelo deploy.

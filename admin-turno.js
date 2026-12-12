@@ -2,11 +2,21 @@
  * Junta contagens das filas que já existem (Mensagens, Esteira). Não cria fila nova, não copia texto de conversa e
  * não muda nada para quem não é Admin total (o cartão nem aparece). O servidor também barra (rota /esteira/turno).
  * Sem troca ao carregar: mostra o último resultado guardado NESTE aparelho para ESTA conta e só redesenha se mudou;
- * sem nada guardado, o cartão fica escondido até a resposta chegar. */
+ * sem nada guardado, o cartão fica escondido até a resposta chegar.
+ * 10/12/2026 (T9): "Loja cheia" — botão para pausar/retomar o atendimento online (o mesmo fluxo das Mensagens, via window.TKLojaCheia;
+ * quem pode é decidido no servidor). O estado vem do último guardado das Mensagens neste aparelho e é confirmado em /msg/disjuntor. */
 (function () {
   'use strict';
   var CHAVE = 'tk_turno_v1:';
-  var ultimo = '', pedindo = false;
+  var ultimo = '', pedindo = false, ultimoDados = null;
+  function lojaCheia() { try { return (window.TKLojaCheia && TKLojaCheia.estado()) || null; } catch (e) { return null; } }
+  function horaCurta(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function linhaLojaCheia(lc) {
+    if (!lc || !lc.podeAlternar) return '';
+    if (lc.ligado) return '<div class="pt-disj ligado" role="status"><span>Loja cheia: atendimento online pausado desde ' + esc(horaCurta(lc.desde)) + (lc.nome ? ' por ' + esc(lc.nome) : '') + '</span><button type="button" class="pt-bt pri" data-pt="retomar">Retomar o online</button></div>';
+    return '<div class="pt-disj"><button type="button" class="pt-bt" data-pt="ligar">Loja cheia: pausar o online</button></div>';
+  }
 
   function usuario() { try { return (typeof usuarioAdmin !== 'undefined') ? usuarioAdmin : null; } catch (e) { return null; } }
   function ehAdminTotal(u) { return !!(u && typeof temPermissao === 'function' && temPermissao(u, 'gerir_acessos')); }
@@ -16,7 +26,8 @@
 
   function desenhar(d) {
     var c = caixa(); if (!c || !d) return;
-    var assinatura = JSON.stringify([d.esperando, d.semDono, d.retornos, d.incertas, d.fotosVelhas, d.naoAchou]);
+    ultimoDados = d; var lc = lojaCheia();
+    var assinatura = JSON.stringify([d.esperando, d.semDono, d.retornos, d.incertas, d.fotosVelhas, d.naoAchou, lc && lc.podeAlternar, lc && lc.ligado, lc && lc.desde, lc && lc.nome]);
     if (assinatura === ultimo && !c.hidden) return;   // nada mudou: não redesenha
     ultimo = assinatura;
     var met = function (n, txt, quente) {
@@ -32,6 +43,7 @@
         met(d.fotosVelhas, 'fotos pendentes há mais de 7 dias', true) +
         met(d.naoAchou, 'produtos "não achei" para conferir') +
       '</div>' +
+      linhaLojaCheia(lc) +
       '<div class="pt-acoes"><button type="button" class="pt-bt pri" data-pt="mensagens">Abrir Mensagens</button><a class="pt-bt" href="esteira.html">Abrir Esteira</a></div>';
     c.hidden = false;
   }
@@ -52,16 +64,29 @@
       if (j && j.ok && w && w === dono() && ehAdminTotal(usuario())) {   // conta não mudou durante o pedido
         try { localStorage.setItem(CHAVE + w, JSON.stringify(j)); } catch (e) {}
         desenhar(j);
+        atualizarLojaCheia(s, w);
       }
     } catch (e) { /* sem rede: fica o último guardado (ou nada) */ }
     finally { pedindo = false; }
   }
 
+  // Confirma a Loja cheia no servidor (quem pode alternar é decidido lá); redesenha só se mudou (evento tk:loja-cheia).
+  async function atualizarLojaCheia(s, w) {
+    if (!window.TKLojaCheia || typeof TKLojaCheia.aplicar !== 'function') return;
+    try {
+      var r = await fetch(INSTAGRAM_URL + '/msg/disjuntor', { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } });
+      var j = await r.json().catch(function () { return null; });
+      if (j && j.ok && j.disjuntor && w === dono() && ehAdminTotal(usuario())) TKLojaCheia.aplicar(j.disjuntor);
+    } catch (e) { /* sem rede: fica o último guardado */ }
+  }
   document.addEventListener('click', function (e) {
+    var lc = e.target && e.target.closest && e.target.closest('[data-pt="ligar"],[data-pt="retomar"]');
+    if (lc) { if (window.TKLojaCheia) TKLojaCheia.abrir(lc.getAttribute('data-pt')); return; }
     var b = e.target && e.target.closest && e.target.closest('[data-pt="mensagens"]'); if (!b) return;
     var m = document.getElementById('btn-abrir-mensagens'); if (m) m.click();
   });
   window.addEventListener('tk:usuario-admin', atualizar);
+  window.addEventListener('tk:loja-cheia', function () { if (ultimoDados && ehAdminTotal(usuario())) desenhar(ultimoDados); });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') atualizar(); });
   if (usuario()) atualizar();
 })();

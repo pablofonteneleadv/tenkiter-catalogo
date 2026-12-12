@@ -92,7 +92,7 @@ const DDL = [
 /* colunas acrescentadas depois (v3.7: leitura das fotos por IA) */
 const COLUNAS_NOVAS = ["ia_status TEXT DEFAULT ''", "ia_json TEXT DEFAULT ''", "ia_tent INTEGER DEFAULT 0", "ia_em TEXT DEFAULT ''", "preco_foto TEXT DEFAULT ''"];
 const inicializacoes_ = new WeakMap();
-const ESQUEMA_ = '20261209-transcricao-1';
+const ESQUEMA_ = '20261210-foto-perfil-1';
 export async function garantirEsquemaFotoIA_(env) {
   // Feature guard independent of schema_ig_version: deployed databases may carry
   // the generic marker but still predate the per-photo request identity.
@@ -164,7 +164,7 @@ async function iniciar(env) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_gestor_log(id INTEGER PRIMARY KEY AUTOINCREMENT,usuario TEXT NOT NULL,nome TEXT NOT NULL,acao TEXT NOT NULL,alvo TEXT NOT NULL,antes TEXT NOT NULL DEFAULT '',depois TEXT NOT NULL DEFAULT '',em TEXT NOT NULL)").run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_atividade_em ON msg_atividade(em,id)').run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_atividade_usuario ON msg_atividade(usuario,em)').run();
-    for (const [t,cols] of [['msg_ficha',['perfil_json']],['msg_nota',['excluida_em','excluida_por']],['msg_conversa',['pessoa','atualizada_em','encerrada_em']],['msg_mensagem',['ctx_chave','autor_lid']]]) {
+    for (const [t,cols] of [['msg_ficha',['perfil_json']],['msg_nota',['excluida_em','excluida_por']],['msg_conversa',['pessoa','atualizada_em','encerrada_em','foto_em']],['msg_mensagem',['ctx_chave','autor_lid']]]) {
       const existentes = new Set((await env.DB.prepare('PRAGMA table_info('+t+')').all()).results.map(c=>c.name));
       if (!cols.every(c=>existentes.has(c))) throw new Error('Esquema de Mensagens incompleto. Tente novamente.');
     }
@@ -180,7 +180,7 @@ async function migrarEsquema_(env) {
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN repostado_de INTEGER').run(); } catch (e) { /* já existe */ }
   /* Mensagens v2: lidas/não lidas, quem falta responder, estado de entrega e quem enviou pelo painel. */
-  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
+  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "foto_chave TEXT DEFAULT ''"], ['msg_conversa', "foto_em TEXT DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   /* v2.13: histórico de encerramentos (motivo, quando e por quem): base das métricas e, depois, do termômetro de cada cliente */
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_transc_uso (dia TEXT PRIMARY KEY, neurons INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, esgotado INTEGER NOT NULL DEFAULT 0)").run();   // 8.10.0: uso diário da transcrição de áudios (teto próprio dentro da cota grátis da Cloudflare)
@@ -472,6 +472,7 @@ function msgRecurso_(p, req, url) {
   if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return req.method==='GET'?'acessar':'responder';
   if (['/msg/video-preparar','/msg/enviar','/msg/anexo','/msg/dono','/msg/encerrar'].includes(p)) return 'responder';
   if (p === '/msg/midia') return url.searchParams.get('baixar') === '1' ? 'arquivos' : 'acessar';
+  if (p === '/msg/perfil') return 'acessar';
   if (/^\/msg\/(pessoa|ficha)(\/|$)/.test(p)) return 'contatos';
   if (/^\/msg\/(etiquetas|rotular)$/.test(p)) return 'etiquetas';
   if (p === '/msg/notas/log') return 'exportar';
@@ -482,6 +483,7 @@ function msgRecurso_(p, req, url) {
   if (p === '/msg/equipe') return 'metricas';
   if(p==='/msg/cortesia/rever')return 'responder';
   if (p === '/msg/presenca'||p==='/msg/disponibilidade'||p==='/msg/relacionamento') return 'acessar';
+  if (p === '/msg/disjuntor' || p === '/msg/pausas') return 'acessar';   // 10/12: quem pode alternar / ler o histórico é conferido na própria rota
   if (p === '/msg/contexto') return 'acessar';   // 29/11: o app repara o contexto ao abrir conversa do Instagram; não é configuração (antes, quem não configurava era deslogado em ciclo)
   if (/^\/msg\/funil/.test(p)) return 'funil';
   if (p === '/msg/metricas') return 'metricas';
@@ -3956,7 +3958,8 @@ function normalizarWafly_(b) {
   const proprio = fromMe && !grupo ? String(b.senderName || '').trim().slice(0, 120) : '';
   const chat = String(b.chatName || '').trim();
   const nome = grupo ? chat : fromMe ? '' : String(b.senderName || '').trim() || chat;
-  return { nomeProprio: proprio, autorNome: autorNome, autorFone: autorFone, autorLid: autorLid, extId: id, contato: fone.slice(0, 80), nome: nome.slice(0, 120), grupo: grupo ? 1 : 0, direcao: fromMe ? 'saida' : 'entrada', tipo: tipo, texto: texto.slice(0, MSG_TEXTO_MAX), em: em,
+  const fotoUrl = grupo || fromMe ? '' : [b.senderPhoto, b.photo].find((x) => typeof x === 'string' && /^https:\/\//i.test(x)) || '';   // 10/12: foto de perfil do cliente (link da Wafly vence; copiamos para o R2)
+  return { fotoUrl: fotoUrl.slice(0, 1000), nomeProprio: proprio, autorNome: autorNome, autorFone: autorFone, autorLid: autorLid, extId: id, contato: fone.slice(0, 80), nome: nome.slice(0, 120), grupo: grupo ? 1 : 0, direcao: fromMe ? 'saida' : 'entrada', tipo: tipo, texto: texto.slice(0, MSG_TEXTO_MAX), em: em,
     midiaUrl: midiaUrl, midiaMime: midiaMime, midiaSeg: midiaSeg, ctxTipo: statusReply ? 'story' : (ref ? 'resposta' : ''), ctxRef: ref, ctxUrl: ctxUrl, ctxMime: String(mediaContext.mimeType || mediaContext.mimetype || statusInfo.mimeType || (statusInfo.media && statusInfo.media.mimeType) || '') };
 }
 /** Evento "messaging" do webhook do Instagram (DM) -> linhas prontas. */
@@ -4169,6 +4172,31 @@ async function gravarMensagem_(env, canal, m) {
   if (!saida && !m.grupo && canal !== 'instagram' && /^\d{10,15}$/.test(m.contato)) { try { if ((await cfgGet(env, 'contatos_auto')) === '1') await enfileirarContato_(env, canal, m.contato, m.nome); } catch (e) { /* o cadastro no Google é conforto: a mensagem já foi gravada */ } }
   m._conversaId = c.id; m._msgId = Number(r.meta.last_row_id) || 0;      // v7.40.9: para a resposta automática
   if(!saida && !m.grupo && (!retorno.cortesia||regras.notificarCortesia) && Date.parse(m.em)>Date.now()-300000){try{await mobileTables_(env);await env.DB.prepare('INSERT OR IGNORE INTO msg_push_outbox(mensagem,conversa,canal,chave,criado) VALUES(?,?,?,?,?)').bind(Number(r.meta.last_row_id),c.id,canal,crypto.randomUUID(),t).run();}catch(_){/* falha de aviso não interrompe o recebimento */}}
+  if (!saida && !m.grupo && m.fotoUrl) { try { await copiarFotoPerfil_(env, c.id, m.fotoUrl); } catch (e) { /* foto de perfil é conforto: a mensagem já foi gravada */ } }
+  return true;
+}
+/* 10/12/2026: foto de perfil do cliente (WhatsApp senderPhoto / Instagram sender.picture). O link do provedor vence, então
+ * copiamos para o R2 privado (msg/perfil/<id>.jpg, fora dos prefixos públicos do Worker de mídia) no máximo a cada 7 dias.
+ * Roda depois da mensagem gravada, dentro do processamento em segundo plano da entrada: falha nunca impede o recebimento. */
+const MSG_FOTO_MAX_ = 1024 * 1024, MSG_FOTO_VALIDADE_ = 7 * 24 * 60 * 60 * 1000;
+async function copiarFotoPerfil_(env, conversaId, url) {
+  if (!env.MIDIA || !/^https:\/\//i.test(String(url || ''))) return false;
+  const c = await env.DB.prepare('SELECT grupo, foto_chave, foto_em FROM msg_conversa WHERE id=?').bind(conversaId).first();
+  if (!c || Number(c.grupo) === 1) return false;
+  const antes = Date.parse(c.foto_em || '');
+  if (c.foto_chave && antes > Date.now() - MSG_FOTO_VALIDADE_) return false;
+  const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000), headers: { 'User-Agent': UA } });
+  if (!r.ok || !r.body) return false;
+  const mime = mimeLimpo_(r.headers.get('Content-Type'));
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(mime) || Number(r.headers.get('Content-Length') || 0) > MSG_FOTO_MAX_) { try { await r.body.cancel(); } catch (_) {} return false; }
+  const reader = r.body.getReader(), partes = []; let total = 0;
+  try { for (;;) { const x = await reader.read(); if (x.done) break; total += x.value.byteLength; if (total > MSG_FOTO_MAX_) { await reader.cancel(); return false; } partes.push(x.value); } } finally { reader.releaseLock(); }
+  if (!total) return false;
+  const bytes = new Uint8Array(total); let p = 0; for (const x of partes) { bytes.set(x, p); p += x.byteLength; }
+  const chave = 'msg/perfil/' + Number(conversaId) + '.jpg';
+  await env.MIDIA.put(chave, bytes, { httpMetadata: { contentType: mime } });
+  const t = agora();
+  await env.DB.prepare('UPDATE msg_conversa SET foto_chave=?, foto_em=?, atualizada_em=? WHERE id=? AND grupo=0').bind(chave, t, t, conversaId).run();
   return true;
 }
 /* Entrada durável independente das gravações D1. Prefixo privado, recusado pelo
@@ -4451,6 +4479,95 @@ export async function appPin_(env, req, url, J, perms) {
     return J({ ok: true, seguidos, alerta: !!alerta });
   }
   return J({ ok: false, erro: 'Rota do PIN inválida.' }, 404);
+}
+/* ===================== Mensagens do sistema (RH 3.44, 10/12/2026, pedido do Pablo) =====================
+ * O RH (Apps Script) pede aqui o envio do código de "Esqueci a senha" e das boas-vindas de estágio pelo WhatsApp 1.
+ * POST /msg/sistema/enviar {tipo, whats, texto, ticket}: sem sessão de pessoa. Autoriza se (a) o cabeçalho
+ * X-TK-Sistema-Segredo bate com o secret RH_SISTEMA_SEGREDO do Worker (opcional) ou (b) o RH confirma o bilhete
+ * (action sistema_conferir em env.RH_URL): bilhete de uso único com o hash de tipo+número+texto, criado pelo
+ * próprio RH segundos antes. Sem isso: 401. Nunca guarda o texto nem o código: só tipo, número mascarado, estado e,
+ * para reconhecer o eco (fromMe) e não criar conversa no Mensageiro, o id da Wafly e um HMAC (segredo do Worker) do texto.
+ * Se o cliente responder, a conversa aparece normal. GET /msg/sistema (só Admin total) lista o que saiu sozinho. */
+export const MSG_SIS_TIPOS_ = ['senha', 'boas_vindas'];
+async function msgSisTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sistema (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, whats_mascarado TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'enviando', em TEXT NOT NULL, ext_id TEXT NOT NULL DEFAULT '', eco TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '')").run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_sistema_em ON msg_sistema (em)').run();
+}
+export function msgSisMascara_(fone) {
+  const d = String(fone || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.charAt(2) + '****-' + d.slice(-4);
+  return d ? '****' + d.slice(-4) : '';
+}
+async function msgSisEcoHash_(env, contato, texto, segredo) {
+  const f = foneNormal_(contato), chave = f.ok ? f.chave : String(contato || '').replace(/\D/g, '');
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredo || await msgSegredo_(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const assin = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(chave + '|' + String(texto || '').trim()));
+  return Array.from(new Uint8Array(assin), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+/** Eco (fromMe) de uma mensagem do sistema: não vira mensagem nem conversa no Mensageiro. */
+export async function msgSisEhEco_(env, m, segredo) {
+  if (!m || m.direcao !== 'saida' || m.grupo) return false;
+  try {
+    const desde = new Date(Date.now() - 30 * 60000).toISOString();
+    if (m.extId && await env.DB.prepare("SELECT 1 AS x FROM msg_sistema WHERE ext_id=? AND ext_id<>'' LIMIT 1").bind(String(m.extId)).first()) return true;
+    const eco = await msgSisEcoHash_(env, m.contato, m.texto, segredo);
+    return !!(await env.DB.prepare('SELECT 1 AS x FROM msg_sistema WHERE eco=? AND em>=? LIMIT 1').bind(eco, desde).first());
+  } catch (e) { return false; }   // sem a tabela ainda: nada do sistema foi enviado
+}
+async function msgSisAutorizado_(env, req, b) {
+  const seg = String(env.RH_SISTEMA_SEGREDO || '');
+  if (seg.length >= 24 && igualConst_(req.headers.get('X-TK-Sistema-Segredo') || '', seg)) return true;
+  const ticket = String(req.headers.get('X-TK-Sistema') || b.ticket || '');
+  if (!/^[a-f0-9]{64}$/.test(ticket) || !env.RH_URL) return false;
+  try {
+    const hash = await sha(b.tipo + '|' + b.whats + '|' + b.texto);
+    const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sistema_conferir', ticket, tipo: b.tipo, whats: b.whats, hash }) });
+    const j = await r.json().catch(() => null);
+    return !!(j && j.ok === true && j.confere === true);
+  } catch (e) { return false; }
+}
+export async function rotaMsgSistemaEnviar_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  const bruto = (await req.text()).slice(0, 8000);
+  let b = null; try { b = JSON.parse(bruto); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  b = { tipo: String(b.tipo || ''), whats: String(b.whats || '').replace(/\D/g, '').slice(0, 15), texto: String(b.texto || ''), ticket: String(b.ticket || '') };
+  const f = foneNormal_(b.whats);
+  if (!MSG_SIS_TIPOS_.includes(b.tipo) || !f.ok || !f.br || !b.texto.trim() || b.texto.length > 1500) return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  // freio: no máximo 30 pedidos por minuto (cada pedido custa uma conferência no RH)
+  const minuto = 'msgsis_min_' + Math.floor(Date.now() / 60000);
+  try {
+    const n = Number(await env.CACHE.get(minuto)) || 0;
+    if (n >= 30) return J({ ok: false, erro: 'Muitos pedidos agora. Tente de novo em 1 minuto.' }, 429);
+    await env.CACHE.put(minuto, String(n + 1), { expirationTtl: 120 });
+  } catch (e) { /* sem KV: segue, a conferência no RH continua obrigatória */ }
+  if (!(await msgSisAutorizado_(env, req, b))) return J({ ok: false, erro: 'Não autorizado.' }, 401);
+  await iniciar(env); await msgSisTabela_(env);
+  const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, f.d, b.texto, segredo);
+  const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(b.tipo, msgSisMascara_(f.d), new Date().toISOString(), eco).run();
+  const id = ins.meta.last_row_id;
+  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: f.d }, '/send-text', { message: b.texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
+  await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
+  return J(r.ok ? { ok: true, id } : { ok: false, id, incerto: !!r.incerto, erro: r.erro || 'Não consegui enviar pelo WhatsApp 1.' });
+}
+/** GET /msg/sistema?dias=1|7|30 (Admin total): mensagens do sistema e respostas automáticas/IA do período. Sem códigos. */
+export async function msgSisListar_(env, url) {
+  const dias = [1, 7, 30].includes(Number(url.searchParams.get('dias'))) ? Number(url.searchParams.get('dias')) : 7;
+  // "Hoje" = desde a meia-noite de Fortaleza (UTC-3)
+  const desde = dias === 1 ? new Date(Math.floor((Date.now() - 3 * 3600e3) / 864e5) * 864e5 + 3 * 3600e3).toISOString() : new Date(Date.now() - dias * 864e5).toISOString();
+  let sistema = [], automaticas = [];
+  try {
+    await msgSisTabela_(env);
+    sistema = (await env.DB.prepare('SELECT id, tipo, whats_mascarado AS whats, estado, em FROM msg_sistema WHERE em>=? ORDER BY em DESC LIMIT 300').bind(desde).all()).results || [];
+  } catch (e) { sistema = []; }
+  try {
+    const sql = "SELECT m.id, m.conversa_id AS conversa, m.canal, m.enviada_em AS em, substr(COALESCE(m.texto, ''), 1, 140) AS previa, COALESCE(c.nome, '') AS nome"
+      + " FROM msg_mensagem m LEFT JOIN msg_conversa c ON c.id = m.conversa_id"
+      + " WHERE m.direcao = 'saida' AND (m.automatica = 1 OR m.por = 'auto') AND m.enviada_em >= ? ORDER BY m.enviada_em DESC LIMIT 300";
+    automaticas = (await env.DB.prepare(sql).bind(desde).all()).results || [];
+  } catch (e) { automaticas = []; }
+  return { ok: true, dias, desde, sistema, automaticas };
 }
 /* ===================== Área "Equipe" (comunicação interna, 27/11/2026) =====================
  * Pedido do Pablo: tirar o trabalho do celular pessoal; tudo pelo app, no celular da loja (troca de pessoa com PIN).
@@ -5196,6 +5313,7 @@ async function rotaWebhookMensagens_(env, req, url, ctx) {
     const m = normalizarWafly_(b);
     if (!m) return ok(200, { ok: true, ignorado: true });
     if (pinEhAlerta_(m)) return ok(200, { ok: true, ignorado: 'alerta sigiloso' });   // app 2.6: alerta de PIN errado não aparece nas Mensagens
+    if (canal === 'whatsapp1' && await msgSisEhEco_(env, m, segredo)) return ok(200, { ok: true, ignorado: 'mensagem do sistema' });   // RH 3.44: código de senha e boas-vindas não viram conversa
     const campos=o=>Object.keys(o||{}).filter(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/.test(k)).slice(0,40);
     const diagnostico={em:agora(),campos:campos(b),tipo:m.tipo,ctx:m.ctxTipo,isStatusReply:b.isStatusReply===true,temRef:!!b.referenceMessageId,temStatusReply:!!b.statusReply,interno:campos(b[({imagem:'image','vídeo':'video','áudio':'audio',documento:'document',figurinha:'sticker',texto:'text'})[m.tipo]])};
     return ok(200,await aceitarEntrada_(env,ctx,'mensagens',canal,{mensagens:[m],diagnostico}));
@@ -5498,11 +5616,15 @@ export function horarioLoja_(ms, feriados, expediente) {
   return {aberta:false,feriado:false,abreEm:'',abertura:'sem horário cadastrado'};
 }
 
+/* 10/12/2026 (8.4, fatos confirmados pelo Pablo): atendimento 7h30–18h de segunda a sábado, domingo fechado, e "fora do horário"
+ * LIGADO por padrão com o texto abaixo. Vale só enquanto o gestor não salvou nada em cfg msg_auto: o que ele salvou continua valendo
+ * (salvarMsgAuto_ grava tudo explícito, então nenhuma configuração existente é sobrescrita). */
+const EXPEDIENTE_LOJA_ = {semana:{0:[],1:[[450,1080]],2:[[450,1080]],3:[[450,1080]],4:[[450,1080]],5:[[450,1080]],6:[[450,1080]]},excecoes:{}};
 const MSG_AUTO_PADRAO_ = {
   boasVindas: { ligado: false, texto: 'Oi! Que bom ter você aqui 😊 Já já uma das meninas te responde. Se já viu alguma peça, pode mandar o print ou o código que agiliza.' },
-  foraHorario: { ligado: false, texto: 'Oi! A loja tá fechada agora, mas sua mensagem ficou guardada aqui. A gente volta {abertura} e te responde 😊 Se quiser, já deixa o print da peça e seu tamanho.' },
+  foraHorario: { ligado: true, texto: 'Oi! Nosso atendimento por aqui funciona das 7h30 às 18h. Amanhã cedo a gente te responde primeiro. Enquanto isso, veja as novidades: tenkitermodas.com.br' },
   feriados: [],
-  expediente: EXPEDIENTE_PADRAO_,
+  expediente: EXPEDIENTE_LOJA_,
   acompanhamento: {textoLembrete:'{saudacao} amiga, passando aqui pra saber se já deu certo o seu, fiquei aguardando sua resposta 🧡',mensagemFinal:false,textoFinal:''}
 };
 const textoAuto_ = (v) => String(v == null ? '' : v).replace(/\r\n/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').trim().slice(0, 1000);
@@ -5530,8 +5652,9 @@ async function salvarMsgAuto_(env, d) {
 const autoElegivel_ = (canal, m) => !!(m && m._conversaId && m.direcao === 'entrada' && !m.grupo && MSG_CANAIS.includes(canal) && m.tipo !== 'reação' && !(m.ctxTipo === 'story' && !String(m.texto || '').trim()));
 async function agendarAuto_(ctx, env, canal, m) {
   if (m._bloquearAuto||!autoElegivel_(canal, m)) return;
-  let cfg; try { cfg = await msgAuto_(env); } catch (e) { return; }
-  if (!cfg.boasVindas.ligado && !cfg.foraHorario.ligado) return;            // desligadas: nada é agendado
+  let dj = { ligado: false }; try { dj = await disjuntor_(env); } catch (e) { /* sem estado: segue como antes */ }
+  let cfg = null; try { cfg = await msgAuto_(env); } catch (e) { if (!dj.ligado) return; }
+  if (!dj.ligado && !cfg.boasVindas.ligado && !cfg.foraHorario.ligado) return;            // desligadas (e loja sem pausa): nada é agendado
   const p = respostaAutomatica_(env, canal, m, cfg).catch(falhou_('resposta_automatica', true));
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p); else await p;
 }
@@ -5541,6 +5664,7 @@ async function agendarAuto_(ctx, env, canal, m) {
 async function respostaAutomatica_(env, canal, m, cfgPronta) {
   if (m._bloquearAuto||!autoElegivel_(canal, m)) return null;
   const t = Date.parse(m.em); if (isNaN(t) || Math.abs(Date.now() - t) > 10 * 60000) return null;      // só mensagem que acabou de chegar (nada de histórico reenviado)
+  const dj = await disjuntor_(env); if (dj.ligado) return autoDuranteDisjuntor_(env, canal, m, dj);   // 10/12: loja cheia — nada de boas-vindas nem "fora do horário"
   const cfg = cfgPronta || (await msgAuto_(env)); if (!cfg.boasVindas.ligado && !cfg.foraHorario.ligado) return null;
   const conv = m._conversaId, h = horarioLoja_(t, cfg.feriados, cfg.expediente);
   let tipo, periodo, texto;
@@ -5557,6 +5681,18 @@ async function respostaAutomatica_(env, canal, m, cfgPronta) {
   }
   const reserva = await env.DB.prepare('INSERT OR IGNORE INTO msg_auto_envio (conversa_id, tipo, periodo, em, res) VALUES (?,?,?,?,?)').bind(conv, tipo, periodo, agora(), 'enviando').run();
   if (!reserva.meta || reserva.meta.changes !== 1) return null;                 // já saiu (ou está saindo) neste período
+  const res = await enviarAutoTexto_(env, conv, texto);
+  try {
+    if (res.ok || res.incerto) await env.DB.prepare('UPDATE msg_auto_envio SET res=? WHERE conversa_id=? AND tipo=? AND periodo=?').bind(res.ok ? 'ok' : 'incerta', conv, tipo, periodo).run();
+    else await env.DB.prepare('DELETE FROM msg_auto_envio WHERE conversa_id=? AND tipo=? AND periodo=?').bind(conv, tipo, periodo).run();   // falhou de vez: a próxima mensagem do cliente tenta de novo
+    await env.DB.prepare('DELETE FROM msg_auto_envio WHERE em<?').bind(new Date(Date.now() - 45 * DIA_MS_).toISOString()).run();
+    await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo: tipo, canal: canal, ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro }));
+  } catch (e) { /* diagnóstico é conforto */ }
+  return Object.assign({ tipo: tipo }, res);
+}
+/** Envio automático comum (boas-vindas, fora do horário, loja cheia): mesmo caminho do /msg/enviar com por='auto'.
+ *  Não vira dono e devolve a conversa a "falta responder" (prévia, direção e não lidas de antes). Nunca lança. */
+async function enviarAutoTexto_(env, conv, texto) {
   let res = { ok: false, erro: 'falha inesperada' };
   try {
     const antes = await env.DB.prepare('SELECT previa, ult_dir, nao_lidas FROM msg_conversa WHERE id=?').bind(conv).first(), t0 = agora();
@@ -5565,13 +5701,183 @@ async function respostaAutomatica_(env, canal, m, cfgPronta) {
     res = corpo && corpo.ok ? { ok: true } : { ok: false, incerto: !!(corpo && corpo.incerto), erro: String((corpo && corpo.erro) || ('HTTP ' + cod)).slice(0, 200) };
     if (antes && (res.ok || res.incerto)) await env.DB.prepare("UPDATE msg_conversa SET previa=?, ult_dir=?, nao_lidas=MAX(nao_lidas, ?) WHERE id=? AND ult_dir='saida' AND NOT EXISTS (SELECT 1 FROM msg_mensagem q WHERE q.conversa_id=? AND q.direcao='saida' AND COALESCE(q.por,'')<>'auto' AND q.gravada_em>=?)").bind(antes.previa, antes.ult_dir, Number(antes.nao_lidas) || 0, conv, conv, t0).run();
   } catch (e) { res = { ok: false, erro: 'falha ao enviar' }; }
-  try {
-    if (res.ok || res.incerto) await env.DB.prepare('UPDATE msg_auto_envio SET res=? WHERE conversa_id=? AND tipo=? AND periodo=?').bind(res.ok ? 'ok' : 'incerta', conv, tipo, periodo).run();
-    else await env.DB.prepare('DELETE FROM msg_auto_envio WHERE conversa_id=? AND tipo=? AND periodo=?').bind(conv, tipo, periodo).run();   // falhou de vez: a próxima mensagem do cliente tenta de novo
-    await env.DB.prepare('DELETE FROM msg_auto_envio WHERE em<?').bind(new Date(Date.now() - 45 * DIA_MS_).toISOString()).run();
-    await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo: tipo, canal: canal, ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro }));
-  } catch (e) { /* diagnóstico é conforto */ }
-  return Object.assign({ tipo: tipo }, res);
+  return res;
+}
+
+/* ======== 10/12/2026 (T9) — "Loja cheia": disjuntor do atendimento online ========
+ * Quem liga/desliga: permissão msg_disjuntor OU Admin total (gerir_acessos), conferido AQUI no servidor (POST /msg/disjuntor).
+ * Estado: cfg msg_disjuntor = {ligado, por, nome, desde, pausaId}. GET /msg/disjuntor (e o campo `disjuntor` de /msg/novidades) para todos do Mensageiro.
+ * Ligado: o servidor recusa enviar/agendar/iniciar da equipe (HTTP 423); agendadas da equipe esperam o fim da pausa. As automáticas ('auto') continuam.
+ * Ao ligar: UMA mensagem por conversa individual aguardando (cliente escreveu nas últimas 24 h, não encerrada), em fila escalonada no cron
+ *   (msg_auto_envio tipo 'disjuntor', periodo = pausaId, res 'fila'; DISJ_POR_MINUTO_ por minuto, para não estourar a Wafly).
+ * Cliente novo ou que escreve durante a pausa recebe a mesma mensagem uma vez; as seguintes vão para assistenteResponder_ (só com cfg msg_assistente.ligado === true).
+ * Retomar: sem aviso ou com aviso (só para quem recebeu o aviso da pausa ou escreveu durante ela; fila 'disjuntor_volta', uma vez).
+ * Registro: msg_pausa (uma linha por pausa; GET /msg/pausas, só Admin total) e msg_pausa_conversa (marca "Atendido pela assistente"). */
+const DISJ_ERRO_ = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.';
+const DISJ_TEXTO_PADRAO_ = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Por aqui, por um tempinho, quem te responde é a assistente virtual da TENKiTER. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';
+const DISJ_VOLTA_PADRAO_ = 'Oi! Voltamos 😊 Agora é com a gente — me conta como posso te ajudar?';
+const DISJ_POR_MINUTO_ = 5, DISJ_ALERTA_MS_ = 3 * 3600000, DISJ_FIM_EXPEDIENTE_MIN_ = 18 * 60;
+const DISJ_ESQUEMAS_ = new WeakSet();
+async function disjuntorEsquema_(env) {
+  if (DISJ_ESQUEMAS_.has(env.DB)) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_pausa (id TEXT PRIMARY KEY, por TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL DEFAULT '', inicio TEXT NOT NULL, fim TEXT NOT NULL DEFAULT '', avisados INTEGER NOT NULL DEFAULT 0, voltaram INTEGER NOT NULL DEFAULT 0, texto TEXT NOT NULL DEFAULT '', texto_volta TEXT NOT NULL DEFAULT '', fim_por TEXT NOT NULL DEFAULT '', fim_nome TEXT NOT NULL DEFAULT '', alerta_3h TEXT NOT NULL DEFAULT '', alerta_18h TEXT NOT NULL DEFAULT '')").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_pausa_conversa (pausa_id TEXT NOT NULL, conversa_id INTEGER NOT NULL, avisado_em TEXT NOT NULL DEFAULT '', escreveu_em TEXT NOT NULL DEFAULT '', PRIMARY KEY (pausa_id, conversa_id))").run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_pausa_conv ON msg_pausa_conversa (conversa_id)').run();
+  DISJ_ESQUEMAS_.add(env.DB);
+}
+const disjuntorPode_ = (perms) => Array.isArray(perms) && (perms.includes('msg_disjuntor') || perms.includes('gerir_acessos'));
+function disjuntorLer_(raw) { let d = null; try { d = JSON.parse(raw || 'null'); } catch (e) { d = null; } return d && d.ligado === true && d.pausaId ? d : { ligado: false }; }
+async function disjuntor_(env) { return disjuntorLer_(await cfgGet(env, 'msg_disjuntor')); }
+/** Primeiro 18h (hora de Fortaleza) depois do instante ms. */
+function proximas18h_(ms) { const dia = Math.floor((ms - FUSO_MS_) / DIA_MS_); let t = dia * DIA_MS_ + DISJ_FIM_EXPEDIENTE_MIN_ * 60000 + FUSO_MS_; if (t <= ms) t += DIA_MS_; return t; }
+function disjuntorAlerta_(d, ms) { if (!d.ligado) return ''; const ini = Date.parse(d.desde); if (isNaN(ini)) return ''; if (ms >= proximas18h_(ini)) return '18h'; return ms - ini >= DISJ_ALERTA_MS_ ? '3h' : ''; }
+/** Estado para a tela: todos do Mensageiro sabem se está pausado (desde quando e por quem); só quem pode alternar vê textos padrão, fila e alerta. */
+async function disjuntorPublico_(env, perms) {
+  const d = await disjuntor_(env), pode = disjuntorPode_(perms);
+  const out = { ligado: !!d.ligado, podeAlternar: pode };
+  if (d.ligado) { out.desde = d.desde; out.nome = d.nome || ''; out.pausaId = d.pausaId; }   // telefone de quem ligou nunca vai para a tela
+  if (pode) {
+    out.textoPadrao = DISJ_TEXTO_PADRAO_; out.textoVoltaPadrao = DISJ_VOLTA_PADRAO_;
+    if (d.ligado) {
+      out.alerta = disjuntorAlerta_(d, Date.now());
+      try { const f = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_auto_envio WHERE tipo='disjuntor' AND periodo=? AND res='fila'").bind(d.pausaId).first(); out.naFila = Number(f && f.n) || 0; } catch (e) { out.naFila = 0; }
+    }
+  }
+  return out;
+}
+/** Troca o estado com conferência (dois toques ao mesmo tempo nunca criam duas pausas). */
+async function disjuntorTrocar_(env, raw, novo) {
+  const r = raw === null ? await env.DB.prepare("INSERT OR IGNORE INTO cfg (chave, valor) VALUES ('msg_disjuntor', ?)").bind(JSON.stringify(novo)).run()
+    : await env.DB.prepare("UPDATE cfg SET valor=? WHERE chave='msg_disjuntor' AND valor=?").bind(JSON.stringify(novo), raw).run();
+  return !!(r && r.meta && r.meta.changes === 1);
+}
+async function enfileirarDisjuntor_(env, tipo, pausaId, ids) {
+  const em = agora(); let n = 0;
+  for (let i = 0; i < ids.length; i += 40) {
+    const parte = ids.slice(i, i + 40);
+    const rs = await env.DB.batch(parte.map((id) => env.DB.prepare("INSERT OR IGNORE INTO msg_auto_envio (conversa_id, tipo, periodo, em, res) VALUES (?,?,?,?,'fila')").bind(id, tipo, pausaId, em)));
+    n += (rs || []).reduce((s, r) => s + (r && r.meta && r.meta.changes === 1 ? 1 : 0), 0);
+  }
+  return n;
+}
+async function nomeDisjuntor_(env, req, perms) { let n = ''; try { n = await meuNomeAtendente_(env, req); } catch (e) { n = ''; } return pinTexto_(n || perms.msgNome || '', 80); }
+async function ligarDisjuntor_(env, req, perms, d) {
+  await disjuntorEsquema_(env);
+  const raw = await cfgGet(env, 'msg_disjuntor');
+  if (disjuntorLer_(raw).ligado) return { ok: true, jaLigado: true, disjuntor: await disjuntorPublico_(env, perms) };
+  const texto = textoAuto_(d && d.texto) || DISJ_TEXTO_PADRAO_;
+  const por = msgTelefone_(req.headers.get('X-TK-Whats')), nome = (await nomeDisjuntor_(env, req, perms)) || 'Encarregado';
+  const desde = agora(), pausaId = 'p' + Date.now().toString(36) + hex(4);
+  const fone = (req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20);   // mesmo formato do aparelho registrado para o push (msg_mobile.dono)
+  if (!await disjuntorTrocar_(env, raw, { ligado: true, por, nome, desde, pausaId, fone })) return { ok: false, cod: 409, erro: 'Outra pessoa mudou a pausa agora. Confira e tente de novo.' };
+  await env.DB.prepare('INSERT OR IGNORE INTO msg_pausa (id, por, nome, inicio, texto) VALUES (?,?,?,?,?)').bind(pausaId, por, nome, desde, texto).run();
+  const limite = new Date(Date.now() - DIA_MS_).toISOString();
+  const ids = ((await env.DB.prepare("SELECT id FROM msg_conversa WHERE grupo=0 AND COALESCE(encerrada_em,'')='' AND ult_dir='entrada' AND ult_entrada_em>=? AND total>0 AND canal IN ('whatsapp1','whatsapp2','instagram') ORDER BY ult_entrada_em, id LIMIT 500").bind(limite).all()).results || []).map((r) => r.id);
+  for (let i = 0; i < ids.length; i += 40) await env.DB.batch(ids.slice(i, i + 40).map((id) => env.DB.prepare('INSERT OR IGNORE INTO msg_pausa_conversa (pausa_id, conversa_id) VALUES (?,?)').bind(pausaId, id)));
+  const enfileirados = await enfileirarDisjuntor_(env, 'disjuntor', pausaId, ids);
+  try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ }
+  return { ok: true, enfileirados, disjuntor: await disjuntorPublico_(env, perms) };
+}
+async function retomarDisjuntor_(env, req, perms, d) {
+  await disjuntorEsquema_(env);
+  const raw = await cfgGet(env, 'msg_disjuntor'), atual = disjuntorLer_(raw);
+  if (!atual.ligado) return { ok: true, jaRetomado: true, avisos: 0, disjuntor: await disjuntorPublico_(env, perms) };
+  const comAviso = !!(d && d.aviso === true), texto = comAviso ? (textoAuto_(d.texto) || DISJ_VOLTA_PADRAO_) : '';
+  const fim = agora(), por = msgTelefone_(req.headers.get('X-TK-Whats')), nome = await nomeDisjuntor_(env, req, perms);
+  if (!await disjuntorTrocar_(env, raw, { ligado: false, ultimaPausa: atual.pausaId, fim })) return { ok: false, cod: 409, erro: 'Outra pessoa mudou a pausa agora. Confira e tente de novo.' };
+  await env.DB.prepare('UPDATE msg_pausa SET fim=?, fim_por=?, fim_nome=?, texto_volta=? WHERE id=?').bind(fim, por, nome, texto, atual.pausaId).run();
+  await env.DB.prepare("UPDATE msg_auto_envio SET res='cancelada' WHERE tipo='disjuntor' AND periodo=? AND res='fila'").bind(atual.pausaId).run();   // aviso da pausa que ainda não saiu não sai mais
+  let avisos = 0;
+  if (comAviso) {
+    const ids = ((await env.DB.prepare("SELECT pc.conversa_id AS id FROM msg_pausa_conversa pc JOIN msg_conversa c ON c.id=pc.conversa_id WHERE pc.pausa_id=? AND (pc.avisado_em<>'' OR pc.escreveu_em<>'') AND c.grupo=0 AND COALESCE(c.encerrada_em,'')='' ORDER BY pc.conversa_id").bind(atual.pausaId).all()).results || []).map((r) => r.id);
+    avisos = await enfileirarDisjuntor_(env, 'disjuntor_volta', atual.pausaId, ids);
+  }
+  try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ }
+  return { ok: true, avisos, disjuntor: await disjuntorPublico_(env, perms) };
+}
+/** Um envio da loja cheia (aviso da pausa ou "voltamos"). daFila: só pega o que está na fila; senão reserva na hora (cliente acabou de escrever).
+ *  Devolve null quando esta conversa já recebeu (ou está recebendo) este aviso. */
+async function enviarAutoDisjuntor_(env, conv, tipo, periodo, daFila) {
+  let trava = daFila ? { meta: { changes: 0 } } : await env.DB.prepare("INSERT OR IGNORE INTO msg_auto_envio (conversa_id, tipo, periodo, em, res) VALUES (?,?,?,?,'enviando')").bind(conv, tipo, periodo, agora()).run();
+  if (!trava.meta || trava.meta.changes !== 1) trava = await env.DB.prepare("UPDATE msg_auto_envio SET res='enviando' WHERE conversa_id=? AND tipo=? AND periodo=? AND res='fila'").bind(conv, tipo, periodo).run();
+  if (!trava.meta || trava.meta.changes !== 1) return null;
+  const c = await env.DB.prepare('SELECT grupo, encerrada_em FROM msg_conversa WHERE id=?').bind(conv).first();
+  const p = await env.DB.prepare('SELECT texto, texto_volta FROM msg_pausa WHERE id=?').bind(periodo).first();
+  const texto = p ? (tipo === 'disjuntor' ? p.texto || DISJ_TEXTO_PADRAO_ : p.texto_volta) : '';
+  if (!c || c.grupo || (daFila && c.encerrada_em) || !texto) { await env.DB.prepare("UPDATE msg_auto_envio SET res='cancelada' WHERE conversa_id=? AND tipo=? AND periodo=?").bind(conv, tipo, periodo).run(); return { ok: false, erro: 'conversa fora do aviso' }; }
+  const res = await enviarAutoTexto_(env, conv, texto);
+  if (res.ok || res.incerto) {
+    await env.DB.prepare('UPDATE msg_auto_envio SET res=? WHERE conversa_id=? AND tipo=? AND periodo=?').bind(res.ok ? 'ok' : 'incerta', conv, tipo, periodo).run();
+    if (tipo === 'disjuntor') {
+      await env.DB.prepare("INSERT INTO msg_pausa_conversa (pausa_id, conversa_id, avisado_em) VALUES (?,?,?) ON CONFLICT(pausa_id, conversa_id) DO UPDATE SET avisado_em=CASE WHEN avisado_em='' THEN excluded.avisado_em ELSE avisado_em END").bind(periodo, conv, agora()).run();
+      await env.DB.prepare('UPDATE msg_pausa SET avisados=avisados+1 WHERE id=?').bind(periodo).run();
+    }
+  } else await env.DB.prepare('DELETE FROM msg_auto_envio WHERE conversa_id=? AND tipo=? AND periodo=?').bind(conv, tipo, periodo).run();   // falhou de vez: a próxima mensagem do cliente tenta de novo
+  try { await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo, canal: '', ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro })); } catch (e) { /* conforto */ }
+  return res;
+}
+/** Cliente escreveu com a loja cheia: anota, manda o aviso uma vez por pausa; nas seguintes, a assistente (se ligada) responde. */
+async function autoDuranteDisjuntor_(env, canal, m, dj) {
+  await disjuntorEsquema_(env);
+  const conv = m._conversaId;
+  await env.DB.prepare("INSERT INTO msg_pausa_conversa (pausa_id, conversa_id, escreveu_em) VALUES (?,?,?) ON CONFLICT(pausa_id, conversa_id) DO UPDATE SET escreveu_em=CASE WHEN escreveu_em='' THEN excluded.escreveu_em ELSE escreveu_em END").bind(dj.pausaId, conv, agora()).run();
+  const r = await enviarAutoDisjuntor_(env, conv, 'disjuntor', dj.pausaId, false);
+  if (r) return Object.assign({ tipo: 'disjuntor' }, r);
+  return { tipo: 'assistente', chamada: await chamarAssistente_(env, canal, m) };
+}
+async function assistenteLigada_(env) { try { const c = JSON.parse((await cfgGet(env, 'msg_assistente')) || 'null'); return !!(c && c.ligado === true); } catch (e) { return false; } }
+async function chamarAssistente_(env, canal, m) {
+  if (!(await assistenteLigada_(env))) return false;                         // padrão: desligada (nada é chamado)
+  try { await cfgSet(env, 'msg_assistente_ult', JSON.stringify({ em: agora(), conversa: m._conversaId })); await assistenteResponder_(env, canal, m); } catch (e) { /* a assistente nunca derruba o recebimento */ }
+  return true;
+}
+/** GANCHO da assistente virtual (outra pessoa implementa com IA). Hoje não faz nada. Recebe a mensagem do cliente durante a pausa
+ *  (m._conversaId, m.texto, m.tipo...) e, quando existir, deve responder por enviarAutoTexto_(env, m._conversaId, texto). */
+async function assistenteResponder_(env, canal, m) { void env; void canal; void m; return null; }
+/** Cron (a cada minuto): avisos de 3 h / 18 h ao responsável e a fila escalonada de avisos. */
+export async function processarDisjuntor_(env, agoraMs) {
+  await iniciar(env); await disjuntorEsquema_(env);
+  const ms = agoraMs || Date.now(), d = await disjuntor_(env);
+  let alerta = '';
+  if (d.ligado) {
+    const p = await env.DB.prepare('SELECT alerta_3h, alerta_18h FROM msg_pausa WHERE id=?').bind(d.pausaId).first(), ini = Date.parse(d.desde);
+    const hora = isNaN(ini) ? '' : new Date(ini - FUSO_MS_).toISOString().slice(11, 16).replace(':', 'h');
+    for (const [col, vence, titulo, texto] of [
+      ['alerta_3h', ms - ini >= DISJ_ALERTA_MS_, 'Loja cheia: online pausado há 3 h', 'O atendimento online está pausado desde ' + hora + '. Se a loja já acalmou, retome em Mensagens.'],
+      ['alerta_18h', ms >= proximas18h_(ini), 'Loja cheia: já são 18h', 'O atendimento online segue pausado desde ' + hora + '. Lembre de retomar em Mensagens.']]) {
+      if (!p || p[col] || !vence) continue;
+      const r = await env.DB.prepare('UPDATE msg_pausa SET ' + col + '=? WHERE id=? AND ' + col + "=''").bind(new Date(ms).toISOString(), d.pausaId).run();
+      if (r.meta && r.meta.changes === 1) { alerta = col; try { await eqAvisar_(env, [d.fone || d.por], titulo, texto, { area: 'mensagens' }, true); } catch (e) { /* sem push: a faixa da tela avisa */ } }
+    }
+  }
+  const rs = (await env.DB.prepare("SELECT conversa_id, tipo, periodo FROM msg_auto_envio WHERE tipo IN ('disjuntor','disjuntor_volta') AND res='fila' ORDER BY em, conversa_id LIMIT ?").bind(DISJ_POR_MINUTO_).all()).results || [];
+  let enviados = 0;
+  for (const a of rs) {
+    if (a.tipo === 'disjuntor' && (!d.ligado || d.pausaId !== a.periodo)) { await env.DB.prepare("UPDATE msg_auto_envio SET res='cancelada' WHERE conversa_id=? AND tipo=? AND periodo=? AND res='fila'").bind(a.conversa_id, a.tipo, a.periodo).run(); continue; }
+    const r = await enviarAutoDisjuntor_(env, a.conversa_id, a.tipo, a.periodo, true);
+    if (r && r.ok) enviados++;
+  }
+  if (enviados) { try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ } }
+  return { vistos: rs.length, enviados, alerta };
+}
+/** Marca "Atendido pela assistente" nas conversas avisadas (ou que escreveram) na pausa atual ou numa pausa das últimas 24 h, até a equipe responder. */
+async function marcarAssistente_(env, lista) {
+  const ids = (lista || []).filter((c) => c && !c.grupo && c.id).map((c) => c.id).slice(0, 90); if (!ids.length) return;
+  await disjuntorEsquema_(env);
+  const rs = (await env.DB.prepare("SELECT DISTINCT pc.conversa_id AS id FROM msg_pausa_conversa pc JOIN msg_pausa p ON p.id=pc.pausa_id WHERE pc.conversa_id IN (" + ids.map(() => '?').join(',') + ") AND (pc.avisado_em<>'' OR pc.escreveu_em<>'') AND (p.fim='' OR (p.fim>=? AND NOT EXISTS (SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=pc.conversa_id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND h.enviada_em>=p.fim)))").bind(...ids, new Date(Date.now() - DIA_MS_).toISOString()).all()).results || [];
+  const s = new Set(rs.map((r) => r.id)); for (const c of lista) if (c && s.has(c.id)) c.assistente = 1;
+}
+/** GET /msg/pausas (só Admin total): histórico das pausas, com quantos foram avisados e quantos voltaram a falar depois do aviso. */
+async function pausasDisjuntor_(env) {
+  await disjuntorEsquema_(env);
+  const rs = (await env.DB.prepare('SELECT id, nome, inicio, fim, fim_nome, avisados, voltaram, alerta_3h, alerta_18h FROM msg_pausa ORDER BY inicio DESC LIMIT 60').all()).results || [];
+  for (const p of rs) {
+    const x = await env.DB.prepare("SELECT SUM(CASE WHEN pc.avisado_em<>'' THEN 1 ELSE 0 END) AS avisados, SUM(CASE WHEN pc.escreveu_em<>'' THEN 1 ELSE 0 END) AS escreveram, SUM(CASE WHEN pc.avisado_em<>'' AND EXISTS (SELECT 1 FROM msg_mensagem m WHERE m.conversa_id=pc.conversa_id AND m.direcao='entrada' AND m.enviada_em>pc.avisado_em) THEN 1 ELSE 0 END) AS voltaram FROM msg_pausa_conversa pc WHERE pc.pausa_id=?").bind(p.id).first();
+    const av = Number(x && x.avisados) || 0, vo = Number(x && x.voltaram) || 0;
+    if (av !== p.avisados || vo !== p.voltaram) await env.DB.prepare('UPDATE msg_pausa SET avisados=?, voltaram=? WHERE id=?').bind(av, vo, p.id).run();
+    Object.assign(p, { avisados: av, voltaram: vo, escreveram: Number(x && x.escreveram) || 0 });
+  }
+  return { ok: true, pausas: rs };
 }
 async function etiquetasDosAlvos_(env, alvos) {
   const mapa = {}; const lista = Array.from(new Set(alvos.filter(Boolean))).slice(0, 90); if (!lista.length) return mapa;
@@ -5638,7 +5944,7 @@ const MSG_NOTAS_COUNT_SQL_ = "(SELECT COUNT(*) FROM msg_nota nn WHERE nn.alvo="+
 const MSG_ULT_ENC_ = "(SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=msg_conversa.id)";
 const MSG_ATENDIDO_SQL_ = "(msg_conversa.grupo=1 OR msg_conversa.atendido_em<>'' OR EXISTS(SELECT 1 FROM msg_mensagem humana WHERE humana.conversa_id=msg_conversa.id AND humana.direcao='saida' AND COALESCE(humana.por,'')<>'auto' AND COALESCE(humana.status,'') NOT IN ('incerta','falhou','enviando') AND humana.enviada_em>COALESCE("+MSG_ULT_ENC_+",'')) OR EXISTS(SELECT 1 FROM msg_encerramento fim WHERE fim.conversa_id=msg_conversa.id AND NOT EXISTS(SELECT 1 FROM msg_mensagem depois WHERE depois.conversa_id=msg_conversa.id AND depois.direcao='entrada' AND depois.enviada_em>fim.em)))";
 const MSG_ESPERA_SQL_="(msg_conversa.grupo=0 AND msg_conversa.encerrada_em='' AND (msg_conversa.nao_lidas>0 OR msg_conversa.ult_dir='entrada' OR EXISTS(SELECT 1 FROM msg_mensagem entrada WHERE entrada.conversa_id=msg_conversa.id AND entrada.direcao='entrada' AND entrada.cortesia=0 AND entrada.enviada_em>COALESCE((SELECT MAX(h.enviada_em) FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente')),'') AND entrada.enviada_em>COALESCE((SELECT MAX(f.em) FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id),''))))";
-const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status";
+const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, CASE WHEN grupo=1 OR COALESCE(foto_chave,'')='' THEN '' ELSE foto_em END AS foto, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status";
 const MSG_Q_ = (c) => "(SELECT q." + c + " FROM msg_mensagem q WHERE q.canal=msg_mensagem.canal AND q.ext_id=msg_mensagem.ctx_ref AND msg_mensagem.ctx_ref<>'' LIMIT 1)";
 const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, transcricao, transc_estado, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
 async function msgContagens_(env, canal, tipo) {
@@ -6102,7 +6408,8 @@ async function processarEventoZernio_(env, b, basico=false) {
   const mime = { imagem: 'image/jpeg', 'vídeo': 'video/mp4', 'áudio': 'audio/mp4', 'menção em story': 'image/jpeg' }[tipo] || '';
   const m = { extId: String(msg.platformMessageId || msg.id || '').slice(0, 200), contato: contato, nome: entrada ? String(snd.name || (snd.username ? '@' + snd.username : '')).slice(0, 80) : '', grupo: 0,
     direcao: entrada ? 'entrada' : 'saida', tipo: tipo, texto: String(msg.text || '').slice(0, MSG_TEXTO_MAX), em: msg.sentAt && !isNaN(Date.parse(msg.sentAt)) ? new Date(msg.sentAt).toISOString() : agora(),
-    midiaUrl: mime && a0 && /^https:\/\//i.test(String(a0.url || '')) ? String(a0.url) : '', midiaMime: mime, midiaSeg: 0, ctxTipo: '', ctxRef: '', ctxUrl: '', ctxPost: 0 };
+    midiaUrl: mime && a0 && /^https:\/\//i.test(String(a0.url || '')) ? String(a0.url) : '', midiaMime: mime, midiaSeg: 0, ctxTipo: '', ctxRef: '', ctxUrl: '', ctxPost: 0,
+    fotoUrl: entrada && /^https:\/\//i.test(String(snd.picture || '')) ? String(snd.picture).slice(0, 1000) : '' };
   if (!m.extId) return false;
   const nova = await gravarMensagem_(env, 'instagram', m);
   if (nova && entrada) { let cv = false; try { cv = await confirmarCvIg_(env, z, m, snd, cid); } catch (e) { cv = false; } if (cv) m._bloquearAuto = true; }   // v7.91.0: código da candidata
@@ -6176,6 +6483,7 @@ async function responderMensagem_(env, whats, d) {
   if (!id) return [400, { ok: false, erro: 'Escolha uma conversa.' }];
   if (!texto && !chaveAnexo) return [400, { ok: false, erro: 'Escreva a mensagem antes de enviar.' }];
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(idLocal)) return [400, { ok: false, erro: 'Atualize a página e tente de novo.' }];
+  if (whats !== 'auto' && (await disjuntor_(env)).ligado) return [423, { ok: false, pausado: true, erro: DISJ_ERRO_ }];   // 10/12: loja cheia — só as automáticas saem
   const conv = await env.DB.prepare('SELECT id, canal, contato, nome, grupo, ult_entrada_em FROM msg_conversa WHERE id=?').bind(id).first();
   if (!conv) return [404, { ok: false, erro: 'Conversa não encontrada.' }];
   let anexo = null;
@@ -6630,7 +6938,7 @@ export async function processarAgenda_(env, agoraMs) {
   await env.DB.prepare("UPDATE msg_acompanhamento SET status='falhou',atualizado_em=?,erro='Uma etapa ficou sem confirmação. Confira a conversa.' WHERE status='ativo' AND EXISTS(SELECT 1 FROM msg_agenda WHERE acompanhamento=msg_acompanhamento.id AND status='falhou')").bind(t).run();
   const rs=(await env.DB.prepare("SELECT * FROM msg_agenda WHERE status='pendente' AND quando<=? ORDER BY quando,id LIMIT 5").bind(t).all()).results||[];
   const entradaPendente=rs.some(a=>a.acompanhamento)&&!!(await env.MIDIA.list({prefix:MSG_ENTRADA_PREFIXO_+'recebidas/',limit:1})).objects.length;
-  let enviadas=0;
+  let enviadas=0;const pausada=rs.some(a=>!a.acompanhamento)&&(await disjuntor_(env)).ligado;   // 10/12: loja cheia — agendadas da equipe esperam o fim da pausa
   for(const a of rs){
     const trava=await env.DB.prepare("UPDATE msg_agenda SET status='enviando',processando_em=?,tentativas=tentativas+1 WHERE id=? AND status='pendente'").bind(t,a.id).run();
     if(Number(trava.meta?.changes)!==1)continue;
@@ -6642,6 +6950,7 @@ export async function processarAgenda_(env, agoraMs) {
       }else if(!autorizacao.ok){
         resultado=autorizacao.temporario&&Number(a.tentativas)<11?{status:'pendente',quando:new Date(ms+5*60000).toISOString(),erro:autorizacao.erro}:{status:'falhou',erro:autorizacao.erro};
       }else if(a.acompanhamento){resultado=await processarEtapaAcompanhamento_(env,a,ms);
+      }else if(pausada){resultado={status:'pendente',quando:new Date(ms+5*60000).toISOString(),erro:'Aguardando o fim da pausa (loja cheia).'};
       }else{
         const [,corpo]=await responderMensagem_(env,a.whats||'',{conversa:a.conversa_id,texto:a.texto,anexo:a.anexo||'',idLocal:'agenda-'+String(a.id).padStart(6,'0'),_janelaAutomatica:!!a.auth_ref});
         resultado=corpo?.ok?{status:'enviada',erro:''}:{status:'falhou',erro:String(corpo?.erro||'Não foi possível enviar.').slice(0,200)};
@@ -7953,7 +8262,8 @@ export default {
     ctx.waitUntil(processarPushMobile_(env).catch(falhou_('cron:push_mobile')));
     ctx.waitUntil(processarFilaZernio_(env).catch(falhou_('cron:fila_zernio')));
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
-    ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));                      // a cada minuto: mensagens agendadas que chegaram na hora
+    ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
+    ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
     ctx.waitUntil(dispararPostagens_(env));                                   // a cada minuto: publica o que está na hora
     ctx.waitUntil(transcreverFila_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:transcricao')));   // 8.10.0: até 3 áudios por minuto, com teto diário próprio
     ctx.waitUntil(processarFotoIA(env));                                    // a cada minuto: 1 imagem da fila de Fotos com IA (se já puder: cota/limite do dia)
@@ -8035,6 +8345,7 @@ export default {
       const m = g.metadata || {}, nome = String(m.nome || 'mensagens.txt').replace(/[^A-Za-z0-9._-]/g, '_');
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
+    if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {
@@ -8103,6 +8414,10 @@ export default {
           const tipoAlvo=url.searchParams.get('tipo'),alvoConsulta=url.searchParams.get('alvo');
           return J({ok:true,regras:await msgRegras_(env),ferramentas:MSG_FERRAMENTAS_,alvo:alvoConsulta?(tipoAlvo==='perfil'?msgPerfil_(alvoConsulta):msgTelefone_(alvoConsulta)):undefined});
         }
+        if (p === '/msg/sistema' && req.method === 'GET') {   // RH 3.44: aba Automáticos (só Admin total)
+          if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Esta área é exclusiva do Admin total.' }, 403);
+          return J(await msgSisListar_(env, url));
+        }
         direitos = calculados;
         if (!direitos.acessar) return J({ok:false,erro:'Sua conta não tem acesso ao módulo Mensagens. A gestão libera em Acessos: "'+MSG_FERRAMENTAS_.acessar+'".',ferramenta:'acessar'},403);
         { const recursoNeg_=msgRecurso_(p,req,url); if (!direitos[recursoNeg_]) return J({ok:false,erro:'Seu acesso não permite esta ação. Falta a permissão "'+(MSG_FERRAMENTAS_[recursoNeg_]||recursoNeg_)+'" (Acessos → Ferramentas de Mensagens). Fale com a gestão.',ferramenta:recursoNeg_},403); }
@@ -8114,6 +8429,15 @@ export default {
           if ((('respostas' in d) && !direitos.respostas) || (('lerCelular' in d) && !direitos.configuracoes) || (('meuNome' in d)&&!direitos.responder)) return J({ok:false,erro:'Seu acesso não permite alterar esta configuração.'},403);
         }
       }
+      if (ehMsg && req.method === 'POST' && ['/msg/enviar', '/msg/agendar', '/msg/iniciar'].includes(p) && (await disjuntor_(env)).ligado) return J({ ok: false, pausado: true, erro: DISJ_ERRO_ }, 423);   // 10/12: loja cheia
+      if (p === '/msg/disjuntor' && req.method === 'GET') return J({ ok: true, disjuntor: await disjuntorPublico_(env, perms) });
+      if (p === '/msg/disjuntor' && req.method === 'POST') {
+        if (!disjuntorPode_(perms)) return J({ ok: false, erro: 'Só o encarregado da loja (ou o Admin total) pausa e retoma o atendimento online.' }, 403);
+        const d = await req.json().catch(() => ({}));
+        if (d.acao !== 'ligar' && d.acao !== 'retomar') return J({ ok: false, erro: 'Escolha pausar ou retomar o atendimento online.' }, 400);
+        const r = d.acao === 'ligar' ? await ligarDisjuntor_(env, req, perms, d) : await retomarDisjuntor_(env, req, perms, d), cod = r.cod || 200; delete r.cod; return J(r, cod);
+      }
+      if (p === '/msg/pausas' && req.method === 'GET') { if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Somente o Admin total vê o histórico das pausas.' }, 403); return J(await pausasDisjuntor_(env)); }
       if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return await rotasSolicitacoes_(env,req,url,J);
       if(p==='/msg/gestor'||p.startsWith('/msg/gestor/'))return await rotasGestor_(env,req,url,J,perms);
       if(['/msg/video-preparar','/post/video-preparar'].includes(p)&&['GET','POST'].includes(req.method))return await videoUsuario_(env,req,url,J);
@@ -8331,7 +8655,8 @@ export default {
         }
         })();
         const relacionamentoDaLista_=(async()=>{try{await relacionamentosAtendimento_(env,rs.results);}catch(_){/* Histórico indisponível não impede atendimento. */}})();
-        await Promise.all([etiquetasDaLista_,agendaDaLista_,relacionamentoDaLista_]);
+        const assistenteDaLista_=(async()=>{try{await marcarAssistente_(env,rs.results);}catch(_){/* marca é conforto */}})();
+        await Promise.all([etiquetasDaLista_,agendaDaLista_,relacionamentoDaLista_,assistenteDaLista_]);
         const [contagensGeral_,contagensTipo_]=await contagensEmParalelo_,geral=contagensGeral_[canal];
         return J({ ok: true,...paginacao, conversas: rs.results, contagens: tipo ? contagensTipo_[canal] : geral, tipos: { individuais: geral.individuais, grupos: geral.grupos }, cursor: cursorConsulta });
       }
@@ -8347,7 +8672,7 @@ export default {
         const conv = await env.DB.prepare('SELECT ' + MSG_COLS_CONVERSA_ + ' FROM msg_conversa WHERE id=?').bind(id).first();
         if (!conv) return J({ ok: false, erro: 'Conversa não encontrada.' }, 404);
         /* v7.65: relacionamento, notas, etiquetas, ficha, agenda e acompanhamento são independentes entre si: saem juntos em vez de em fila. */
-        const relacionamentoDaConversa_=(async()=>{try{await relacionamentosAtendimento_(env,[conv]);}catch(_){/* sem inventar nota */}})();
+        const relacionamentoDaConversa_=(async()=>{try{await relacionamentosAtendimento_(env,[conv]);}catch(_){/* sem inventar nota */}try{await marcarAssistente_(env,[conv]);}catch(_){/* marca é conforto */}})();
         const antesId=Number(url.searchParams.get('antesId'))||0;
         const where=antes?(antesId>0?' AND (enviada_em<? OR (enviada_em=? AND id<?))':' AND enviada_em<?'):'';
         const args=antes?(antesId>0?[id,antes,antes,antesId]:[id,antes]):[id];
@@ -8467,6 +8792,8 @@ export default {
         const conv = Number(url.searchParams.get('conversa')) || 0, depois = Number(url.searchParams.get('depois')) || 0, st0 = Date.parse(url.searchParams.get('st') || ''), st = new Date((isNaN(st0) ? Date.now() - 60000 : st0) - 3000).toISOString();
         const cs = await env.DB.prepare('SELECT ' + MSG_COLS_CONVERSA_ + ' FROM msg_conversa WHERE atualizada_em>=? AND total>0 ORDER BY atualizada_em DESC LIMIT 100').bind(desde).all();
         try{await relacionamentosAtendimento_(env,cs.results);}catch(_){/* Campo opcional, sem impedir recebimento. */}
+        try{await marcarAssistente_(env,cs.results);}catch(_){/* marca é conforto */}
+        let disjuntorAgora;try{disjuntorAgora=await disjuntorPublico_(env,perms);}catch(_){disjuntorAgora=undefined;}
         let mensagens = [];
         if (conv) mensagens = (await env.DB.prepare('SELECT ' + MSG_COLS_MSG_ + ' FROM msg_mensagem WHERE conversa_id=? AND (id>? OR status_em>=?) ORDER BY enviada_em, id LIMIT 200').bind(conv, depois, st).all()).results;
         let saude = url.searchParams.get('cont') === '1' ? await saudeAvisos_(env) : undefined;
@@ -8474,7 +8801,7 @@ export default {
         if (saude && saude.tipo === 'anexos' && !(direitos && direitos.configuracoes)) saude = { alerta: false };
         let notas;if(conv){const c=await env.DB.prepare('SELECT id,'+MSG_IDENTIDADE_SQL_+' AS pessoa FROM msg_conversa WHERE id=?').bind(conv).first();if(c)notas=(await env.DB.prepare("SELECT id,texto,autor,em FROM msg_nota WHERE alvo=? AND length(excluida_em)=0 ORDER BY em,id LIMIT 200").bind(c.pessoa?String(c.pessoa):'c:'+conv).all()).results;}
         const agendadas=conv&&direitos.agenda&&(cs.results.some(c=>c.id===conv)||url.searchParams.get('cont')==='1')?(await agendasDaConversa_(env,conv)).pendentes:undefined;
-        return J({ ok: true, cursor: cursorConsulta, saude: saude, notas:notas,agendadas, acompanhamento:conv&&direitos.agenda?await acompanhamentoDaConversa_(env,conv):undefined, conversas: cs.results, mensagens: mensagens, contagens: (cs.results.length || url.searchParams.get('cont') === '1') ? await msgContagens_(env) : undefined });
+        return J({ ok: true, cursor: cursorConsulta, disjuntor: disjuntorAgora, saude: saude, notas:notas,agendadas, acompanhamento:conv&&direitos.agenda?await acompanhamentoDaConversa_(env,conv):undefined, conversas: cs.results, mensagens: mensagens, contagens: (cs.results.length || url.searchParams.get('cont') === '1') ? await msgContagens_(env) : undefined });
       }
       if (p === '/msg/diagnostico' && req.method === 'GET') {
         const out = {}; for (const n of [1, 2]) { try { out['whatsapp' + n] = JSON.parse((await cfgGet(env, 'msg_ligar_diag_' + n)) || 'null'); } catch (e) { out['whatsapp' + n] = null; } }
@@ -8520,6 +8847,16 @@ export default {
         const ascii=limpo.normalize('NFD').replace(/[^a-zA-Z0-9._ -]/g,'_');
         const h2=new Headers(h);h2.set('Content-Type',seguro?mime:'application/octet-stream');h2.set('Cache-Control','private, no-store');h2.set('X-Content-Type-Options','nosniff');
         h2.set('Content-Disposition',baixar||!seguro?'attachment; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(limpo).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()):'inline');h2.set('Access-Control-Expose-Headers','Content-Disposition,Content-Length');
+        return new Response(obj.body, { status: 200, headers: h2 });
+      }
+      if (p === '/msg/perfil' && req.method === 'GET') {   // 10/12: foto de perfil do cliente, só para quem vê Mensagens
+        const f = await env.DB.prepare('SELECT foto_chave FROM msg_conversa WHERE id=? AND grupo=0').bind(Number(url.searchParams.get('c')) || 0).first();
+        const chave = f && String(f.foto_chave || '');
+        if (!chave || !chave.startsWith('msg/perfil/') || chave.includes('..')) return J({ ok: false, erro: 'Esta conversa não tem foto.' }, 404);
+        const obj = await env.MIDIA.get(chave);
+        if (!obj) return J({ ok: false, erro: 'A foto não está mais disponível.' }, 404);
+        const mime = mimeLimpo_((obj.httpMetadata && obj.httpMetadata.contentType) || '');
+        const h2 = new Headers(h); h2.set('Content-Type', /^image\/(jpeg|png|webp|gif)$/.test(mime) ? mime : 'image/jpeg'); h2.set('Cache-Control', 'private, max-age=86400'); h2.set('X-Content-Type-Options', 'nosniff');
         return new Response(obj.body, { status: 200, headers: h2 });
       }
       if (p === '/msg/contagem' && req.method === 'GET') { const contagens = await msgContagens_(env); return J({ ok: true, contagens, individuais: Number(contagens.todos.individuais_nao_lidas) || 0 }); }   // 10/12/2026: número do painel do app = conversas individuais abertas com não lidas (sem grupos nem encerradas)

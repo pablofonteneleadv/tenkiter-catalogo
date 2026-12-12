@@ -21,6 +21,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("rh_modelos.py", lambda o: "OK jornada RH 320" in o),
     ("backend_modelos.js", lambda o: "FALHAS=0" in o),
     ("worker_acessos_modelos.js", lambda o: "0 falhas" in o),
+    ("worker_msg_sistema.js", lambda o: "0 falha(s)" in o),   # RH 3.44: /msg/sistema/enviar (bilhete/segredo), msg_sistema, eco ignorado, GET só Admin total
     ("worker_credenciais.py", lambda out: True),
     ("estoque_opcional.js", lambda out: "PASS estoque opcional:" in out),
     ("worker_og_runtime.cjs", lambda out: "PASS OG runtime:" in out),
@@ -98,6 +99,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("admin_editar_link.py", lambda o: "FALHAS=0" in o),   # v7.48.0: link "Editar no cadastro" da Esteira (admin.html?editar=ID)
     ("convite_app.py", lambda o: "FALHAS=0" in o),        # plaquinha flutuante de convite para instalar o app (só no site em celular)
     ("contas_cpf.py", lambda o: "FALHAS=0" in o),         # telas: login múltiplo, Esqueci a senha, conta já existe, faixa vermelha de CPF, CPF obrigatório no currículo
+    ("recuperar_senha_codigo_ui.py", lambda o: " 0 falhas" in o),   # RH 3.44: Esqueci a senha por código de 6 números (RH 3.44 e 3.43 simulados)
+    ("rh344_automaticos_ui.py", lambda o: " 0 falhas" in o),        # RH 3.44: resumo dos acessos automáticos no currículo + aba Automáticos das Mensagens
     ("backend_func.js", lambda o: "FALHAS=0" in o),      # backend de Funcionários/Acessos: vários perfis por pessoa + travas de Admin
     ("acessos_perfis.py", lambda o: "FALHAS=0" in o),    # painel de Acessos do RH: caixinhas de perfil
     ("worker_og.js", lambda o: "FALHAS=0" in o),         # Worker da Cloudflare com o Apps Script simulado
@@ -212,6 +215,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("mensagens_grupos_busca_ui.py", lambda o: "OK 1440" in o),
     ("mensagens_layout_compacto.py", lambda o: "OK 1440" in o),
     ("mensagens_lista_secoes_ui.py", lambda o: "OK 1440" in o),
+    ("mensagens_foto_perfil_ui.py", lambda o: "OK 1440" in o),
     ("mensagens_abre_no_fim_ui.py", lambda o: "OK 1440" in o),
     ("mensagens_aguardando_espera_ui.py", lambda o: "OK 1440" in o),
     ("tempo_presenca_ui.py", lambda o: "OK: interação" in o),
@@ -221,6 +225,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("nav_sessao_trocada_ui.py", lambda o: "FALHAS=0" in o),
     ("lote_sessao_fora_url.py", lambda o: "8 ok" in o),          # 8.11.0 (AUD-0006): edição em lote sem sessão no endereço
     ("treinamentos_troca_conta.py", lambda o: "FALHAS=0" in o),
+    ("worker_loja_cheia.js", lambda o: " 0 falha(s)" in o),   # 10/12/2026 (T9): Loja cheia — permissão, 423 no servidor, aviso 1x por pausa, retomar, alertas 3 h/18h, registro; fora do horário padrão
+    ("loja_cheia_ui.py", lambda o: "FALHAS=0" in o),        # 10/12/2026 (T9): botão, confirmação, faixa, compositor bloqueado e retomar (390/1440) + Passagem de turno
     ("passagem_turno_ui.py", lambda o: "FALHAS=0" in o),        # 8.12.0 (AUD-0012): só Admin total vê; sem troca ao carregar  # 8.11.0 (AUD-0007): resposta atrasada de outra conta descartada   # 8.9.1 (AUD-0005): resposta de sessão atrasada não grava permissões da conta anterior   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
     ("postagens_fila_midia.py", lambda o: "OK 320" in o),
     ("postagens_fila_midia_cards.py", lambda o: "FALHAS=0" in o),   # v7.48.2: Por mídia em cards recolhidos, miniatura real/placeholder, estado preservado
