@@ -51,6 +51,13 @@ with sync_playwright() as p:
         assert sem and not sem['img'] and sem['txt'] == 'J', ('sem foto ficam as iniciais', sem)
         assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), 'sem rolagem lateral na lista'
         pg.screenshot(path=str(OUT / f'lista-{w}.png'))
+        # 13/12: tocar na foto amplia, sem abrir a conversa por baixo; Escape fecha
+        pg.click('#ms-lista .ms-conv[data-id="1"] .ms-av img.ms-av-foto')
+        pg.wait_for_selector('#ms-luz img')
+        assert pg.evaluate("!!document.querySelector('#ms-luz img')&&document.querySelector('#ms-luz img').naturalWidth>0"), 'foto ampliada aparece'
+        assert pg.locator('.ms-cab').count() == 0 or not pg.locator('.ms-cab').is_visible(), 'tocar na foto não abre a conversa'
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+        assert pg.locator('#ms-luz').count() == 0, 'Escape fecha a foto ampliada'
         # abre a conversa: o topo usa a mesma foto guardada em memória (sem novo pedido)
         pg.click('#ms-lista .ms-conv[data-id="1"]')
         pg.wait_for_selector('.ms-cab'); pg.wait_for_timeout(400)
