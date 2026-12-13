@@ -229,6 +229,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("lote_sessao_fora_url.py", lambda o: "8 ok" in o),          # 8.11.0 (AUD-0006): edição em lote sem sessão no endereço
     ("treinamentos_troca_conta.py", lambda o: "FALHAS=0" in o),
     ("worker_loja_cheia.js", lambda o: " 0 falha(s)" in o),   # 10/12/2026 (T9): Loja cheia — permissão, 423 no servidor, aviso 1x por pausa, retomar, alertas 3 h/18h, registro; fora do horário padrão
+    ("troca_conta_ui.py", lambda o: "OK " in o),   # 13/12/2026: trocar de conta apaga o guardado da anterior e recarrega
     ("loja_cheia_ui.py", lambda o: "FALHAS=0" in o),        # 10/12/2026 (T9): botão, confirmação, faixa, compositor bloqueado e retomar (390/1440) + Passagem de turno
     ("worker_expediente.js", lambda o: " 0 falha(s)" in o),  # 13/12/2026: Atendimento online Aberto/Fechado — permissão, 423 só em individual, aviso 1x/dia, urgente, retomada, alertas 18h10/7h45, eco
     ("expediente_ui.py", lambda o: "FALHAS=0" in o),         # 13/12/2026: botão, prévia, confirmação, faixa, compositor (individual travado; grupo/Admin livres), urgente no topo (390/1440)
