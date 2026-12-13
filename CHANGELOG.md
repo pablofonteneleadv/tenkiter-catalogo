@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.7 — Aviso de cliente esperando só aos 30 minutos
+
+- **Aviso no celular (pedido do Pablo):** a loja passa a usar um único aviso, aos **30 min** sem resposta, para a responsável (ou a escala/quem está no app) **e** a gestão. Os tempos agora ficam na configuração (`msg_aviso_espera.faixas`); ligar/desligar mantém os tempos escolhidos.
+- **Sem recusa em segundo plano:** a conferência de nomes do Google (tarefa de fundo) respondia "sem acesso" para quem não tem Configurações em todo carregamento; agora termina sem fazer nada para essas contas.
+- Testes: `worker_ritmo_atendimento.js` 43 ok (4 novos); `worker_mensagens_conversa.js` 567, `worker_expediente.js` 113, `worker_sessao_cache.js` 56.
+
 ## 8.16.6 — Bom dia da abertura do jeito combinado
 
 - **Quem recebe o bom dia ao abrir o online** (só conversas individuais): todas que receberam o "sentimos muito" no fechamento (inclusive quem escreveu depois ou marcou urgente) e todas que esperam resposta da loja, com ou sem responsável, com a última mensagem da cliente antes das 5h do dia da abertura (até 72 h). Quem escreveu de 5h em diante fica pendente normal, sem mensagem. Instagram só até 23 h depois da última mensagem da cliente.

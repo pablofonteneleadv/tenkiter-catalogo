@@ -162,7 +162,20 @@ let ok = 0; const chk = (nome, cond, info) => { assert(cond, nome + (info !== un
   sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em,status,atendente_id) VALUES((SELECT id FROM msg_conversa WHERE contato='5588900000013'),'whatsapp2','r5','saida','',?,'enviada','558888887777')").run(iso('12:42'));
   espera('5588900000014', '09:00'); pushes.length = 0;
   av = await W.avisarEsperas_(env, Date.parse(iso('12:43')));
-  chk('espera de horas: marca sem avisar', pushes.length === 0 && sqlite.prepare("SELECT COUNT(*) n FROM msg_aviso_espera WHERE conversa_id=(SELECT id FROM msg_conversa WHERE contato='5588900000014')").get().n === 2);
+  chk('espera de horas: marca sem avisar', pushes.length === 0 && sqlite.prepare("SELECT COUNT(*) n FROM msg_aviso_espera WHERE conversa_id=(SELECT id FROM msg_conversa WHERE contato='5588900000014')").get().n === 2);
+  // 13/12: a loja usa só a faixa de 30 min (cfg), com responsável e Admin total juntos
+  sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_aviso_espera',?)").run(JSON.stringify({ ligado: true, faixas: [30] }));
+  const c30 = espera('5588900000020', '15:00', 'Hellen', '558888887777'); pushes.length = 0;
+  await W.avisarEsperas_(env, Date.parse(iso('15:12')));
+  chk('faixa 30: aos 12 min ainda não avisa', pushes.length === 0, pushes);
+  await W.avisarEsperas_(env, Date.parse(iso('15:31')));
+  chk('faixa 30: aos 31 min avisa responsável e Admin total', pushes.length === 1 && [...pushes[0].include_subscription_ids].sort().join() === [SUB.hellen, SUB.admin].sort().join(), pushes);
+  await W.avisarEsperas_(env, Date.parse(iso('15:40')));
+  chk('faixa 30: não repete', pushes.length === 1);
+  sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em,status,atendente_id) VALUES(?,'whatsapp2','r30','saida','',?,'enviada','558888887777')").run(c30, iso('15:41'));
+  const r30 = await chamar(ADMIN, '/msg/aviso-espera', 'POST', { ligado: true });
+  chk('ligar mantém as faixas escolhidas', r30.j.ligado === true && JSON.stringify(r30.j.faixas) === '[30]', r30.j);
+  sqlite.prepare("DELETE FROM cfg WHERE chave='msg_aviso_espera'").run();
   // Grupo nunca entra.
   const g = Number(sqlite.prepare("INSERT INTO msg_conversa(canal,contato,nome,grupo,total,ultima_em,ult_entrada_em,encerrada_em) VALUES('whatsapp1','123-group','Grupo',1,1,?,?,'')").run(iso('12:00'), iso('12:00')).lastInsertRowid);
   sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em) VALUES(?,'whatsapp1','g1','entrada','',?)").run(g, iso('12:00'));

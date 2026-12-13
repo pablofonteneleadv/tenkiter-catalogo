@@ -486,6 +486,7 @@ function msgRecurso_(p, req, url) {
   if (p === '/msg/disjuntor' || p === '/msg/pausas') return 'acessar';
   if (p === '/msg/expediente' || p === '/msg/expediente/historico') return 'acessar';   // 13/12: quem pode abrir/fechar / ler o histórico é conferido na própria rota   // 10/12: quem pode alternar / ler o histórico é conferido na própria rota
   if (p === '/msg/presenca-min' || p === '/msg/ritmo') return 'acessar';   // 10/12: sinal por minuto e "Meu ritmo" (a rota filtra no servidor: sem métricas, só os próprios números)
+  if (p === '/msg/pessoas/google') return 'acessar';   // 13/12: tarefa de fundo; sem 'configuracoes' responde que não há nada a fazer (antes: 403 em todo carregamento)
   if (p === '/msg/contexto') return 'acessar';   // 29/11: o app repara o contexto ao abrir conversa do Instagram; não é configuração (antes, quem não configurava era deslogado em ciclo)
   if (/^\/msg\/funil/.test(p)) return 'funil';
   if (p === '/msg/metricas') return 'metricas';
@@ -8560,7 +8561,7 @@ function ritmoPeriodo_(url) {
 }
 /* 8.3 — aviso de cliente esperando. Interruptor: cfg msg_aviso_espera ({"ligado":true|false}); sem registro = ligado. */
 export const AVISO_ESPERA_FAIXAS_ = [10, 20];
-async function avisoEsperaCfg_(env) { try { const v = JSON.parse((await cfgGet(env, 'msg_aviso_espera')) || 'null'); return { ligado: !(v && v.ligado === false) }; } catch (e) { return { ligado: true }; } }
+async function avisoEsperaCfg_(env) { try { const v = JSON.parse((await cfgGet(env, 'msg_aviso_espera')) || 'null'); const fx = v && Array.isArray(v.faixas) ? v.faixas.map(Number).filter((n) => Number.isInteger(n) && n >= 5 && n <= 240).slice(0, 3).sort((x, y) => x - y) : []; return { ligado: !(v && v.ligado === false), faixas: fx.length ? fx : AVISO_ESPERA_FAIXAS_ }; } catch (e) { return { ligado: true, faixas: AVISO_ESPERA_FAIXAS_ }; } }   // 13/12: faixas configuráveis (a loja usa só 30 min)
 /** Responsável pela escala "Atendimento online" de hoje na Esteira: troca do dia vale primeiro; senão, a escala padrão do dia da semana. */
 async function escalaAtendimentoHoje_(env, ms) {
   try {
@@ -8596,7 +8597,8 @@ async function pushEspera_(env, alvos, texto, dados, cacheAcesso) {
  *  Destino: responsável da conversa, senão a escala "Atendimento online" do dia, senão quem teve sinal nos últimos 5 min. Em 20 min, também o Admin total.
  *  Controle em msg_aviso_espera (conversa, rodada = início da espera, faixa): um aviso por faixa e por rodada, nunca a cada minuto. */
 export async function avisarEsperas_(env, agoraMs = Date.now()) {
-  if (!(await avisoEsperaCfg_(env)).ligado) return { ok: true, ligado: false, avisos: 0 };
+  const cfgAviso = await avisoEsperaCfg_(env);
+  if (!cfgAviso.ligado) return { ok: true, ligado: false, avisos: 0 };
   const auto = await msgAuto_(env);
   if (!horarioLoja_(agoraMs, auto.feriados, auto.expediente).aberta) return { ok: true, fora: true, avisos: 0 };
   try { if ((await disjuntor_(env)).ligado) return { ok: true, pausado: true, avisos: 0 }; } catch (e) { /* sem estado: segue */ }   // loja cheia: a equipe já sabe
@@ -8611,7 +8613,7 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
     if (avisos >= 10) break;                                                   // teto por rodada do cron: nunca uma enxurrada
     const ini = Date.parse(c.desde || ''); if (!Number.isFinite(ini)) continue;
     const min = tempo(ini, agoraMs), novas = [];
-    for (const f of AVISO_ESPERA_FAIXAS_) {
+    for (const f of cfgAviso.faixas) {
       if (min < f) continue;
       const r = await env.DB.prepare('INSERT OR IGNORE INTO msg_aviso_espera(conversa_id,rodada,faixa,em) VALUES(?,?,?,?)').bind(c.id, c.desde, f, em).run();
       if (r.meta && r.meta.changes && min < f + 5) novas.push(f);   // revisão 12/12: espera bem mais antiga (primeira execução, pane do cron, abertura da loja) só é marcada, sem aviso
@@ -9204,7 +9206,8 @@ export default {
       if(p==='/msg/contexto'&&req.method==='POST'){const d=await req.json().catch(()=>({}));return J(await repararContextoInstagram_(env,Number(d.conversa)));}
       if(p==='/msg/pessoas/google'&&req.method==='POST'){
         const d=await req.json().catch(()=>({}));
-        // Acesso 'configuracoes' é exigido por msgRecurso_; quem só atende não reindexa o Google.
+        // Só quem tem 'configuracoes' reindexa o Google; para os outros a tarefa de fundo termina sem fazer nada (sem 403).
+        if(!direitos.configuracoes)return J({ok:true,fim:true,lidos:0,total:0,semAcesso:true});
         return J(await indexarNomesGoogle_(env,d.forcar===true));
       }
       if(p==='/msg/pessoa'&&req.method==='GET'){const r=await pessoaAtendimento_(env,Number(url.searchParams.get('conversa')));return r?J(r):J({ok:false,erro:'Conversa não encontrada.'},404);}
@@ -9259,7 +9262,7 @@ export default {
       if (p === '/msg/aviso-espera' && ['GET','POST'].includes(req.method)) {
         // 8.3 (10/12): interruptor do aviso de cliente esperando; só o Admin total vê e muda.
         if(!perms.includes('gerir_acessos'))return J({ok:false,erro:'Somente administrador total.'},403);
-        if(req.method==='POST'){const d=await req.json().catch(()=>({}));if(typeof d.ligado!=='boolean')return J({ok:false,erro:'Escolha ligado ou desligado.'},400);await cfgSet(env,'msg_aviso_espera',JSON.stringify({ligado:d.ligado}));}
+        if(req.method==='POST'){const d=await req.json().catch(()=>({}));if(typeof d.ligado!=='boolean')return J({ok:false,erro:'Escolha ligado ou desligado.'},400);const atual=await avisoEsperaCfg_(env);await cfgSet(env,'msg_aviso_espera',JSON.stringify({ligado:d.ligado,faixas:atual.faixas}));}   // 13/12: ligar/desligar mantém as faixas escolhidas
         return J({ok:true,...(await avisoEsperaCfg_(env))});
       }
       if (p === '/msg/iniciar' && req.method === 'POST') {
