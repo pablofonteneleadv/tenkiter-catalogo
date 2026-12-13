@@ -163,6 +163,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("telas_enxutas_ui.py", lambda o: "FALHAS=0" in o),
     ("familias_varias_ui.py", lambda o: "FALHAS=0" in o),   # v7.89.0: famílias no "vários produtos" e família ao copiar dados   # v7.87.0: Gestão/RH/Esteira mais enxutas no celular e topo do app sem somar a barra de status   # v7.86.0: conta no canto superior direito, sair/entrar em todas as telas, janelas do app   # v7.51.0: aba Fotos da Esteira, caixa de fotos (envio em lote, retomada, gestor) e cadastro na Gestão com as fotos
     ("esteira_retomada_fotos_ui.py", lambda o: "PASS retomada de Fotos e Caixa" in o),
+    ("esteira_retomada_rapida_ui.py", lambda o: "FALHAS=0" in o),  # cópia imediata; validação ao vivo, revogação e isolamento por sessão
     ("esteira_primeiro_item_ui.py", lambda o: "FALHAS=0" in o),   # v7.79.0: primeiro cartão de Hoje e blocos independentes de Fotos
     ("esteira_fotos_revisao_ui.py", lambda o: "FALHAS=0" in o),   # v7.81.0: revisar fotos antes de adicionar ao produto, com desfazer
     ("esteira_aquecer_ui.py", lambda o: "FALHAS=0" in o),   # v7.82.0: Gestão aquece a sessão da Esteira
@@ -203,6 +204,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("worker_prioridade_clientes.js", lambda o: "OK: prioridade explicável" in o),
     ("worker_pontuacao_canais.js", lambda o: "OK: encerrar cliente fecha todos os canais" in o),
     ("worker_tempo_atendimento.js", lambda o: "OK: tempos por sinais" in o),
+    ("worker_ritmo_atendimento.js", lambda o: "0 falhas" in o),   # 10/12: presença por minuto, placar (espera/p90/rajada/buraco), aviso 10/20 min e permissões
+    ("mensagens_ritmo_ui.py", lambda o: "Ritmo:" in o and "aprovados" in o),   # 10/12: placar, Fila por hora, Meu ritmo e interruptor do aviso (390/1440)
     ("worker_gestor.js", lambda o: "OK: gestor Admin total" in o),
     ("worker_fila_originais.js", lambda o: "OK: três originais" in o),
     ("worker_teto_instagram.js", lambda o: "FALHAS=0" in o),   # v7.84.0: teto real 50/24 h, vaga exata, ritmo do "Na sequência" e aviso antes de postar

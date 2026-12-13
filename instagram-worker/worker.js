@@ -466,7 +466,7 @@ function msgDireitos_(perms, whats, regras) {
 const MSG_TREINO_DIREITOS_ = ['acessar', 'responder', 'produtos', 'respostas'];
 const msgEmTreino_ = (perms) => perms.includes('msg_treino') && !perms.includes('msg_acessar') && !perms.includes('gerir_acessos');
 // No treino só estes POST passam (o envio ainda confere o contato do Pablo); /msg/lida responde ok sem marcar, para não esconder mensagens da equipe.
-const MSG_TREINO_POST_ = ['/msg/enviar', '/msg/anexo', '/msg/video-preparar', '/msg/iniciar', '/msg/presenca', '/msg/mobile/subscription', '/msg/tempo-real/ticket', '/msg/contexto'];
+const MSG_TREINO_POST_ = ['/msg/enviar', '/msg/anexo', '/msg/video-preparar', '/msg/iniciar', '/msg/presenca', '/msg/presenca-min', '/msg/mobile/subscription', '/msg/tempo-real/ticket', '/msg/contexto'];
 function msgRecurso_(p, req, url) {
   if(p==='/msg/solicitacoes/excluir'||p==='/msg/solicitacoes/restaurar')return 'excluir_solicitacao';
   if(p==='/msg/cliente-foto'||p.startsWith('/msg/solicitacoes'))return req.method==='GET'?'acessar':'responder';
@@ -484,6 +484,7 @@ function msgRecurso_(p, req, url) {
   if(p==='/msg/cortesia/rever')return 'responder';
   if (p === '/msg/presenca'||p==='/msg/disponibilidade'||p==='/msg/relacionamento') return 'acessar';
   if (p === '/msg/disjuntor' || p === '/msg/pausas') return 'acessar';   // 10/12: quem pode alternar / ler o histórico é conferido na própria rota
+  if (p === '/msg/presenca-min' || p === '/msg/ritmo') return 'acessar';   // 10/12: sinal por minuto e "Meu ritmo" (a rota filtra no servidor: sem métricas, só os próprios números)
   if (p === '/msg/contexto') return 'acessar';   // 29/11: o app repara o contexto ao abrir conversa do Instagram; não é configuração (antes, quem não configurava era deslogado em ciclo)
   if (/^\/msg\/funil/.test(p)) return 'funil';
   if (p === '/msg/metricas') return 'metricas';
@@ -4180,6 +4181,43 @@ async function gravarMensagem_(env, canal, m) {
  * copiamos para o R2 privado (msg/perfil/<id>.jpg, fora dos prefixos públicos do Worker de mídia) no máximo a cada 7 dias.
  * Roda depois da mensagem gravada, dentro do processamento em segundo plano da entrada: falha nunca impede o recebimento. */
 const MSG_FOTO_MAX_ = 1024 * 1024, MSG_FOTO_VALIDADE_ = 7 * 24 * 60 * 60 * 1000;
+/** 12/12: acha um link https de foto numa resposta da Wafly (formato não documentado: procura chaves de foto/miniatura ou link do pps.whatsapp.net). */
+export function fotoNoJson_(j, prof = 0) {
+  if (!j || typeof j !== 'object' || prof > 3) return '';
+  for (const [k, v] of Object.entries(j)) if (typeof v === 'string' && /^https:\/\//i.test(v) && (/photo|picture|thumb|img|image|avatar|link/i.test(k) || /pps\.whatsapp\.net/i.test(v))) return v.slice(0, 1000);
+  for (const v of Object.values(j)) { const u = fotoNoJson_(v, prof + 1); if (u) return u; }
+  return '';
+}
+/** 12/12: o webhook da Wafly nem sempre traz senderPhoto. A cada minuto, até 4 conversas individuais do WhatsApp sem foto
+ *  (com cliente escrevendo nos últimos 30 dias, mais recentes primeiro) pedem a foto à Wafly; cada conversa tenta no máximo 1 vez por dia.
+ *  Desligar: cfg msg_foto_wafly = "0". */
+export async function fotosWaflyCron_(env) {
+  if ((await cfgGet(env, 'msg_foto_wafly')) === '0' || !env.MIDIA) return { ok: true, ligado: false };
+  const agoraMs = Date.now();
+  const rs = (await env.DB.prepare("SELECT id,canal,contato FROM msg_conversa WHERE grupo=0 AND canal IN ('whatsapp1','whatsapp2') AND COALESCE(foto_chave,'')='' AND COALESCE(foto_em,'')<? AND ult_entrada_em>=? ORDER BY ult_entrada_em DESC LIMIT 4")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString(), new Date(agoraMs - 30 * DIA_MS_).toISOString()).all()).results || [];
+  const cfgs = {}, out = [];
+  for (const c of rs) {
+    await env.DB.prepare("UPDATE msg_conversa SET foto_em=? WHERE id=? AND COALESCE(foto_chave,'')=''").bind(agora(), c.id).run();   // tentativa marcada antes: nunca em laço
+    const fone = String(c.contato || '').replace(/\D/g, ''); if (!/^\d{10,15}$/.test(fone)) continue;
+    const slot = c.canal === 'whatsapp2' ? 2 : 1; if (!(slot in cfgs)) cfgs[slot] = await cfgWafly_(env, slot);
+    const cfg = cfgs[slot]; if (!cfg) continue;
+    let url = '', diag = [];
+    for (const caminho of ['/profile-picture?phone=' + fone, '/chats/' + fone]) {
+      try {
+        const r = await fetch(waflyUrl_(cfg, caminho), { headers: { 'Client-Token': cfg.clientToken }, redirect: 'manual', signal: AbortSignal.timeout(6000) });
+        const j = r.ok ? await r.json().catch(() => null) : null;
+        url = fotoNoJson_(j);
+        diag.push(caminho.split(/[?/]/)[1] + ':' + r.status + ':' + (j && typeof j === 'object' ? Object.keys(Array.isArray(j) ? (j[0] || {}) : j).slice(0, 12).join('|') : '-'));
+        if (url) break;
+      } catch (e) { diag.push(caminho.split(/[?/]/)[1] + ':erro'); }
+    }
+    let ok = false; if (url) { try { ok = await copiarFotoPerfil_(env, c.id, url); } catch (e) { ok = false; } }
+    out.push(ok);
+    try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal: c.canal, res: ok ? 'wafly_api' : url ? 'wafly_api_link_falhou' : 'wafly_api_sem', diag })); } catch (_) {}
+  }
+  return { ok: true, tentativas: out.length, fotos: out.filter(Boolean).length };
+}
 async function copiarFotoPerfil_(env, conversaId, url) {
   if (!env.MIDIA || !/^https:\/\//i.test(String(url || ''))) return false;
   const c = await env.DB.prepare('SELECT grupo, foto_chave, foto_em FROM msg_conversa WHERE id=?').bind(conversaId).first();
@@ -5602,13 +5640,14 @@ export function somarMinutosUteis_(ms,minutos,expediente,feriados){
  * Troca só esse trecho, conforme a próxima abertura ("amanhã às 7h30", "hoje às 7h30", "segunda às 7h30", "dia 25/12 às 7h30"). */
 export function quandoAbreTexto_(texto, abertura) {
   const t = String(texto || ''), a = String(abertura || '');
-  if (!/Amanhã cedo/.test(t) || /^amanhã /.test(a)) return t;
+  if (!/Amanhã/.test(t) || /^amanhã /.test(a)) return t;   // 12/12: vale para "Amanhã cedo" e para o texto novo ("Amanhã lhe responderemos!")
   const m = a.match(/^(.+?) às (\S+)$/); if (!m) return t;
   const q = m[1], hora = m[2];
   const novo = q === 'hoje' ? 'Hoje às ' + hora
     : DIAS_SEMANA_.includes(q) ? ((q === 'sábado' || q === 'domingo') ? 'No ' : 'Na ') + q + ' cedo'
     : /^dia /.test(q) ? 'No ' + q + ' cedo' : '';
-  return novo ? t.replace(/Amanhã cedo/g, novo) : t;
+  if (!novo) return t;
+  return t.replace(/Amanhã cedo/g, novo).replace(/Amanhã/g, novo.replace(/ cedo$/, ''));
 }
 export function textoAbertura_(dias, diaSemana, minutos, dataIso) {
   const hora = Math.floor(minutos / 60) + 'h' + (minutos % 60 ? String(minutos % 60).padStart(2, '0') : '');
@@ -5636,7 +5675,7 @@ export function horarioLoja_(ms, feriados, expediente) {
 const EXPEDIENTE_LOJA_ = {semana:{0:[],1:[[450,1080]],2:[[450,1080]],3:[[450,1080]],4:[[450,1080]],5:[[450,1080]],6:[[450,1080]]},excecoes:{}};
 const MSG_AUTO_PADRAO_ = {
   boasVindas: { ligado: false, texto: 'Oi! Que bom ter você aqui 😊 Já já uma das meninas te responde. Se já viu alguma peça, pode mandar o print ou o código que agiliza.' },
-  foraHorario: { ligado: true, texto: 'Oi! Nosso atendimento por aqui funciona das 7h30 às 18h. Amanhã cedo a gente te responde primeiro. Enquanto isso, veja as novidades: tenkitermodas.com.br' },
+  foraHorario: { ligado: true, texto: 'Oi! Nosso atendimento funciona das 7h30 às 18h. Amanhã lhe responderemos!\n\nEnquanto isso, veja as novidades pelo nosso site: tenkitermodas.com.br' },
   feriados: [],
   expediente: EXPEDIENTE_LOJA_,
   acompanhamento: {textoLembrete:'{saudacao} amiga, passando aqui pra saber se já deu certo o seu, fiquei aguardando sua resposta 🧡',mensagemFinal:false,textoFinal:''}
@@ -8004,6 +8043,226 @@ async function registrarAtividade_(env, req, d, acao) {
   await env.DB.prepare('INSERT OR IGNORE INTO msg_atividade(chave,usuario,nome,acao,conversa_id,em) VALUES(?,?,?,?,?,?)').bind(chave, usuario, nome, acao, id, agora()).run();
 }
 
+/* ==== Ritmo do atendimento (10/12/2026, pedido do Pablo) ====
+ * 8.1 Presença por minuto: o app manda 1 sinal por minuto só com a tela das Mensagens visível; "ativo" = interagiu no último minuto.
+ * 8.2 Placar do período: tempo no app, espera do cliente em toda mensagem (entrada → próxima saída humana), rajadas, maior buraco e fila por hora.
+ * 8.3 Aviso de espera: push para a responsável quando o cliente espera 10 e 20 min dentro do expediente (um por faixa e por rodada).
+ * Tabelas aditivas criadas sob demanda (não mexem no marcador de esquema nem em dados existentes). Nada lê texto de cliente. */
+const ritmoTabelasFeitas_ = new WeakSet();
+async function ritmoTabelas_(env) {
+  if (ritmoTabelasFeitas_.has(env.DB)) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_presenca_min(usuario TEXT NOT NULL,nome TEXT NOT NULL DEFAULT '',minuto TEXT NOT NULL,ativo INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(usuario,minuto))"),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_presenca_min_minuto ON msg_presenca_min(minuto)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS msg_aviso_espera(conversa_id INTEGER NOT NULL,rodada TEXT NOT NULL,faixa INTEGER NOT NULL,em TEXT NOT NULL,destinos INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(conversa_id,rodada,faixa))'),
+  ]);
+  ritmoTabelasFeitas_.add(env.DB);
+}
+export const minutoIso_ = (ms) => new Date(Math.floor(ms / 60000) * 60000).toISOString();
+/** 8.1: idempotente por (pessoa, minuto); dois aparelhos no mesmo minuto contam 1 minuto, e "ativo" nunca volta para 0. */
+async function gravarPresencaMin_(env, usuario, nome, ativo, ms) {
+  await ritmoTabelas_(env);
+  await env.DB.prepare('INSERT INTO msg_presenca_min(usuario,nome,minuto,ativo) VALUES(?,?,?,?) ON CONFLICT(usuario,minuto) DO UPDATE SET nome=excluded.nome,ativo=MAX(msg_presenca_min.ativo,excluded.ativo)')
+    .bind(usuario, String(nome || '').slice(0, 80), minutoIso_(ms), ativo ? 1 : 0).run();
+}
+/** Limpeza ocasional (cron, 1x por hora): só linhas de presença com mais de 90 dias e controles de aviso com mais de 30. */
+export async function limparRitmo_(env, ms = Date.now()) {
+  await ritmoTabelas_(env);
+  await env.DB.prepare('DELETE FROM msg_presenca_min WHERE minuto<?').bind(minutoIso_(ms - 90 * DIA_MS_)).run();
+  await env.DB.prepare('DELETE FROM msg_aviso_espera WHERE em<?').bind(new Date(ms - 30 * DIA_MS_).toISOString()).run();
+}
+/** Funções de horário para o placar: minutos úteis (expediente), início do expediente do dia e primeiro instante útil. */
+export function ritmoRelogio_(inicio, limite, expediente, feriados) {
+  const dia = (ms) => Math.floor((ms - FUSO_MS_) / DIA_MS_);
+  return {
+    tempo: calendarioGestor_(inicio - DIA_MS_, limite + DIA_MS_, expediente, feriados), dia,
+    inicioDia(ms) { const d = dia(ms), f = faixasExpediente_(d, expediente, feriados) || []; return f.length ? d * DIA_MS_ + f[0][0] * 60000 + FUSO_MS_ : ms; },
+    ajustar(ms) { const d0 = dia(ms); for (let d = d0; d < d0 + 9; d++) for (const [a, b] of faixasExpediente_(d, expediente, feriados) || []) { const ini = d * DIA_MS_ + a * 60000 + FUSO_MS_, fim = d * DIA_MS_ + b * 60000 + FUSO_MS_; if (ms < fim) return Math.max(ms, ini); } return ms; },
+  };
+}
+/** 8.2 — cálculo puro (testável com dados montados). Entrada: mensagens de conversas individuais e encerramentos do período.
+ *  op: { inicio, limite, tempo(a,b) em minutos úteis, dia(ms), inicioDia(ms), ajustar(ms) }.
+ *  Espera = cada mensagem do cliente (sem cortesia) até a próxima saída humana na mesma conversa, atribuída a quem respondeu.
+ *  Encerrar sem responder descarta a espera; o que segue sem resposta até o limite fica no total geral.
+ *  Rajada = pausa de 30 min úteis ou mais da pessoa (desde a resposta anterior no dia, ou desde a abertura) com cliente esperando,
+ *  seguida de respostas a 5 ou mais conversas diferentes em 10 min.
+ *  Buraco = maior intervalo com alguém esperando e ninguém respondendo (minutos úteis; o horário é o primeiro instante útil). */
+export function ritmoCalcular_(mensagens, encerramentos, op) {
+  const humana = (m) => m.direcao === 'saida' && m.por !== 'auto' && !Number(m.automatica) && ['enviada', 'entregue', 'lida'].includes(m.status);
+  const ev = mensagens.map((m) => ({ ...m, t: Date.parse(m.enviada_em), enc: false }))
+    .concat(encerramentos.map((e) => ({ conversa_id: e.conversa_id, t: Date.parse(e.em), enc: true, id: 0 })))
+    .filter((e) => Number.isFinite(e.t)).sort((a, b) => a.conversa_id - b.conversa_id || a.t - b.t || (a.enc ? 1 : b.enc ? -1 : a.id - b.id));
+  const esperas = [], abertas = [], saidas = [];
+  let conv = null, pend = [];
+  const fecharConversa = () => { for (const t of pend) abertas.push({ inicio: t, fim: op.limite, minutos: op.tempo(t, op.limite) }); pend = []; };
+  for (const e of ev) {
+    if (e.conversa_id !== conv) { fecharConversa(); conv = e.conversa_id; }
+    if (e.enc) { pend = []; continue; }
+    if (e.direcao === 'entrada') { if (!Number(e.cortesia) && e.t >= op.inicio && e.t <= op.limite) pend.push(e.t); continue; }
+    if (!humana(e) || e.t > op.limite) continue;
+    const autor = String(e.atendente_id || '');
+    saidas.push({ t: e.t, autor, conversa: e.conversa_id });
+    for (const t of pend) esperas.push({ inicio: t, fim: e.t, minutos: op.tempo(t, e.t), autor });
+    pend = [];
+  }
+  fecharConversa();
+  const pessoas = new Map(), pessoa = (u) => { if (!pessoas.has(u)) pessoas.set(u, { usuario: u, valores: [], mais15: 0, mais60: 0, saidas: [], rajadas: [] }); return pessoas.get(u); };
+  for (const w of esperas) { if (!w.autor) continue; const x = pessoa(w.autor); x.valores.push(w.minutos); if (w.minutos > 15) x.mais15++; if (w.minutos > 60) x.mais60++; }
+  for (const s of saidas) if (s.autor) pessoa(s.autor).saidas.push(s);
+  const intervalos = esperas.concat(abertas);
+  const alguemEsperando = (a, b) => intervalos.some((w) => w.inicio < b && w.fim > a);
+  for (const x of pessoas.values()) {
+    const S = x.saidas.sort((a, b) => a.t - b.t);
+    for (let i = 0; i < S.length;) {
+      const t = S[i].t, antes = i > 0 && op.dia(S[i - 1].t) === op.dia(t) ? S[i - 1].t : op.inicioDia(t), pausa = antes < t ? op.tempo(antes, t) : 0;
+      let j = i; const convs = new Set(); while (j < S.length && S[j].t - t <= 10 * 60000) convs.add(S[j++].conversa);
+      if (pausa >= 30 && convs.size >= 5 && alguemEsperando(antes, t)) { x.rajadas.push({ em: new Date(t).toISOString(), pausaMin: Math.round(pausa), conversas: convs.size }); i = j; continue; }
+      i++;
+    }
+  }
+  // Maior buraco: varredura no tempo (resposta fecha o buraco; depois dela, se ainda há alguém esperando, outro começa).
+  const marcos = [];
+  for (const w of intervalos) marcos.push({ t: w.inicio, k: 2 }, { t: w.fim, k: 1 });
+  for (const s of saidas) marcos.push({ t: s.t, k: 0 });
+  marcos.sort((a, b) => a.t - b.t || a.k - b.k);
+  let n = 0, desde = null, buraco = null;
+  const fechar = (a, b, aberto) => { const m = op.tempo(a, b); if (m > 0 && (!buraco || m > buraco.minutos)) buraco = { inicio: new Date(op.ajustar(a)).toISOString(), minutos: Math.round(m), aberto: !!aberto }; };
+  for (let i = 0; i < marcos.length;) {
+    const t = marcos[i].t; let respondeu = false;
+    for (; i < marcos.length && marcos[i].t === t; i++) {
+      const k = marcos[i].k;
+      if (k === 0) { respondeu = true; if (desde !== null) { fechar(desde, t); desde = null; } }
+      else if (k === 1) { n--; if (n === 0 && desde !== null) { fechar(desde, t); desde = null; } }
+      else { n++; if (desde === null && !respondeu) desde = t; }
+    }
+    if (respondeu && n > 0 && desde === null) desde = t;
+  }
+  if (desde !== null && n > 0) fechar(desde, op.limite, true);
+  const horas = Array.from({ length: 24 }, (_, hora) => ({ hora, esperas: 0, mais15: 0 }));
+  for (const w of intervalos) { const h = horas[new Date(w.inicio - FUSO_MS_).getUTCHours()]; h.esperas++; if (w.minutos > 15) h.mais15++; }
+  const conta = (xs, m) => xs.filter((w) => w.minutos > m).length;
+  return {
+    pessoas: [...pessoas.values()].map((x) => ({ usuario: x.usuario, espera: gestorResumoTempos_(x.valores), mais15: x.mais15, mais60: x.mais60, rajadas: x.rajadas.length, rajadasLista: x.rajadas.slice(-5) })),
+    geral: { espera: gestorResumoTempos_(esperas.map((w) => w.minutos)), mais15: conta(esperas, 15), mais60: conta(esperas, 60), semIdentificacao: esperas.filter((w) => !w.autor).length,
+      semResposta: { total: abertas.length, mais15: conta(abertas, 15), mais60: conta(abertas, 60) }, buraco, porHora: horas },
+  };
+}
+/** Placar do período para a gaveta "Equipe e atividade" (todos) ou para "Meu ritmo" (so = usuário). */
+/** revisão 12/12: a gaveta Equipe atualiza a cada 30 s; o ritmo do mesmo período e pessoa é guardado 2 min no cache do Worker. */
+async function ritmoAtendimentoCache_(env, inicio, fim, so) {
+  let cache = null, chave = null;
+  try { cache = caches.default; chave = new Request('https://ritmo.cache/' + inicio + '/' + fim + '/' + (so || 'todos')); const h = await cache.match(chave); if (h) return await h.json(); } catch (e) { cache = null; }
+  const r = await ritmoAtendimento_(env, inicio, fim, so);
+  if (cache && r && r.ok !== false) { try { await cache.put(chave, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } })); } catch (e) {} }
+  return r;
+}
+async function ritmoAtendimento_(env, inicio, fim, so) {
+  await ritmoTabelas_(env);
+  const auto = await msgAuto_(env), agoraMs = Date.now(), limite = Math.max(inicio, Math.min(fim, agoraMs));
+  const de = new Date(inicio).toISOString(), ate = new Date(fim).toISOString();
+  const msgs = (await env.DB.prepare("SELECT m.id,m.conversa_id,m.direcao,m.enviada_em,m.status,m.por,m.atendente_id,m.automatica,m.cortesia FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE c.grupo=0 AND m.enviada_em>=? AND m.enviada_em<=? ORDER BY m.conversa_id,m.enviada_em,m.id LIMIT 30001").bind(de, ate).all()).results || [];
+  const encs = (await env.DB.prepare('SELECT e.conversa_id,e.em FROM msg_encerramento e JOIN msg_conversa c ON c.id=e.conversa_id WHERE c.grupo=0 AND e.em>=? AND e.em<=? LIMIT 20001').bind(de, ate).all()).results || [];
+  const parcial = msgs.length > 30000 || encs.length > 20000; msgs.splice(30000); encs.splice(20000);
+  const r = ritmoCalcular_(msgs, encs, { inicio, limite, ...ritmoRelogio_(inicio, limite, auto.expediente, auto.feriados) });
+  const pres = (await env.DB.prepare('SELECT usuario,MAX(nome) AS nome,COUNT(*) AS minutos,SUM(ativo) AS ativos FROM msg_presenca_min WHERE minuto>=? AND minuto<=? GROUP BY usuario').bind(de, ate).all()).results || [];
+  const resp = (await env.DB.prepare("SELECT usuario,MAX(nome) AS nome,SUM(acao='responder') AS respostas FROM msg_atividade a WHERE NOT EXISTS(SELECT 1 FROM msg_conversa g WHERE g.id=a.conversa_id AND g.grupo=1) AND em>=? AND em<=? GROUP BY usuario").bind(de, ate).all()).results || [];
+  const nomes = new Map(((await env.DB.prepare('SELECT usuario,nome FROM msg_presenca').all()).results || []).map((p) => [p.usuario, p.nome]));
+  const linhas = new Map(), linha = (u) => { if (!linhas.has(u)) linhas.set(u, { usuario: u, nome: '', appMin: 0, ativoMin: 0, respostas: 0, espera: { amostra: 0, medianaMin: null, p90Min: null }, mais15: 0, mais60: 0, rajadas: 0, rajadasLista: [] }); return linhas.get(u); };
+  for (const p of pres) Object.assign(linha(p.usuario), { nome: p.nome || '', appMin: Number(p.minutos) || 0, ativoMin: Number(p.ativos) || 0 });
+  for (const p of resp) { const l = linha(p.usuario); l.respostas = Number(p.respostas) || 0; if (!l.nome) l.nome = p.nome || ''; }
+  for (const p of r.pessoas) Object.assign(linha(p.usuario), { espera: p.espera, mais15: p.mais15, mais60: p.mais60, rajadas: p.rajadas, rajadasLista: p.rajadasLista });
+  let pessoas = [...linhas.values()].filter((l) => l.usuario).map((l) => ({ ...l, nome: l.nome || nomes.get(l.usuario) || 'Atendente' }));
+  if (so) pessoas = pessoas.filter((l) => l.usuario === so);
+  pessoas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));   // ordem alfabética: placar, não ranking
+  return { ok: true, de, ate, parcial, pessoas, geral: so ? null : r.geral, presencaDesde: (await env.DB.prepare('SELECT MIN(minuto) AS m FROM msg_presenca_min').first())?.m || null };
+}
+/** Período no formato da gaveta Equipe (de/ate em AAAA-MM-DD, até 31 dias, horário de Fortaleza). */
+function ritmoPeriodo_(url) {
+  const dia = (ms) => new Date(ms - FUSO_MS_).toISOString().slice(0, 10);
+  const de = url.searchParams.get('de') || dia(Date.now() - 6 * DIA_MS_), ate = url.searchParams.get('ate') || dia(Date.now());
+  const inicio = Date.parse(de + 'T00:00:00-03:00'), fim = Date.parse(ate + 'T23:59:59.999-03:00');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || !Number.isFinite(inicio) || !Number.isFinite(fim) || dia(inicio) !== de || dia(fim) !== ate || fim < inicio || fim - inicio > 31 * DIA_MS_) return null;
+  return { de, ate, inicio, fim };
+}
+/* 8.3 — aviso de cliente esperando. Interruptor: cfg msg_aviso_espera ({"ligado":true|false}); sem registro = ligado. */
+export const AVISO_ESPERA_FAIXAS_ = [10, 20];
+async function avisoEsperaCfg_(env) { try { const v = JSON.parse((await cfgGet(env, 'msg_aviso_espera')) || 'null'); return { ligado: !(v && v.ligado === false) }; } catch (e) { return { ligado: true }; } }
+/** Responsável pela escala "Atendimento online" de hoje na Esteira: troca do dia vale primeiro; senão, a escala padrão do dia da semana. */
+async function escalaAtendimentoHoje_(env, ms) {
+  try {
+    const data = estHoje_(ms), r = await env.DB.prepare("SELECT whats FROM est_escala_dia WHERE data=? AND funcao='Atendimento online'").bind(data).first();
+    if (r) return r.whats ? [r.whats] : [];
+    const p = await env.DB.prepare("SELECT whats FROM est_escala_padrao WHERE dia=? AND funcao='Atendimento online'").bind(estDiaSemana_(data)).first();
+    return p && p.whats ? [p.whats] : [];
+  } catch (e) { return []; }                                                   // sem Esteira: segue para quem está com o app aberto
+}
+/** Envia o aviso só aos aparelhos das pessoas escolhidas, conferindo de novo a sessão e o acesso às Mensagens (como o push de mensagem nova). */
+async function pushEspera_(env, alvos, texto, dados, cacheAcesso) {
+  const key = await mobilePushKey_(env); if (!key) return 0;
+  await mobileTables_(env);
+  const chaves = new Set(alvos.map(msgTelefone_).filter(Boolean)); if (!chaves.size) return 0;
+  const devs = (await env.DB.prepare('SELECT subscription,dono FROM msg_mobile ORDER BY atualizado DESC LIMIT 500').all()).results || [], subs = [];
+  for (const d of devs) {
+    if (!chaves.has(msgTelefone_(d.dono))) continue;
+    if (!cacheAcesso.has(d.subscription)) {
+      let ok = false;
+      try { const cred = await env.CACHE.get('mobile-session:' + d.subscription, 'json'); if (cred) { const perms = await permissoes(env, new Request('https://sessao.invalid', { headers: { 'X-TK-Whats': cred.whats, 'X-TK-Sessao': cred.sessao } })); ok = Array.isArray(perms) && msgDireitos_(perms, cred.whats, await msgRegras_(env)).acessar; } } catch (e) { ok = false; }
+      cacheAcesso.set(d.subscription, ok);
+    }
+    if (cacheAcesso.get(d.subscription)) subs.push(d.subscription);
+  }
+  if (!subs.length) return 0;
+  try {
+    const r = await fetch('https://api.onesignal.com/notifications', { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json', 'Authorization': 'Key ' + key },
+      body: JSON.stringify({ app_id: '535f6b0d-c866-43c2-b241-43bd7ab62fae', target_channel: 'push', include_subscription_ids: subs, headings: { en: 'Cliente esperando', pt: 'Cliente esperando' }, contents: { en: texto, pt: texto }, priority: 10, small_icon: 'ic_stat_message', android_visibility: 0, data: dados, ttl: 1800 }) });
+    return r.ok ? subs.length : 0;
+  } catch (e) { return 0; }
+}
+/** Cron (a cada minuto): conversa individual aberta, sem resposta humana há 10/20 min úteis, dentro do expediente.
+ *  Destino: responsável da conversa, senão a escala "Atendimento online" do dia, senão quem teve sinal nos últimos 5 min. Em 20 min, também o Admin total.
+ *  Controle em msg_aviso_espera (conversa, rodada = início da espera, faixa): um aviso por faixa e por rodada, nunca a cada minuto. */
+export async function avisarEsperas_(env, agoraMs = Date.now()) {
+  if (!(await avisoEsperaCfg_(env)).ligado) return { ok: true, ligado: false, avisos: 0 };
+  const auto = await msgAuto_(env);
+  if (!horarioLoja_(agoraMs, auto.feriados, auto.expediente).aberta) return { ok: true, fora: true, avisos: 0 };
+  try { if ((await disjuntor_(env)).ligado) return { ok: true, pausado: true, avisos: 0 }; } catch (e) { /* sem estado: segue */ }   // loja cheia: a equipe já sabe
+  await ritmoTabelas_(env);
+  const rows = (await env.DB.prepare("SELECT c.id,c.canal,c.dono,c.dono_id,(SELECT MIN(m.enviada_em) FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND COALESCE(m.cortesia,0)=0 AND m.enviada_em>COALESCE((SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=c.id),'') AND m.enviada_em>COALESCE((SELECT MAX(s.enviada_em) FROM msg_mensagem s WHERE s.conversa_id=c.id AND s.direcao='saida' AND COALESCE(s.por,'')<>'auto' AND COALESCE(s.automatica,0)=0 AND s.status IN ('enviada','entregue','lida')),'')) AS desde FROM msg_conversa c WHERE c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND c.total>0 AND c.ult_dir='entrada' AND c.ult_entrada_em>=? ORDER BY c.ult_entrada_em LIMIT 100")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString()).all()).results || [];   // revisão 12/12: só quem tem a última palavra do cliente (sem varrer todas as conversas) e do último dia
+  const tempo = calendarioGestor_(agoraMs - 4 * DIA_MS_, agoraMs, auto.expediente, auto.feriados), cacheAcesso = new Map(), em = new Date(agoraMs).toISOString();
+  let escala = null, presentes = null, admins = null, avisos = 0;
+  const canalNome = { whatsapp1: 'WhatsApp 1', whatsapp2: 'WhatsApp 2', instagram: 'Instagram' };
+  for (const c of rows) {
+    if (avisos >= 10) break;                                                   // teto por rodada do cron: nunca uma enxurrada
+    const ini = Date.parse(c.desde || ''); if (!Number.isFinite(ini)) continue;
+    const min = tempo(ini, agoraMs), novas = [];
+    for (const f of AVISO_ESPERA_FAIXAS_) {
+      if (min < f) continue;
+      const r = await env.DB.prepare('INSERT OR IGNORE INTO msg_aviso_espera(conversa_id,rodada,faixa,em) VALUES(?,?,?,?)').bind(c.id, c.desde, f, em).run();
+      if (r.meta && r.meta.changes && min < f + 5) novas.push(f);   // revisão 12/12: espera bem mais antiga (primeira execução, pane do cron, abertura da loja) só é marcada, sem aviso
+    }
+    if (!novas.length) continue;
+    const faixa = Math.max(...novas);
+    let alvos = [];
+    if (c.dono_id) alvos = [c.dono_id];
+    else { if (escala === null) escala = await escalaAtendimentoHoje_(env, agoraMs); alvos = escala; }
+    if (!alvos.length) {
+      if (presentes === null) presentes = ((await env.DB.prepare('SELECT DISTINCT usuario FROM msg_presenca_min WHERE minuto>=?').bind(minutoIso_(agoraMs - 5 * 60000)).all()).results || []).map((x) => x.usuario);
+      alvos = presentes;
+    }
+    if (faixa >= 20) {
+      if (admins === null) { try { admins = ((await env.DB.prepare('SELECT whats FROM app_admin_alerta').all()).results || []).map((x) => x.whats); } catch (e) { admins = []; } }
+      alvos = alvos.concat(admins);
+    }
+    // Celular compartilhado: o aviso nunca leva o conteúdo nem o nome do cliente, só o tempo, o canal e a responsável.
+    const texto = 'Cliente esperando há ' + Math.floor(min) + ' min · ' + (canalNome[c.canal] || 'Mensagens') + (c.dono ? ' · ' + String(c.dono).slice(0, 40) : '');
+    const n = await pushEspera_(env, alvos, texto, { conversa: c.id, canal: c.canal, aviso: 'espera' }, cacheAcesso);
+    await env.DB.prepare('UPDATE msg_aviso_espera SET destinos=? WHERE conversa_id=? AND rodada=? AND faixa=?').bind(n, c.id, c.desde, faixa).run();
+    avisos++;
+  }
+  return { ok: true, avisos };
+}
+
 async function equipeAtendimento_(env, url) {
   const dia = (ms) => new Date(ms - FUSO_MS_).toISOString().slice(0, 10);
   const de = url.searchParams.get('de') || dia(Date.now() - 6 * 86400000);
@@ -8275,6 +8534,8 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(processarPushMobile_(env).catch(falhou_('cron:push_mobile')));
     ctx.waitUntil(processarFilaZernio_(env).catch(falhou_('cron:fila_zernio')));
+    ctx.waitUntil(avisarEsperas_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:aviso_espera')));
+    ctx.waitUntil(fotosWaflyCron_(env).catch(falhou_('cron:foto_wafly')));   // 12/12: foto do WhatsApp pela API da Wafly quando o webhook não traz senderPhoto   // 10/12: cliente esperando 10/20 min no expediente
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
     ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
@@ -8289,7 +8550,7 @@ export default {
     ctx.waitUntil(estCatalogoAquecer_(env).catch(falhou_('cron:catalogo_aquecer')));                    // v7.79.0: catálogo sempre quente para a Esteira
     ctx.waitUntil(estRetratoCron_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:retrato_estoque')));   // v7.45.0: 1 leitura de KV; retrato do estoque 1x por dia
     const min = ev && ev.scheduledTime ? new Date(ev.scheduledTime).getUTCMinutes() : 0;
-    if (min === 7) {ctx.waitUntil(limparVideoPreparo_(env));ctx.waitUntil(limparTemporarios(env).catch(() => {}));ctx.waitUntil((async()=>{const c=await env.CACHE.get('contatos_staging_cursor');const r=await contatosR2ExpurgarOrfaos_(env,Date.now(),c||undefined);if(r.cursor)await env.CACHE.put('contatos_staging_cursor',r.cursor,{expirationTtl:86400});else await env.CACHE.delete('contatos_staging_cursor');})().catch(()=>{}));}      // 1x por dia: apaga do R2 o que é temporário (t/) com mais de 5 dias
+    if (min === 7) {ctx.waitUntil(limparRitmo_(env).catch(()=>{}));ctx.waitUntil(limparVideoPreparo_(env));ctx.waitUntil(limparTemporarios(env).catch(() => {}));ctx.waitUntil((async()=>{const c=await env.CACHE.get('contatos_staging_cursor');const r=await contatosR2ExpurgarOrfaos_(env,Date.now(),c||undefined);if(r.cursor)await env.CACHE.put('contatos_staging_cursor',r.cursor,{expirationTtl:86400});else await env.CACHE.delete('contatos_staging_cursor');})().catch(()=>{}));}      // 1x por dia: apaga do R2 o que é temporário (t/) com mais de 5 dias
     if (min % 30 !== 0) return;                                                // importar do Instagram só a cada 30 min (como antes)
     if (await env.CACHE.get('ig_hist_trava')) return;
     ctx.waitUntil((async () => { await ciclo(env, 'cron'); try { await analisarPendentes(env, 5); } catch (e) { /* a IA é conforto: o ciclo não pode cair por causa dela */ } })());
@@ -8583,7 +8844,29 @@ export default {
         return J({ok:true,...tempo});
       }
       if (p === '/msg/equipe' && req.method === 'GET') {
-        const r=await equipeAtendimento_(env,url),cod=r.cod||200;delete r.cod;return J(r,cod);
+        const r=await equipeAtendimento_(env,url),cod=r.cod||200;delete r.cod;
+        // 10/12 (ritmo): placar do período junto da gaveta; se falhar, o resto da gaveta continua.
+        if(r.ok){const per=ritmoPeriodo_(url);try{r.ritmo=per?await ritmoAtendimentoCache_(env,per.inicio,per.fim,''):null;}catch(e){r.ritmo={ok:false,erro:'Não consegui calcular o ritmo agora. Tente de novo.'};}}
+        return J(r,cod);
+      }
+      if (p === '/msg/presenca-min' && req.method === 'POST') {
+        // 8.1 (10/12): 1 sinal por minuto com a tela das Mensagens visível. Invisível para a equipe; o app ignora a resposta.
+        const d=await req.json().catch(()=>({})),usuario=msgTelefone_(req.headers.get('X-TK-Whats'));
+        if(!usuario)return J({ok:false,erro:'Conta sem WhatsApp.'},400);
+        await gravarPresencaMin_(env,usuario,await meuNomeAtendente_(env,req),d.ativo===true,Date.now());
+        return J({ok:true});
+      }
+      if (p === '/msg/ritmo' && req.method === 'GET') {
+        // 8.2 (10/12): quem vê métricas recebe todos; as demais pessoas só os próprios números (filtro no servidor).
+        const per=ritmoPeriodo_(url);if(!per)return J({ok:false,erro:'Escolha um período de até 31 dias.'},400);
+        const todos=!!direitos.metricas,r=await ritmoAtendimentoCache_(env,per.inicio,per.fim,todos?'':msgTelefone_(req.headers.get('X-TK-Whats')));
+        return J({ok:true,de:per.de,ate:per.ate,todos,ritmo:r});
+      }
+      if (p === '/msg/aviso-espera' && ['GET','POST'].includes(req.method)) {
+        // 8.3 (10/12): interruptor do aviso de cliente esperando; só o Admin total vê e muda.
+        if(!perms.includes('gerir_acessos'))return J({ok:false,erro:'Somente administrador total.'},403);
+        if(req.method==='POST'){const d=await req.json().catch(()=>({}));if(typeof d.ligado!=='boolean')return J({ok:false,erro:'Escolha ligado ou desligado.'},400);await cfgSet(env,'msg_aviso_espera',JSON.stringify({ligado:d.ligado}));}
+        return J({ok:true,...(await avisoEsperaCfg_(env))});
       }
       if (p === '/msg/iniciar' && req.method === 'POST') {
         const d=await req.json().catch(()=>({}));

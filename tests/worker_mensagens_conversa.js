@@ -1757,6 +1757,24 @@ function d1() {
     chk('foto: falha no download não impede gravar a mensagem',rFal.r.status===200&&!!mFal&&fotoPedidos.length===5&&!(await conv('5588977000005')).foto_chave);
     await wh('/wh/wafly/1/'+seg,msg('FP9','5588977000006','link sem https',{momment:em(-892),senderPhoto:'http://pps.fake/a.jpg'}));
     chk('foto: só aceita link https',fotoPedidos.length===5);
+    // 12/12: sem senderPhoto no webhook, o cron pede a foto à Wafly (1 tentativa por conversa por dia)
+    {
+      chk('foto: acha link na resposta da Wafly',W.fotoNoJson_({link:'https://pps.fake/x.jpg'})==='https://pps.fake/x.jpg'&&W.fotoNoJson_({chat:{profileThumbnail:'https://pps.fake/y.jpg'}})==='https://pps.fake/y.jpg'&&W.fotoNoJson_({name:'Ana',lastMessage:'https://site.com'})==='');
+      await wh('/wh/wafly/1/'+seg,msg('FW1','5588977000007','sem foto no webhook',{momment:em(-891)}));
+      const pedidosW=[];const antesF=globalThis.fetch;
+      globalThis.fetch=async(u,o)=>{const s=String(u);if(/\/profile-picture\?phone=|\/chats\//.test(s)){pedidosW.push(s.replace(/.*\/token\/[^/]+/,''));return s.includes('5588977000007')?new Response(JSON.stringify({link:'https://pps.fake/api.jpg'}),{headers:{'content-type':'application/json'}}):new Response('{}',{headers:{'content-type':'application/json'}});}return antesF(u,o);};
+      await DB.prepare("UPDATE msg_conversa SET foto_em='',ult_entrada_em=? WHERE contato='5588977000007'").bind(new Date().toISOString()).run();
+      let r1={fotos:0};for(let i=0;i<80&&!pedidosW.some(x=>x.includes('5588977000007'));i++)r1=await W.fotosWaflyCron_(env);   // 4 por minuto: roda até chegar a vez dela
+      const c7=await conv('5588977000007');
+      chk('foto: cron busca pela API da Wafly e guarda no R2',r1.fotos>=1&&c7.foto_chave==='msg/perfil/'+c7.id+'.jpg'&&pedidosW.some(x=>x.includes('/profile-picture?phone=5588977000007')),{r1,c7,pedidosW});
+      const n1=pedidosW.length;await W.fotosWaflyCron_(env);
+      chk('foto: quem já tem foto ou tentou hoje não é pedido de novo',!pedidosW.slice(n1).some(x=>x.includes('5588977000007')),pedidosW.slice(n1));
+      await DB.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_foto_wafly','0')").run();
+      const r3=await W.fotosWaflyCron_(env);
+      chk('foto: interruptor desliga a busca',r3.ligado===false);
+      await DB.prepare("DELETE FROM cfg WHERE chave='msg_foto_wafly'").run();
+      globalThis.fetch=antesF;
+    }
     globalThis.fetch=fetchFoto;
   }
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) { console.log(falhas.join('\n')); process.exit(1); }
