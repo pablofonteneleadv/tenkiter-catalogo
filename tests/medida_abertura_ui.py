@@ -15,7 +15,7 @@ CASOS = [('admin.html?app=mensagens', 'mensagens'), ('admin.html', 'gestao'), ('
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--no-sandbox'])
     for pagina, esperado in CASOS:
-        c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, service_workers='block'); c.add_init_script(SESSION)
+        c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, service_workers='block'); c.add_init_script(SESSION); c.add_init_script('window.TK_MEDIDA_LOCAL = true')   # 13/12: fora do site real só mede com esta marca
         install(c, perms=PERMS_ALL, versao='3.4')
         enviados = []
         def medida(route):
@@ -32,6 +32,14 @@ with sync_playwright() as p:
                 'tk2.' not in texto and 'tk3.' not in texto and 'sessao' not in corpo and 'whats' not in corpo and isinstance(corpo.get('dom_ms'), int) and corpo.get('dom_ms') > 0 and corpo.get('via') == 'navegador', corpo)
         chk('%s: sem erro de JavaScript' % pagina, not erros, erros)
         c.close()
+    print('== Servidor local sem a marca de teste (como os outros testes) ==')
+    c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, service_workers='block'); c.add_init_script(SESSION)
+    install(c, perms=PERMS_ALL, versao='3.4')
+    enviados = []
+    c.route('**/app/medida', lambda r: (enviados.append(1), r.fulfill(status=200, body='{"ok":true}')))
+    pg = c.new_page(); pg.goto(BASE + 'admin.html?app=mensagens'); pg.wait_for_timeout(6500)
+    chk('fora do site real (teste local, sessão fictícia): nenhuma medida vai ao servidor', not enviados, enviados)
+    c.close()
     print('== Catálogo público sem login ==')
     c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, service_workers='block')
     install(c, perms=PERMS_ALL, versao='3.4')

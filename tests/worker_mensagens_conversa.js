@@ -1791,6 +1791,29 @@ function d1() {
       await DB.prepare("DELETE FROM cfg WHERE chave='msg_foto_wafly'").run();
       globalThis.fetch=antesF;
     }
+    // 13/12: Instagram sem sender.picture no aviso: o cron pede a conversa ao Zernio (participantPicture), 1 tentativa por conversa por dia
+    {
+      await zPost(zEv({conversationId:'conv_foto_ig',platformMessageId:'mid_foto_ig',sentAt:new Date().toISOString(),sender:{id:'IGSID_FOTO',name:'Foto Teste',username:'foto.teste'}}));
+      await W.processarEntradas_(env,true);
+      const igc=async()=>DB.prepare("SELECT id,foto_chave,foto_em FROM msg_conversa WHERE canal='instagram' AND contato='IGSID_FOTO'").first();
+      chk('foto ig: conversa do Instagram criada sem foto',!!(await igc())&&!(await igc()).foto_chave,await igc());
+      await DB.prepare("UPDATE msg_conversa SET foto_em='',ult_entrada_em=? WHERE canal='instagram' AND contato='IGSID_FOTO'").bind(new Date().toISOString()).run();
+      const pedidosZ=[];const antesZ=globalThis.fetch;
+      globalThis.fetch=async(u,o)=>{const s=String(u);if(/zernio\.com\/.*conversations\/[^/?]+(\?|$)/.test(s)){pedidosZ.push(s);if(!/Bearer /.test(String((o&&o.headers&&o.headers.Authorization)||'')))return new Response('{}',{status:401});
+        return s.includes('conv_foto_ig')?new Response(JSON.stringify({data:{id:'conv_foto_ig',participantName:'Foto Teste',participantPicture:'https://pps.fake/ig.jpg'}}),{headers:{'content-type':'application/json'}}):new Response(JSON.stringify({data:{id:'x'}}),{headers:{'content-type':'application/json'}});}return antesZ(u,o);};
+      let ri={fotos:0};for(let i=0;i<80&&!pedidosZ.some(x=>x.includes('conv_foto_ig'));i++)ri=await W.fotosIgCron_(env);
+      const ci=await igc();
+      chk('foto ig: cron busca a conversa no Zernio v2 e guarda no R2',ri.fotos>=1&&ci.foto_chave==='msg/perfil/'+ci.id+'.jpg'&&objs.has(ci.foto_chave)&&pedidosZ.some(x=>x.startsWith('https://api.zernio.com/v2/conversations/conv_foto_ig')),{ri,ci,pedidosZ});
+      const ni=pedidosZ.length;await W.fotosIgCron_(env);
+      chk('foto ig: quem já tem foto ou tentou hoje não é pedido de novo',!pedidosZ.slice(ni).some(x=>x.includes('conv_foto_ig')),pedidosZ.slice(ni));
+      const semF=(await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE canal='instagram' AND grupo=0 AND COALESCE(foto_chave,'')='' AND COALESCE(foto_em,'')<? AND ult_entrada_em>=?").bind(new Date(Date.now()-86400000).toISOString(),new Date(Date.now()-30*86400000).toISOString()).first()).n;
+      chk('foto ig: no máximo 4 por minuto e sem laço',(await W.fotosIgCron_(env)).tentativas<=4&&semF>=0);
+      await DB.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_foto_ig','0')").run();
+      const nd=pedidosZ.length;const rd=await W.fotosIgCron_(env);
+      chk('foto ig: interruptor desliga a busca',rd.ligado===false&&pedidosZ.length===nd);
+      await DB.prepare("DELETE FROM cfg WHERE chave='msg_foto_ig'").run();
+      globalThis.fetch=antesZ;
+    }
     globalThis.fetch=fetchFoto;
   }
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falhas'); if (falhas.length) { console.log(falhas.join('\n')); process.exit(1); }

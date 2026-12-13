@@ -23,6 +23,11 @@ object WebKeeper {
     // pauseTimers vale para TODAS as páginas do app: só pausa quando nenhuma janela do site (Gestão, Esteira…) está na frente.
     private val pause=Runnable{if(!attached&&JanelasVisiveis.quantas==0)web?.pauseTimers()}
     @Volatile var podePuxar=true
+    /** 2.7.4: WhatsApp de quem a página guardada mostra (null = ainda não se sabe) e se a tela Mensagens está viva (ela cuida da troca). */
+    @Volatile var donoWeb:String?=null
+    @Volatile var telaMensagens=false
+    private var ouvindoTroca=false
+    private val trocaPessoa=object:android.content.BroadcastReceiver(){override fun onReceive(c:Context?,i:android.content.Intent?){val app=c?.applicationContext?:return;if(!telaMensagens)aplicarTroca(app)}}
     /** Ações pedidas pelo menu do site (Atualizar app, Permissões do app); a tela aberta no momento responde. */
     @Volatile var actions:((String)->Unit)?=null
     @Volatile var download:((Long,String)->Unit)?=null
@@ -56,7 +61,7 @@ object WebKeeper {
         @JavascriptInterface fun gavetaAnexo(opcoes:String?):Boolean{AttachRequest.set(android.os.SystemClock.elapsedRealtime(),(opcoes?:"{}").take(1000));return true}
     }
     fun configure(w:WebView){
-        w.addJavascriptInterface(bridge,"TKAndroid")
+        w.addJavascriptInterface(bridge,"TKAndroid");ouvirTroca(w.context.applicationContext)
         w.settings.apply{javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=true;javaScriptCanOpenWindowsAutomatically=false;setSupportMultipleWindows(true);mediaPlaybackRequiresUserGesture=true;mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW;cacheMode=WebSettings.LOAD_DEFAULT
             if(!userAgentString.contains("TenkiterAndroid"))userAgentString+=" TenkiterAndroid/2.1"}
         if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))runCatching{androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w,SCRIPT_PUXAR,setOf(Modulo.SITE))}
@@ -69,7 +74,7 @@ object WebKeeper {
             runCatching{
                 val c=MutableContextWrapper(app.applicationContext);val w=WebView(c);configure(w)
                 w.webViewClient=object:WebViewClient(){override fun onPageFinished(v:WebView,url:String){
-                    if(Pessoas.gerenciado(app)){handler.removeCallbacks(pause);handler.postDelayed(pause,45000);return}   // 2.6.0: quem está usando é o app que diz (common.js)
+                    if(Pessoas.gerenciado(app)){if(ReceivedFiles.trusted(url))paginaCarregada(app);handler.removeCallbacks(pause);handler.postDelayed(pause,45000);return}   // 2.6.0: quem está usando é o app que diz (common.js)
                     val json=JSONObject().put("whatsapp",auth.owner).put("sessao",auth.session).toString()
                     v.evaluateJavascript("(function(){if(localStorage.getItem('tm_session'))return;localStorage.setItem('tm_session',${JSONObject.quote(json)});location.reload()})()",null)
                     handler.removeCallbacks(pause);handler.postDelayed(pause,45000)
@@ -77,6 +82,26 @@ object WebKeeper {
                 context=c;web=w;w.loadUrl(HOME)
             }
         }
+    }
+    /** 2.7.4: ouve a troca de pessoa uma vez por processo (a página guardada também precisa trocar com a tela Mensagens fechada). */
+    private fun ouvirTroca(app:Context){if(ouvindoTroca)return;ouvindoTroca=true;runCatching{androidx.core.content.ContextCompat.registerReceiver(app,trocaPessoa,android.content.IntentFilter(Pessoas.MUDOU),androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)}.onFailure{ouvindoTroca=false}}
+    /** A página terminou de carregar: o site já se alinhou a quem está usando o celular (common.js, pessoaAtiva). */
+    fun paginaCarregada(app:Context){donoWeb=runCatching{if(Pessoas.gerenciado(app))Pessoas.ativa(app)?.owner.orEmpty() else null}.getOrNull()}
+    /**
+     * 2.7.4 (13/12/2026): trocou a pessoa do celular. Se a página guardada mostra OUTRA pessoa, grava já a sessão de quem está usando
+     * (tm_session) e recarrega uma vez; ninguém usando = só recarrega (o site limpa). Mesma pessoa (renovação, acesso conferido): nada.
+     * true = recarregou. Sem laço: ao terminar de carregar, donoWeb passa a ser a pessoa nova.
+     */
+    fun aplicarTroca(app:Context):Boolean{
+        val w=web?:return false;if(!ReceivedFiles.trusted(w.url))return false
+        if(!runCatching{Pessoas.gerenciado(app)}.getOrDefault(false))return false
+        val p=runCatching{Pessoas.ativa(app)}.getOrNull()
+        val novo=p?.owner.orEmpty();if(!Sessoes.donoMudou(donoWeb,novo))return false
+        donoWeb=novo
+        val gravar=if(p!=null&&p.session.isNotBlank())"localStorage.setItem('tm_session',"+JSONObject.quote(JSONObject().put("whatsapp",p.owner).put("sessao",p.session).toString())+");" else ""
+        w.resumeTimers();w.evaluateJavascript("(function(){try{"+gravar+"}catch(e){}location.reload()})()",null)
+        handler.removeCallbacks(pause);if(!attached)handler.postDelayed(pause,45000)   // escondida: recarrega já e volta a descansar depois
+        return true
     }
     /** A tela do app voltou: a página volta a atualizar sozinha. */
     fun refresh(){handler.post{if(attached)web?.evaluateJavascript("window.TKMensagensApp && window.TKMensagensApp.atualizar()",null)}}

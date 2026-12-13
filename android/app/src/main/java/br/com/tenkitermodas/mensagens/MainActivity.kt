@@ -57,7 +57,7 @@ class MainActivity:Activity(),InboxView.Events {
     /** 2.6.0: trocou a pessoa do celular — o site desta tela recarrega com a pessoa nova; as conversas nativas seguem a sessão nova. */
     private var donoTela:String?=null
     private val pessoaMudou=object:BroadcastReceiver(){override fun onReceive(c:Context?,i:Intent?){val atual=Pessoas.ativa(this@MainActivity);if(atual!=null&&atual.owner==donoTela&&(atual.adminTotal||atual.mensagens!=false)){render();return};donoTela=atual?.owner;   // 2.6.8: mesma pessoa e com acesso: não recarrega (antes, enviar uma mensagem podia deixar a tela cinza e recarregar)
-seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();web?.let{w->if(trusted(w.url))w.reload()};render()}}
+seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();if(!WebKeeper.aplicarTroca(this@MainActivity))web?.let{w->if(trusted(w.url))w.reload()};render()}}   // 2.7.4: dono mudou = grava a sessão nova no site e recarrega já
     private val clicks=object:INotificationClickListener{override fun onClick(event:INotificationClickEvent){runOnUiThread{pendingClick=event.notification.additionalData?.optLong("conversa",0)?:0;pendingPeek=event.result.actionId!="abrir";openGeneration++;if(::inbox.isInitialized){peeking=pendingPeek;conversation=pendingClick;pendingClick=0;if(setup==null)full(conversation);sync()}}}}
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun trusted(url:String?)=try{val u=Uri.parse(url);u.scheme=="https"&&u.host=="tenkitermodas.com.br"&&u.path=="/admin.html"}catch(_:Exception){false}
@@ -73,7 +73,7 @@ seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();
         }
         inbox=InboxView(this,this);administration=NativeAdministration(this,scope,repo,{select(it)},{render()});tools=NativeTools(this,scope,repo,{conversation},{online&&!peeking},{inbox.insert(it)},{render()},{select(it)},{full(it)},{ids,action->inbox.selectionDone();if(conversation in ids&&action in listOf("nao_lidas","encerrar"))back()},{action,id->when(action){"pessoa"->administration.person(id);"settings"->administration.settings();"copy"->administration.copyConversation(id);"export"->administration.exportForm(id,inbox.channelCode())}});root.addView(inbox,FrameLayout.LayoutParams(-1,-1));setContentView(root)
         ContextCompat.registerReceiver(this,changes,IntentFilter(NativeRepository.CHANGED),ContextCompat.RECEIVER_NOT_EXPORTED)
-        donoTela=Pessoas.ativa(this)?.owner
+        donoTela=Pessoas.ativa(this)?.owner;WebKeeper.telaMensagens=true   // 2.7.4: esta tela cuida da troca de pessoa da página guardada
         ContextCompat.registerReceiver(this,pessoaMudou,IntentFilter(Pessoas.MUDOU),ContextCompat.RECEIVER_NOT_EXPORTED)
         OneSignal.Notifications.addClickListener(clicks)
         intent?.getLongExtra(EXTRA_CONVERSA,0L)?.takeIf{it>0&&pendingClick<=0}?.let{pendingClick=it;pendingPeek=intent.getBooleanExtra(EXTRA_ESPIAR,false)}   // 2.5.5: veio do toque na notificação
@@ -226,7 +226,7 @@ seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();
         w.webViewClient=object:WebViewClient(){
             override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest):Boolean{if(!r.isForMainFrame)return false;val u=r.url.toString();if(trusted(u))return false;val m=Modulo.paraUrl(u);if(m!=null&&m!=Modulo.MENSAGENS){Modulo.abrir(this@MainActivity,m,u,origemAqui());return true};if(r.hasGesture())external(u);return true}
             override fun onPageStarted(v:WebView,url:String,icon:android.graphics.Bitmap?){webAudio.cancel();AttachRequest.clear();chooser?.onReceiveValue(null);chooser=null}
-            override fun onPageFinished(v:WebView,url:String){puxar?.isRefreshing=false;if(trusted(url)){v.evaluateJavascript(SCRIPT_PUXAR,null);deliverWeb()}}
+            override fun onPageFinished(v:WebView,url:String){puxar?.isRefreshing=false;if(trusted(url)){WebKeeper.paginaCarregada(this@MainActivity);v.evaluateJavascript(SCRIPT_PUXAR,null);deliverWeb()}}
             override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){if(r.isForMainFrame){Toast.makeText(this@MainActivity,"Sem conexão. Tentando abrir as mensagens de novo…",Toast.LENGTH_LONG).show();handler.postDelayed({web?.reload()},6000)}}
         }
         w.webChromeClient=object:WebChromeClient(){
@@ -257,7 +257,13 @@ seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();
             val json=JSONObject().put("whatsapp",a.owner).put("sessao",a.session).toString()
             // Entrou pelo login das Mensagens: o site deste aparelho passa a usar esta conta (todas as janelas se atualizam).
             val forcar=forcarSessaoWeb;forcarSessaoWeb=false;val q=JSONObject.quote(json)
-            w.evaluateJavascript("(function(f){var c=localStorage.getItem('tm_session');if(c&&!f)return false;if(c===$q)return false;localStorage.setItem('tm_session',$q);location.reload();return true})($forcar)"){r->if(r!="true")deliverWeb()};return
+            // 2.7.4: com troca de pessoa, se o site ainda está com OUTRA pessoa (dono diferente), grava a sessão de quem está usando e recarrega já.
+            val dono=if(Pessoas.gerenciado(this)&&Sessoes.whats(Pessoas.ativa(this)?.owner)==Sessoes.whats(a.owner))a.owner else null
+            w.evaluateJavascript("localStorage.getItem('tm_session')"){raw->
+                val atual=runCatching{org.json.JSONTokener(raw?:"null").nextValue() as? String}.getOrNull()
+                if(web!==w||!trusted(w.url)||!Sessoes.deveInjetarSessaoWeb(atual,json,forcar,dono)){deliverWeb();return@evaluateJavascript}
+                w.evaluateJavascript("(function(){localStorage.setItem('tm_session',$q);location.reload();return true})()",null)
+            };return
         }
         if(webTarget>0){val id=webTarget;val request=webRequest;w.evaluateJavascript("(function(){if(!window.TKMobileOpenConversation)return false;window.TKMobileOpenConversation($id,$peeking,${JSONObject.quote(request)});return true})()"){r->if(r=="true"&&webTarget==id&&webRequest==request)webTarget=0}}
         importWebSession()
@@ -284,7 +290,7 @@ seededSession="";forcarSessaoWeb=true;online=false;conversation=0;inbox.reset();
         else if(Pessoas.gerenciado(this)&&::repo.isInitialized&&Pessoas.ativa(this)?.owner!=repo.store.auth()?.owner)ContaApp.aplicarPessoa(this)
         web?.resumeTimers();WebKeeper.attach();checkSetup();if(::updater.isInitialized)updater.onResume();if(::repo.isInitialized){handler.removeCallbacks(ticker);handler.post(ticker)}}
     override fun onPause(){if(!Pessoas.travado(this))Pessoas.marcarUso(this);runCatching{Ultima.guardar(this,Modulo.MENSAGENS,null,origemAqui().rotulo.replaceFirstChar{it.uppercase()})};if(nativeVisible)closeNativePresence();activityVisible=false;WebKeeper.detach();web?.evaluateJavascript("window.dispatchEvent(new Event('tk:app-visibilidade'))",null);webAudio.pause();if(::tools.isInitialized)tools.pauseRecording();handler.removeCallbacks(ticker);super.onPause()}
-    override fun onDestroy(){handler.removeCallbacks(ticker);webAudio.cancel();WebKeeper.actions=null;WebKeeper.download=null;runCatching{unregisterReceiver(changes)};runCatching{unregisterReceiver(pessoaMudou)};OneSignal.Notifications.removeClickListener(clicks);scope.cancel();chooser?.onReceiveValue(null);audioRequest?.deny();tools.close();administration.close();web?.let{(it.parent as? android.view.ViewGroup)?.removeView(it);/* 2.7.2: os clientes desta tela seguravam a Activity fechada na memória enquanto a página fica guardada; createWeb reinstala ao voltar */it.webChromeClient=null;it.webViewClient=WebViewClient()};web=null;WebKeeper.context?.baseContext=applicationContext;super.onDestroy()}
+    override fun onDestroy(){handler.removeCallbacks(ticker);webAudio.cancel();WebKeeper.actions=null;WebKeeper.telaMensagens=false;WebKeeper.download=null;runCatching{unregisterReceiver(changes)};runCatching{unregisterReceiver(pessoaMudou)};OneSignal.Notifications.removeClickListener(clicks);scope.cancel();chooser?.onReceiveValue(null);audioRequest?.deny();tools.close();administration.close();web?.let{(it.parent as? android.view.ViewGroup)?.removeView(it);/* 2.7.2: os clientes desta tela seguravam a Activity fechada na memória enquanto a página fica guardada; createWeb reinstala ao voltar */it.webChromeClient=null;it.webViewClient=WebViewClient()};web=null;WebKeeper.context?.baseContext=applicationContext;super.onDestroy()}
     override fun onSaveInstanceState(out:Bundle){out.putLong("conversation",conversation);out.putBoolean("peeking",peeking);super.onSaveInstanceState(out)}
     @Deprecated("Legacy back API") override fun onBackPressed(){
         val w=web
