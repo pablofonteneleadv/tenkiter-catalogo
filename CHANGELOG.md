@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.3 — Trocar de usuário apaga o que era da pessoa anterior; acesso novo vale em até 1 minuto
+
+- **Troca de usuário (pedido do Pablo, 13/12):** quando a conta muda no aparelho (Trocar no app, outro login), o site apaga o que ficou guardado da conta anterior (permissões, telas, listas e cópias das Mensagens e da Esteira) e recarrega do zero. Ficam só os dados do aparelho e o que ainda não foi enviado (fila offline, envios e registros pendentes). Vale no painel, na Esteira e na Equipe (`mensagens-troca-conta.js`).
+- **Acesso mudado no RH:** a conferência de acesso das Mensagens (`/msg/acesso`) passou a ser sempre ao vivo; a tela já reconfere a cada minuto. Ex.: tirar alguém do Mensageiro treino e pôr no oficial vale em até 1 minuto, sem sair e entrar.
+- Testes: novo `troca_conta_ui.py` (7 ok); `worker_sessao_cache.js` 56 ok (novo: acesso ao vivo); `worker_mensagens_conversa.js` 567 ok.
+
 ## 8.16.2 — Sem aviso de "acesso" que aparecia sozinho
 
 - Na loja (13/12), funcionárias viam "Seu acesso não permite esta ação. Fale com a gestão." com a lista parada. Vinha de consultas automáticas ao catálogo em segundo plano, para itens que a conta delas não usa. O aviso de permissão agora só aparece logo depois de um toque ou tecla da própria pessoa; consultas em segundo plano negadas ficam em silêncio (nada muda no que cada uma pode fazer).

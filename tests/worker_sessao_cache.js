@@ -186,8 +186,10 @@ const cenarios = String.raw`
   const antesMsg = (await linhas()).length;
   await Q(PABLO, '/msg/acesso'); await esperar();
   chk('o Mensageiro grava a própria linha, separada da Esteira', (await linhas()).length === antesMsg + 1, { antes: antesMsg, depois: (await linhas()).length });
-  const vMsg = vivas; await Q(PABLO, '/msg/acesso'); await Q(PABLO, '/msg/acesso');
+  const vMsg = vivas; await Q(PABLO, '/msg/contagem'); await Q(PABLO, '/msg/contagem');
   chk('leituras seguintes do Mensageiro não esperam o Apps Script', vivas === vMsg, { vivas, vMsg });
+  const vAc = vivas; await Q(PABLO, '/msg/acesso');
+  chk('13/12: /msg/acesso confere ao vivo (mudança no RH vale na próxima conferência)', vivas === vAc + 1, { vivas, vAc });
   const xe = await Q(PABLO, '/equipe/inicio'); await esperar(); chk('a Equipe responde normalmente', xe.status === 200 && xe.j && xe.j.ok);
   chk('a Equipe grava a própria linha, separada do Mensageiro e da Esteira', (await linhas()).length === antesMsg + 2);
   const vEq = vivas; await Q(PABLO, '/equipe/inicio');

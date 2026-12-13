@@ -694,6 +694,10 @@
     "tests/worker_loja_cheia.js": [
       "mensagens"
     ],
+    "tests/troca_conta_ui.py": [
+      "mensagens",
+      "catalogo"
+    ],
     "tests/loja_cheia_ui.py": [
       "mensagens",
       "catalogo"

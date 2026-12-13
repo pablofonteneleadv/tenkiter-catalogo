@@ -313,7 +313,7 @@ function sessaoModulo_(caminho) { return caminho.startsWith('/esteira/') ? 'est'
 function sessaoRotinaRapida_(modulo, metodo, caminho) {
   if (modulo === 'est') return (metodo === 'GET' && EST_LEITURAS_RAPIDAS_.has(caminho)) || (metodo === 'POST' && caminho === '/esteira/medida');
   if (modulo === 'eq') return metodo === 'GET' || (metodo === 'POST' && !EQ_SEMPRE_AO_VIVO_.has(caminho));
-  if (modulo === 'msg') return metodo === 'GET' || (metodo === 'POST' && MSG_ROTINA_POST_.has(caminho));
+  if (modulo === 'msg') return (metodo === 'GET' && caminho !== '/msg/acesso') || (metodo === 'POST' && MSG_ROTINA_POST_.has(caminho));   // 13/12: /msg/acesso sempre ao vivo (mudança de acesso no RH vale na próxima conferência, até 1 min)
   return false;
 }
 const EST_LEITURAS_RAPIDAS_ = new Set(['/esteira/aquecer', '/esteira/hoje', '/esteira/hoje/primeiros', '/esteira/hoje/tarefas', '/esteira/fotos', '/esteira/caixa', '/esteira/preparacao']);
