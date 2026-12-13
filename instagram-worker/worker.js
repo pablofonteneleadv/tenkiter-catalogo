@@ -6010,8 +6010,10 @@ async function candidatosFechar_(env, ms) {
   return rs.filter((c) => !Number(c.ult_cortesia) && !ehCortesiaExp_(c.ult_texto, c.ult_tipo, expressoes)).map((c) => c.id);
 }
 /** Estado para a tela: todos do Mensageiro sabem se está fechado (desde quando e por quem); só quem pode alternar vê o texto, a fila e a prévia. */
+/** 13/12 (pedido do Pablo): o botão só aparece e funciona depois de liberado (cfg msg_expediente_ativo = '1'); até lá nada muda para a equipe. */
+async function expedienteAtivo_(env) { try { return (await cfgGet(env, 'msg_expediente_ativo')) === '1'; } catch (e) { return false; } }
 async function expedientePublico_(env, perms, comPrevia) {
-  const d = await expediente_(env), pode = disjuntorPode_(perms), livre = Array.isArray(perms) && perms.includes('gerir_acessos');
+  const d = await expediente_(env), pode = disjuntorPode_(perms) && await expedienteAtivo_(env), livre = Array.isArray(perms) && perms.includes('gerir_acessos');
   const out = { aberto: d.aberto, podeAlternar: pode, liberado: livre };
   if (!d.aberto) { out.desde = d.desde; out.nome = d.nome || ''; out.turnoId = d.turnoId; }   // telefone de quem fechou nunca vai para a tela
   if (pode) {
@@ -6183,7 +6185,7 @@ async function alertasExpediente_(env, ms, ex) {
 export async function processarExpediente_(env, agoraMs) {
   await iniciar(env); await expedienteEsquema_(env);
   const ms = agoraMs || Date.now(), ex = await expediente_(env);
-  let alerta = ''; try { alerta = await alertasExpediente_(env, ms, ex); } catch (e) { alerta = ''; }
+  let alerta = ''; try { if (await expedienteAtivo_(env)) alerta = await alertasExpediente_(env, ms, ex); } catch (e) { alerta = ''; }   // sem liberar: nenhum alerta
   const rs = (await env.DB.prepare("SELECT conversa_id, tipo, periodo FROM msg_auto_envio WHERE tipo IN ('expediente_fecha','expediente_abre') AND res='fila' ORDER BY em, conversa_id LIMIT ?").bind(EXP_POR_MINUTO_).all()).results || [];
   let enviados = 0;
   for (const a of rs) {
@@ -8999,6 +9001,7 @@ export default {
       if (p === '/msg/expediente' && req.method === 'GET') { try { await registrarGestorExp_(env, req, perms); } catch (e) { /* conforto */ } return J({ ok: true, expediente: await expedientePublico_(env, perms, url.searchParams.get('previa') === '1') }); }
       if (p === '/msg/expediente' && req.method === 'POST') {
         if (!disjuntorPode_(perms)) return J({ ok: false, erro: 'Só o encarregado da loja (ou o Admin total) abre e fecha o atendimento online.' }, 403);
+        if (!await expedienteAtivo_(env)) return J({ ok: false, erro: 'O botão de abrir e fechar o atendimento online ainda não foi liberado pela gestão.' }, 403);
         try { await registrarGestorExp_(env, req, perms); } catch (e) { /* conforto */ }
         const d = await req.json().catch(() => ({}));
         if (d.acao !== 'fechar' && d.acao !== 'abrir') return J({ ok: false, erro: 'Escolha abrir ou fechar o atendimento online.' }, 400);
