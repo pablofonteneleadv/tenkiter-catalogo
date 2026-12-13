@@ -331,6 +331,8 @@
         const tmp = el('span'); tmp.innerHTML = '<img class="ms-av-foto" alt="" decoding="async" ' + atribSrc(u) + '>';
         const img = tmp.firstElementChild;
         img.onload = () => { if (av.isConnected && !av.querySelector('.ms-av-foto')) av.appendChild(img); };
+        // 13/12: tocar na foto amplia (sem abrir a conversa por baixo)
+        img.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirLuz_('imagem', u); });
       }, () => { /* sem foto: ficam as iniciais */ });
     };
     if (obsPerfil_) obsPerfil_.observe(av); else av._fotoPerfil();
@@ -465,7 +467,7 @@
       .ms-conv { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: #fff; border: 0; border-bottom: 1px solid #f0ece2; padding: 10px 12px; min-height: 68px; cursor: pointer; font: inherit; box-sizing: border-box; }
       .ms-conv:hover, .ms-conv:focus-visible { background: #faf7f0; } .ms-conv[aria-current=true] { background: #f5efe0; }
       .ms-av { flex: none; width: 44px; height: 44px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; }
-      .ms-av { position: relative; overflow: hidden; } .ms-av > .ms-av-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+      .ms-av { position: relative; overflow: hidden; } .ms-av > .ms-av-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; cursor: zoom-in; }
       .ms-conv-corpo { flex: 1; min-width: 0; }
       .ms-conv .ms-l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
       .ms-conv .ms-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111; }

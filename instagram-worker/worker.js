@@ -4204,7 +4204,7 @@ export async function fotosWaflyCron_(env) {
     const slot = c.canal === 'whatsapp2' ? 2 : 1; if (!(slot in cfgs)) cfgs[slot] = await cfgWafly_(env, slot);
     const cfg = cfgs[slot]; if (!cfg) continue;
     let url = '', diag = [];
-    for (const caminho of ['/profile-picture?phone=' + fone, '/chats/' + fone]) {
+    for (const caminho of ['/chats/' + fone, '/profile-picture?phone=' + fone]) {   // 13/12: na Wafly a foto vem em /chats (profileThumbnail); /profile-picture dá 404
       try {
         const r = await fetch(waflyUrl_(cfg, caminho), { headers: { 'Client-Token': cfg.clientToken }, redirect: 'manual', signal: AbortSignal.timeout(6000) });
         const j = r.ok ? await r.json().catch(() => null) : null;
