@@ -508,14 +508,14 @@
       .ms-assistente-tag { font-size: 0.72rem; font-weight: 600; color: #3b2a00; background: #fff6d6; border-radius: 8px; padding: 1px 6px; }
       .ms-disj-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .ms-disj-acoes .ms-btn { min-height: 44px; }
       /* 13/12/2026: Atendimento online Aberto/Fechado (faixa, compositor e etiquetas da fila) */
-      .ms-exp { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; }
-      .ms-exp.fechado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fdecea; border: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; }
-      .ms-exp>div { flex: 1; min-width: 0; } .ms-exp b, .ms-exp span { display: block; } .ms-exp .ms-btn { min-height: 44px; flex: none; }
-      .ms-exp-conv { flex: 0 0 auto; padding: 8px 12px; background: #fdecea; border-bottom: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; font-weight: 600; }
-      .ms-exp-texto { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f5f1e8; white-space: pre-wrap; font-size: 0.9rem; }
-      .ms-exp-previa { margin: 8px 0 0; font-weight: 700; }
-      .ms-exp-tag { font-size: 0.72rem; font-weight: 700; color: #3b3a36; background: #ece8df; border-radius: 8px; padding: 1px 6px; }
-      .ms-exp-tag.urgente { color: #fff; background: #b42318; letter-spacing: 0.03em; }
+      .ms-onl { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; }
+      .ms-onl.fechado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fdecea; border: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; }
+      .ms-onl>div { flex: 1; min-width: 0; } .ms-onl b, .ms-onl span { display: block; } .ms-onl .ms-btn { min-height: 44px; flex: none; }
+      .ms-onl-conv { flex: 0 0 auto; padding: 8px 12px; background: #fdecea; border-bottom: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; font-weight: 600; }
+      .ms-onl-texto { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f5f1e8; white-space: pre-wrap; font-size: 0.9rem; }
+      .ms-onl-previa { margin: 8px 0 0; font-weight: 700; }
+      .ms-onl-tag { font-size: 0.72rem; font-weight: 700; color: #3b3a36; background: #ece8df; border-radius: 8px; padding: 1px 6px; }
+      .ms-onl-tag.urgente { color: #fff; background: #b42318; letter-spacing: 0.03em; }
       .ms-aviso { position: absolute; left: 12px; right: 12px; bottom: 88px; z-index: 7; margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff3cd; color: #5a4300; font-size: 0.85rem; box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
       .ms-aviso[hidden] { display: none; } .ms-aviso .ms-aviso-baixar { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; text-decoration: none; }
       /* v7.22: número ao lado do nome, mesma pessoa nos 2 WhatsApp, seleção e encerradas */
@@ -1051,7 +1051,7 @@
     [['Conversas','inicio','conversas'],['Funil','funil','funil'],['Com notas','inicio-notas','notas'],['Mais','menu-geral','mais']].forEach(([nome,acao,ico])=>{const b=botao('',nome,acao);b.prepend(iconeFluido_(ico));nav.appendChild(b);});
     const intro=el('div','ms-intro');intro.id='ms-intro';const resultados=el('span');resultados.id='ms-resultados';intro.append(resultados,botao('','Selecionar','selecionar'));
     const disjEl = el('div', 'ms-disj'); disjEl.id = 'ms-disjuntor'; disjEl.hidden = true;   // 10/12: Loja cheia
-    const expEl = el('div', 'ms-exp'); expEl.id = 'ms-expediente'; expEl.hidden = true;   // 13/12: Atendimento online Aberto/Fechado
+    const expEl = el('div', 'ms-onl'); expEl.id = 'ms-expediente'; expEl.hidden = true;   // 13/12: Atendimento online Aberto/Fechado
     lat.append(topo, expEl, disjEl, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
     // v7.22: segurar o dedo numa conversa começa a seleção (como no WhatsApp)
     ul.addEventListener('pointerdown', (ev) => { const b = ev.target.closest('.ms-conv'); if (!b || selecao) return; clearTimeout(timerToque); toqueLongo = false; timerToque = setTimeout(() => { toqueLongo = true; iniciarSelecao_(Number(b.dataset.id)); if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { /* sem vibração */ } }, 550); });
@@ -1606,7 +1606,7 @@
     if(busca.trim()||c.grupo)l3.appendChild(el('span','ms-situacao '+(c.grupo?'interno':c.encerrada_em?'encerrado':c.em_atendimento?'atendimento':'pendente'),c.grupo?'Grupo interno':c.encerrada_em?'Encerrado':c.em_atendimento?'Em atendimento':'Pendente'));
     if(c.dono){const dono=el('span','ms-dono-tag',c.dono);dono.setAttribute('aria-label','Responsável: '+c.dono);l3.appendChild(dono);}
     if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Avisado: loja cheia'));   // 10/12: Loja cheia
-    if(!c.grupo&&Number(c.exp_prioridade)>0)l3.prepend(el('span','ms-exp-tag'+(Number(c.exp_prioridade)===2?' urgente':''),Number(c.exp_prioridade)===2?'URGENTE':'Escreveu à noite'));   // 13/12: online fechado (some na primeira resposta da equipe)
+    if(!c.grupo&&Number(c.exp_prioridade)>0)l3.prepend(el('span','ms-onl-tag'+(Number(c.exp_prioridade)===2?' urgente':''),Number(c.exp_prioridade)===2?'URGENTE':'Escreveu à noite'));   // 13/12: online fechado (some na primeira resposta da equipe)
     if(!c.grupo&&c.relacionamento?.totalEventos>0){const h=el('span','ms-relacionamento-mini',rotuloRelacionamento_(c.relacionamento));h.title='Pontuação de relacionamento de 0 a 100. Cliente com vários canais conta uma vez (média dos canais). Veja os motivos dentro da conversa.';l3.appendChild(h);}
     if (Number(c.agenda_pendente) > 0) {
       const quantidade = Number(c.agenda_pendente);
@@ -4616,8 +4616,8 @@
     };
     const fechado = expBloqueia_();
     faixa('ms-disj-conv', 'ms-disj-conv', !!d.ligado, d.ligado ? disjFrase_(d) : '');
-    faixa('ms-exp-conv', 'ms-exp-conv', fechado && !d.ligado, ERRO_FECHADO_);
-    travarCompositor_(compor, !!d.ligado || fechado, d.ligado ? 'ms-disj-conv' : 'ms-exp-conv', d.ligado ? 'Online pausado' : 'Atendimento online fechado');
+    faixa('ms-onl-conv', 'ms-onl-conv', fechado && !d.ligado, ERRO_FECHADO_);
+    travarCompositor_(compor, !!d.ligado || fechado, d.ligado ? 'ms-disj-conv' : 'ms-onl-conv', d.ligado ? 'Online pausado' : 'Atendimento online fechado');
   }
   function abrirLigar_() {
     const d = disj_ || {};
@@ -4678,16 +4678,16 @@
   function pintarExpediente_() {
     const d = exp_ || { aberto: true }, f = $('ms-expediente');
     if (f) {
-      f.textContent = ''; f.className = 'ms-exp' + (d.aberto === false ? ' fechado' : '');
+      f.textContent = ''; f.className = 'ms-onl' + (d.aberto === false ? ' fechado' : '');
       if (d.aberto === false) {
         f.setAttribute('role', 'status');
         const t = el('div'); t.append(el('b', '', expFrase_(d)), el('span', '', d.liberado ? 'Você é Admin total: pode responder normalmente.' : 'Só os grupos continuam liberados até abrir de novo.'));
         f.appendChild(t);
-        if (d.podeAlternar) { const b = botao('ms-btn prim', 'Abrir atendimento online', null); b.id = 'ms-exp-abrir'; b.addEventListener('click', abrirOnline_); f.appendChild(b); }
+        if (d.podeAlternar) { const b = botao('ms-btn prim', 'Abrir atendimento online', null); b.id = 'ms-onl-abrir'; b.addEventListener('click', abrirOnline_); f.appendChild(b); }
         f.hidden = false;
       } else if (d.podeAlternar) {
         f.removeAttribute('role');
-        const b = botao('ms-btn', 'Fechar atendimento online', null); b.id = 'ms-exp-fechar'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', abrirFechar_); f.appendChild(b);
+        const b = botao('ms-btn', 'Fechar atendimento online', null); b.id = 'ms-onl-fechar'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', abrirFechar_); f.appendChild(b);
         f.hidden = false;
       } else f.hidden = true;
     }
@@ -4697,7 +4697,7 @@
   async function abrirFechar_() {
     const d0 = exp_ || {};
     if (!d0.podeAlternar) { aviso_('Só o encarregado da loja fecha o atendimento online.'); return; }
-    const b0 = $('ms-exp-fechar'); if (b0) b0.disabled = true;
+    const b0 = $('ms-onl-fechar'); if (b0) b0.disabled = true;
     const r0 = await worker_('/msg/expediente?previa=1', 'GET');   // a conta vem antes de abrir a janela (nada provisório na tela)
     if (b0) b0.disabled = false;
     if (!r0 || !r0.ok || !r0.expediente) { aviso_((r0 && r0.erro) || 'Não consegui contar as clientes agora. Tente de novo.'); return; }
@@ -4707,10 +4707,10 @@
     const gav = gaveta_('Fechar atendimento online'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
     corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder as conversas individuais até abrir de novo; os grupos continuam. Quem escreveu hoje e ainda espera resposta recebe este aviso (uma vez por dia):'));
     let ta = null;
-    if (d.textoEditavel) { ta = el('textarea', 'ms-copia'); ta.id = 'ms-exp-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoFecha || ''; ta.setAttribute('aria-label', 'Aviso de fechamento para as clientes'); corpo.appendChild(ta); }
-    else { const q = el('p', 'ms-exp-texto', d.textoFecha || ''); q.id = 'ms-exp-texto'; corpo.appendChild(q); }
-    const prev = el('p', 'ms-exp-previa', n ? clientesTxt_(n) + (n === 1 ? ' vai receber o aviso.' : ' vão receber o aviso.') : 'Nenhuma cliente vai receber o aviso agora.'); prev.id = 'ms-exp-previa'; corpo.appendChild(prev);
-    const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Fechar atendimento online', null); b.id = 'ms-exp-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
+    if (d.textoEditavel) { ta = el('textarea', 'ms-copia'); ta.id = 'ms-onl-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoFecha || ''; ta.setAttribute('aria-label', 'Aviso de fechamento para as clientes'); corpo.appendChild(ta); }
+    else { const q = el('p', 'ms-onl-texto', d.textoFecha || ''); q.id = 'ms-onl-texto'; corpo.appendChild(q); }
+    const prev = el('p', 'ms-onl-previa', n ? clientesTxt_(n) + (n === 1 ? ' vai receber o aviso.' : ' vão receber o aviso.') : 'Nenhuma cliente vai receber o aviso agora.'); prev.id = 'ms-onl-previa'; corpo.appendChild(prev);
+    const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Fechar atendimento online', null); b.id = 'ms-onl-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
     b.addEventListener('click', async () => {
       if (!confirm('Fechar o atendimento online agora? A equipe não responde as conversas individuais até abrir de novo' + (n ? ', e ' + clientesTxt_(n) + (n === 1 ? ' recebe' : ' recebem') + ' o aviso de fechamento.' : '.'))) return;
       b.disabled = true;
@@ -4728,7 +4728,7 @@
     const d0 = exp_ || {};
     if (!d0.podeAlternar) { aviso_('Só o encarregado da loja abre o atendimento online.'); return; }
     if (!confirm('Abrir o atendimento online agora? A equipe volta a responder, e quem recebeu o aviso de fechamento (e não escreveu depois) recebe "Bom dia! Já estamos à disposição 😊 Podemos continuar seu atendimento?".')) return;
-    const b = $('ms-exp-abrir'); if (b) b.disabled = true;
+    const b = $('ms-onl-abrir'); if (b) b.disabled = true;
     const r = await worker_('/msg/expediente', 'POST', { acao: 'abrir' });
     if (b && b.isConnected) b.disabled = false;
     if (r && r.expediente) aplicarExpediente_(r.expediente);
