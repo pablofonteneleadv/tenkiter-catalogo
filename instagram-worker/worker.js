@@ -4220,6 +4220,31 @@ export async function fotosWaflyCron_(env) {
   }
   return { ok: true, tentativas: out.length, fotos: out.filter(Boolean).length };
 }
+/** 13/12: no Instagram a foto só chegava no aviso (sender.picture), e quase nunca vem. A cada minuto, até 4 conversas individuais do
+ *  Instagram sem foto (com cliente escrevendo nos últimos 30 dias, mais recentes primeiro) pedem a conversa ao Zernio (v2, v1 de volta),
+ *  que traz participantPicture; cada conversa tenta no máximo 1 vez por dia. Desligar: cfg msg_foto_ig = "0". */
+export async function fotosIgCron_(env) {
+  if ((await cfgGet(env, 'msg_foto_ig')) === '0' || !env.MIDIA) return { ok: true, ligado: false };
+  const z = await zernioCfg_(env); if (!z) return { ok: true, ligado: false, semZernio: true };
+  const agoraMs = Date.now();
+  const rs = (await env.DB.prepare("SELECT c.id, z.conversa AS zc FROM msg_conversa c LEFT JOIN msg_zernio_conv z ON z.contato=c.contato WHERE c.grupo=0 AND c.canal='instagram' AND COALESCE(c.foto_chave,'')='' AND COALESCE(c.foto_em,'')<? AND c.ult_entrada_em>=? ORDER BY c.ult_entrada_em DESC LIMIT 4")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString(), new Date(agoraMs - 30 * DIA_MS_).toISOString()).all()).results || [];
+  const out = [];
+  for (const c of rs) {
+    await env.DB.prepare("UPDATE msg_conversa SET foto_em=? WHERE id=? AND COALESCE(foto_chave,'')=''").bind(agora(), c.id).run();   // tentativa marcada antes: nunca em laço
+    if (!c.zc) { try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal: 'instagram', res: 'zernio_sem_conversa' })); } catch (_) {} continue; }
+    let url = '', diag = '';
+    try {
+      const d = await zernioConversa_(z, c.zc) || {};
+      url = /^https:\/\//i.test(String(d.participantPicture || '')) ? String(d.participantPicture).slice(0, 1000) : fotoNoJson_(d.participant || d.sender || null);
+      diag = Object.keys(d).slice(0, 12).join('|');
+    } catch (e) { diag = 'erro'; }
+    let ok = false; if (url) { try { ok = await copiarFotoPerfil_(env, c.id, url); } catch (e) { ok = false; } }
+    out.push(ok);
+    try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal: 'instagram', res: ok ? 'zernio_api' : url ? 'zernio_api_link_falhou' : 'zernio_api_sem', diag })); } catch (_) {}
+  }
+  return { ok: true, tentativas: out.length, fotos: out.filter(Boolean).length };
+}
 async function copiarFotoPerfil_(env, conversaId, url) {
   if (!env.MIDIA || !/^https:\/\//i.test(String(url || ''))) return false;
   const c = await env.DB.prepare('SELECT grupo, foto_chave, foto_em FROM msg_conversa WHERE id=?').bind(conversaId).first();
@@ -8912,6 +8937,7 @@ export default {
     ctx.waitUntil(processarPushMobile_(env).catch(falhou_('cron:push_mobile')));
     ctx.waitUntil(processarFilaZernio_(env).catch(falhou_('cron:fila_zernio')));
     ctx.waitUntil(avisarEsperas_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:aviso_espera')));
+    ctx.waitUntil(fotosIgCron_(env).catch(falhou_('cron:foto_ig')));   // 13/12: foto do Instagram pela conversa no Zernio (participantPicture) quando o aviso não traz sender.picture
     ctx.waitUntil(fotosWaflyCron_(env).catch(falhou_('cron:foto_wafly')));   // 12/12: foto do WhatsApp pela API da Wafly quando o webhook não traz senderPhoto   // 10/12: cliente esperando 10/20 min no expediente
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));

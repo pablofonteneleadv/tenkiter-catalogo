@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.16.8 — Fotos antigas do Instagram, app 2.7.4 (troca de usuário na hora) e medida só do site real
+
+- **Fotos do Instagram:** a cada minuto, até 4 conversas do Instagram sem foto (cliente escrevendo nos últimos 30 dias) buscam a foto pela conversa no Zernio (`participantPicture`), 1 tentativa por dia; desliga com `msg_foto_ig = 0`. Conversas antigas sem o id do Zernio guardado continuam sem foto até a cliente escrever de novo.
+- **App 2.7.4:** ao trocar de pessoa no app (PIN), as Mensagens passam na hora para a conta nova, inclusive a página guardada em segundo plano; a mesma pessoa renovando a sessão não recarrega. Precisa atualizar o app (Mais → Atualizar app).
+- **Medida de abertura:** só é enviada do site real (tenkitermodas.com.br e o app); os testes automáticos estavam mandando medidas de teste para o servidor de produção (as recusas "401" do registro).
+- Testes: `worker_mensagens_conversa.js` 572 ok (5 novos), `worker_app_medida.js` 14 ok, `medida_abertura_ui.py` 20 ok, `SessoesTest.kt` novo (CI do Android).
+
 ## 8.16.7 — Aviso de cliente esperando só aos 30 minutos
 
 - **Aviso no celular (pedido do Pablo):** a loja passa a usar um único aviso, aos **30 min** sem resposta, para a responsável (ou a escala/quem está no app) **e** a gestão. Os tempos agora ficam na configuração (`msg_aviso_espera.faixas`); ligar/desligar mantém os tempos escolhidos.

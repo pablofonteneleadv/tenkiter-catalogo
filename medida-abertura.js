@@ -14,6 +14,9 @@
     } catch (e) { /* endereço estranho: não mede */ }
     return '';
   }
+  function doSite() {
+    try { const h = location.hostname.replace(/^www\./, ''); return location.protocol === 'https:' && h === new URL(typeof SITE_URL === 'string' ? SITE_URL : 'https://tenkitermodas.com.br/').hostname.replace(/^www\./, ''); } catch (e) { return false; }
+  }
   function aparelho() {
     try {
       let a = localStorage.getItem('tk_aparelho_v1');
@@ -25,6 +28,8 @@
     try {
       const s = typeof getSessao === 'function' ? getSessao() : null;
       if (!s || !/^tk[123]\./.test(String(s.sessao || '')) || typeof INSTAGRAM_URL === 'undefined') return;
+      // 13/12/2026: só o site de verdade mede. Os testes automáticos (servidor local, sessão fictícia) mandavam a medida ao servidor real e levavam 401.
+      if (!doSite() && window.TK_MEDIDA_LOCAL !== true) return;
       const a = area(); if (!a) return;
       const n = performance.getEntriesByType && performance.getEntriesByType('navigation')[0]; if (!n || !(n.domContentLoadedEventEnd > 0)) return;
       const pronto = performance.getEntriesByName('tk:pronto', 'mark')[0], c = navigator.connection || {};
