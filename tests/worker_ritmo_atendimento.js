@@ -152,12 +152,17 @@ let ok = 0; const chk = (nome, cond, info) => { assert(cond, nome + (info !== un
   chk('funcionária não muda o interruptor', (await chamar(HELLEN, '/msg/aviso-espera', 'POST', { ligado: false })).status === 403);
   chk('padrão é ligado', (await chamar(ADMIN, '/msg/aviso-espera')).j.ligado === true);
   chk('Admin total desliga', (await chamar(ADMIN, '/msg/aviso-espera', 'POST', { ligado: false })).j.ligado === false);
-  now = Date.parse(iso('12:45')); av = await W.avisarEsperas_(env, now);
+  now = Date.parse(iso('12:41')); av = await W.avisarEsperas_(env, now);
   chk('desligado: nenhum aviso', av.ligado === false && pushes.length === 0);
   await chamar(ADMIN, '/msg/aviso-espera', 'POST', { ligado: true });
   sqlite.prepare("INSERT OR REPLACE INTO msg_presenca_min(usuario,nome,minuto,ativo) VALUES('558888887777','Hellen',?,1)").run(W.minutoIso_(now));
   av = await W.avisarEsperas_(env, now);
   chk('religado: volta a avisar', pushes.length === 1);
+  // revisão 12/12: espera bem mais antiga que a faixa (primeira execução, pane do cron) só é marcada, sem enxurrada de avisos
+  sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em,status,atendente_id) VALUES((SELECT id FROM msg_conversa WHERE contato='5588900000013'),'whatsapp2','r5','saida','',?,'enviada','558888887777')").run(iso('12:42'));
+  espera('5588900000014', '09:00'); pushes.length = 0;
+  av = await W.avisarEsperas_(env, Date.parse(iso('12:43')));
+  chk('espera de horas: marca sem avisar', pushes.length === 0 && sqlite.prepare("SELECT COUNT(*) n FROM msg_aviso_espera WHERE conversa_id=(SELECT id FROM msg_conversa WHERE contato='5588900000014')").get().n === 2);
   // Grupo nunca entra.
   const g = Number(sqlite.prepare("INSERT INTO msg_conversa(canal,contato,nome,grupo,total,ultima_em,ult_entrada_em,encerrada_em) VALUES('whatsapp1','123-group','Grupo',1,1,?,?,'')").run(iso('12:00'), iso('12:00')).lastInsertRowid);
   sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em) VALUES(?,'whatsapp1','g1','entrada','',?)").run(g, iso('12:00'));

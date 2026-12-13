@@ -8110,6 +8110,14 @@ export function ritmoCalcular_(mensagens, encerramentos, op) {
   };
 }
 /** Placar do período para a gaveta "Equipe e atividade" (todos) ou para "Meu ritmo" (so = usuário). */
+/** revisão 12/12: a gaveta Equipe atualiza a cada 30 s; o ritmo do mesmo período e pessoa é guardado 2 min no cache do Worker. */
+async function ritmoAtendimentoCache_(env, inicio, fim, so) {
+  let cache = null, chave = null;
+  try { cache = caches.default; chave = new Request('https://ritmo.cache/' + inicio + '/' + fim + '/' + (so || 'todos')); const h = await cache.match(chave); if (h) return await h.json(); } catch (e) { cache = null; }
+  const r = await ritmoAtendimento_(env, inicio, fim, so);
+  if (cache && r && r.ok !== false) { try { await cache.put(chave, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=120' } })); } catch (e) {} }
+  return r;
+}
 async function ritmoAtendimento_(env, inicio, fim, so) {
   await ritmoTabelas_(env);
   const auto = await msgAuto_(env), agoraMs = Date.now(), limite = Math.max(inicio, Math.min(fim, agoraMs));
@@ -8155,7 +8163,7 @@ async function pushEspera_(env, alvos, texto, dados, cacheAcesso) {
   const key = await mobilePushKey_(env); if (!key) return 0;
   await mobileTables_(env);
   const chaves = new Set(alvos.map(msgTelefone_).filter(Boolean)); if (!chaves.size) return 0;
-  const devs = (await env.DB.prepare('SELECT subscription,dono FROM msg_mobile ORDER BY atualizado DESC LIMIT 60').all()).results || [], subs = [];
+  const devs = (await env.DB.prepare('SELECT subscription,dono FROM msg_mobile ORDER BY atualizado DESC LIMIT 500').all()).results || [], subs = [];
   for (const d of devs) {
     if (!chaves.has(msgTelefone_(d.dono))) continue;
     if (!cacheAcesso.has(d.subscription)) {
@@ -8179,9 +8187,10 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
   if (!(await avisoEsperaCfg_(env)).ligado) return { ok: true, ligado: false, avisos: 0 };
   const auto = await msgAuto_(env);
   if (!horarioLoja_(agoraMs, auto.feriados, auto.expediente).aberta) return { ok: true, fora: true, avisos: 0 };
+  try { if ((await disjuntor_(env)).ligado) return { ok: true, pausado: true, avisos: 0 }; } catch (e) { /* sem estado: segue */ }   // loja cheia: a equipe já sabe
   await ritmoTabelas_(env);
-  const rows = (await env.DB.prepare("SELECT c.id,c.canal,c.dono,c.dono_id,(SELECT MIN(m.enviada_em) FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND COALESCE(m.cortesia,0)=0 AND m.enviada_em>COALESCE((SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=c.id),'') AND m.enviada_em>COALESCE((SELECT MAX(s.enviada_em) FROM msg_mensagem s WHERE s.conversa_id=c.id AND s.direcao='saida' AND COALESCE(s.por,'')<>'auto' AND COALESCE(s.automatica,0)=0 AND s.status IN ('enviada','entregue','lida')),'')) AS desde FROM msg_conversa c WHERE c.grupo=0 AND c.encerrada_em='' AND c.total>0 AND c.ult_entrada_em>=? ORDER BY c.ult_entrada_em LIMIT 200")
-    .bind(new Date(agoraMs - 3 * DIA_MS_).toISOString()).all()).results || [];
+  const rows = (await env.DB.prepare("SELECT c.id,c.canal,c.dono,c.dono_id,(SELECT MIN(m.enviada_em) FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND COALESCE(m.cortesia,0)=0 AND m.enviada_em>COALESCE((SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=c.id),'') AND m.enviada_em>COALESCE((SELECT MAX(s.enviada_em) FROM msg_mensagem s WHERE s.conversa_id=c.id AND s.direcao='saida' AND COALESCE(s.por,'')<>'auto' AND COALESCE(s.automatica,0)=0 AND s.status IN ('enviada','entregue','lida')),'')) AS desde FROM msg_conversa c WHERE c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND c.total>0 AND c.ult_dir='entrada' AND c.ult_entrada_em>=? ORDER BY c.ult_entrada_em LIMIT 100")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString()).all()).results || [];   // revisão 12/12: só quem tem a última palavra do cliente (sem varrer todas as conversas) e do último dia
   const tempo = calendarioGestor_(agoraMs - 4 * DIA_MS_, agoraMs, auto.expediente, auto.feriados), cacheAcesso = new Map(), em = new Date(agoraMs).toISOString();
   let escala = null, presentes = null, admins = null, avisos = 0;
   const canalNome = { whatsapp1: 'WhatsApp 1', whatsapp2: 'WhatsApp 2', instagram: 'Instagram' };
@@ -8192,7 +8201,7 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
     for (const f of AVISO_ESPERA_FAIXAS_) {
       if (min < f) continue;
       const r = await env.DB.prepare('INSERT OR IGNORE INTO msg_aviso_espera(conversa_id,rodada,faixa,em) VALUES(?,?,?,?)').bind(c.id, c.desde, f, em).run();
-      if (r.meta && r.meta.changes) novas.push(f);
+      if (r.meta && r.meta.changes && min < f + 5) novas.push(f);   // revisão 12/12: espera bem mais antiga (primeira execução, pane do cron, abertura da loja) só é marcada, sem aviso
     }
     if (!novas.length) continue;
     const faixa = Math.max(...novas);
@@ -8798,7 +8807,7 @@ export default {
       if (p === '/msg/equipe' && req.method === 'GET') {
         const r=await equipeAtendimento_(env,url),cod=r.cod||200;delete r.cod;
         // 10/12 (ritmo): placar do período junto da gaveta; se falhar, o resto da gaveta continua.
-        if(r.ok){const per=ritmoPeriodo_(url);try{r.ritmo=per?await ritmoAtendimento_(env,per.inicio,per.fim,''):null;}catch(e){r.ritmo={ok:false,erro:'Não consegui calcular o ritmo agora. Tente de novo.'};}}
+        if(r.ok){const per=ritmoPeriodo_(url);try{r.ritmo=per?await ritmoAtendimentoCache_(env,per.inicio,per.fim,''):null;}catch(e){r.ritmo={ok:false,erro:'Não consegui calcular o ritmo agora. Tente de novo.'};}}
         return J(r,cod);
       }
       if (p === '/msg/presenca-min' && req.method === 'POST') {
@@ -8811,7 +8820,7 @@ export default {
       if (p === '/msg/ritmo' && req.method === 'GET') {
         // 8.2 (10/12): quem vê métricas recebe todos; as demais pessoas só os próprios números (filtro no servidor).
         const per=ritmoPeriodo_(url);if(!per)return J({ok:false,erro:'Escolha um período de até 31 dias.'},400);
-        const todos=!!direitos.metricas,r=await ritmoAtendimento_(env,per.inicio,per.fim,todos?'':msgTelefone_(req.headers.get('X-TK-Whats')));
+        const todos=!!direitos.metricas,r=await ritmoAtendimentoCache_(env,per.inicio,per.fim,todos?'':msgTelefone_(req.headers.get('X-TK-Whats')));
         return J({ok:true,de:per.de,ate:per.ate,todos,ritmo:r});
       }
       if (p === '/msg/aviso-espera' && ['GET','POST'].includes(req.method)) {

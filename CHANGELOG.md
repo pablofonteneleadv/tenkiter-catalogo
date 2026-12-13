@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.15.0 — Ritmo do atendimento (placar e aviso de cliente esperando) e Esteira rápida ao voltar
+
+- **Esteira rápida ao voltar:** ao voltar para Hoje ou Fotos, a tela mostra na hora a cópia guardada no aparelho (mesma conta, mesmo dia) e confere com o servidor em paralelo. Antes esperava a conferência ao vivo (3–5 s). Se a sessão caiu, o acesso mudou ou virou o dia, a cópia é apagada e a tela abre do jeito normal; cópia de outra conta nunca aparece.
+- **Presença por minuto:** com a tela de Mensagens aberta e visível, o app registra um sinal por minuto (só minuto e se estava ativo; guardado 90 dias).
+- **Placar do período** (Equipe e atividade → No período, para quem vê métricas): por pessoa, tempo no app, tempo ativo, espera do cliente (metade até / 9 em 10 até), respostas com mais de 15 e de 60 min, rajadas e maior intervalo sem resposta com cliente esperando; e a fila por hora.
+- **Meu ritmo** (Mais): cada pessoa vê só os próprios números (filtro no servidor).
+- **Aviso de cliente esperando:** no expediente, cliente sem resposta há 10 min gera aviso no celular do responsável (ou de quem está na escala do online); aos 20 min, também do Admin total. Uma vez por rodada de espera; espera bem mais antiga (abertura da loja, primeira execução) não dispara aviso; com a loja cheia pausada, não avisa. Interruptor em Respostas automáticas (Admin total). O placar fica guardado 2 min para não pesar no banco.
+- Testes: `worker_ritmo_atendimento.js` 39 ok, `worker_esteira.js` 302 ok, `worker_mensagens_conversa.js` 559 ok; novos `mensagens_ritmo_ui.py` e `esteira_retomada_rapida_ui.py`.
+
 ## 8.14.1 — Textos certos no fim de semana e na loja cheia
 
 - **Fora do expediente:** o "Amanhã cedo" do texto padrão agora acompanha a próxima abertura: sábado depois das 18h vira "Na segunda cedo", de madrugada "Hoje às 7h30" e em feriado "No dia 26/12 cedo".

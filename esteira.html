@@ -3020,7 +3020,7 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
       if (copia) {
         validacao = copia;
         // Acesso revogado ou sessão vencida fecham para a entrada na hora (telaLogin apaga a cópia), mesmo no meio da pintura.
-        aoVivo = validar(abaIndicada, pedido);
+        aoVivo = validar(abaIndicada, pedido); aoVivo.catch(() => {});   // revisão 12/12: sem rejeição solta se a conferência cair
       } else validacao = await validar(abaIndicada, pedido);
       if (!mesmaConta(sessao)) return;
       if (!validacao.ok || !validacao.eu) return falha('Não consegui confirmar seu acesso à Esteira agora.', iniciarComSessao);
