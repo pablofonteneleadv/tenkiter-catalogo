@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.16.4 — Permissão "Disjuntor do online" dada no RH passa a valer
+
+- A permissão que libera "Loja cheia" e "Abrir/Fechar atendimento online" (msg_disjuntor) existe no RH 3.44, mas o Apps Script do catálogo (4.35), de onde o servidor das Mensagens lê os acessos, não a conhece. Resultado: só o Admin total conseguia usar os botões. Agora, quem não a recebeu do catálogo é conferido no RH (fonte oficial dos acessos), com a resposta guardada 5 min por sessão. Falha do RH não concede nada.
+- Testes: `worker_expediente.js` 87 ok (2 novos).
+
 ## 8.16.3 — Trocar de usuário apaga o que era da pessoa anterior; acesso novo vale em até 1 minuto
 
 - **Troca de usuário (pedido do Pablo, 13/12):** quando a conta muda no aparelho (Trocar no app, outro login), o site apaga o que ficou guardado da conta anterior (permissões, telas, listas e cópias das Mensagens e da Esteira) e recarrega do zero. Ficam só os dados do aparelho e o que ainda não foi enviado (fila offline, envios e registros pendentes). Vale no painel, na Esteira e na Equipe (`mensagens-troca-conta.js`).
