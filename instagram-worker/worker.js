@@ -4172,7 +4172,8 @@ async function gravarMensagem_(env, canal, m) {
   if (!saida && !m.grupo && canal !== 'instagram' && /^\d{10,15}$/.test(m.contato)) { try { if ((await cfgGet(env, 'contatos_auto')) === '1') await enfileirarContato_(env, canal, m.contato, m.nome); } catch (e) { /* o cadastro no Google é conforto: a mensagem já foi gravada */ } }
   m._conversaId = c.id; m._msgId = Number(r.meta.last_row_id) || 0;      // v7.40.9: para a resposta automática
   if(!saida && !m.grupo && (!retorno.cortesia||regras.notificarCortesia) && Date.parse(m.em)>Date.now()-300000){try{await mobileTables_(env);await env.DB.prepare('INSERT OR IGNORE INTO msg_push_outbox(mensagem,conversa,canal,chave,criado) VALUES(?,?,?,?,?)').bind(Number(r.meta.last_row_id),c.id,canal,crypto.randomUUID(),t).run();}catch(_){/* falha de aviso não interrompe o recebimento */}}
-  if (!saida && !m.grupo && m.fotoUrl) { try { await copiarFotoPerfil_(env, c.id, m.fotoUrl); } catch (e) { /* foto de perfil é conforto: a mensagem já foi gravada */ } }
+  if (!saida && !m.grupo && m.fotoUrl) { try { await copiarFotoPerfil_(env, c.id, m.fotoUrl); } catch (e) { try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal, res: 'erro', msg: String(e && e.message || e).slice(0, 120) })); } catch (_) {} } }
+  else if (!saida && !m.grupo && canal !== 'instagram') { try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal, res: 'sem_link' })); } catch (_) {} }   // 12/12: a Wafly não mandou senderPhoto (foto só para contatos ou oculta)
   return true;
 }
 /* 10/12/2026: foto de perfil do cliente (WhatsApp senderPhoto / Instagram sender.picture). O link do provedor vence, então
@@ -4186,8 +4187,9 @@ async function copiarFotoPerfil_(env, conversaId, url) {
   const antes = Date.parse(c.foto_em || '');
   if (c.foto_chave && antes > Date.now() - MSG_FOTO_VALIDADE_) return false;
   const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000), headers: { 'User-Agent': UA } });
-  if (!r.ok || !r.body) return false;
+  if (!r.ok || !r.body) { try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', res: 'http', codigo: r.status, host: new URL(url).hostname })); } catch (_) {} return false; }
   const mime = mimeLimpo_(r.headers.get('Content-Type'));
+  if (!/^image\//.test(mime)) { try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', res: 'tipo', mime: mime.slice(0, 40), host: new URL(url).hostname })); } catch (_) {} }
   if (!/^image\/(jpeg|png|webp|gif)$/.test(mime) || Number(r.headers.get('Content-Length') || 0) > MSG_FOTO_MAX_) { try { await r.body.cancel(); } catch (_) {} return false; }
   const reader = r.body.getReader(), partes = []; let total = 0;
   try { for (;;) { const x = await reader.read(); if (x.done) break; total += x.value.byteLength; if (total > MSG_FOTO_MAX_) { await reader.cancel(); return false; } partes.push(x.value); } } finally { reader.releaseLock(); }
@@ -5596,6 +5598,18 @@ export function somarMinutosUteis_(ms,minutos,expediente,feriados){
   }
   throw Error('Não há horário de atendimento disponível para esse prazo. Confira as configurações.');
 }
+/** 12/12: o texto padrão diz "Amanhã cedo"; no sábado à noite (domingo fechado) ou de madrugada isso ficava errado.
+ * Troca só esse trecho, conforme a próxima abertura ("amanhã às 7h30", "hoje às 7h30", "segunda às 7h30", "dia 25/12 às 7h30"). */
+export function quandoAbreTexto_(texto, abertura) {
+  const t = String(texto || ''), a = String(abertura || '');
+  if (!/Amanhã cedo/.test(t) || /^amanhã /.test(a)) return t;
+  const m = a.match(/^(.+?) às (\S+)$/); if (!m) return t;
+  const q = m[1], hora = m[2];
+  const novo = q === 'hoje' ? 'Hoje às ' + hora
+    : DIAS_SEMANA_.includes(q) ? ((q === 'sábado' || q === 'domingo') ? 'No ' : 'Na ') + q + ' cedo'
+    : /^dia /.test(q) ? 'No ' + q + ' cedo' : '';
+  return novo ? t.replace(/Amanhã cedo/g, novo) : t;
+}
 export function textoAbertura_(dias, diaSemana, minutos, dataIso) {
   const hora = Math.floor(minutos / 60) + 'h' + (minutos % 60 ? String(minutos % 60).padStart(2, '0') : '');
   const quando = dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : dias < 7 ? DIAS_SEMANA_[diaSemana] : 'dia ' + String(dataIso).slice(8, 10) + '/' + String(dataIso).slice(5, 7);
@@ -5677,7 +5691,7 @@ async function respostaAutomatica_(env, canal, m, cfgPronta) {
     if (!cfg.foraHorario.ligado) return null;
     const equipe = await env.DB.prepare("SELECT 1 AS x FROM msg_mensagem WHERE conversa_id=? AND direcao='saida' AND COALESCE(por,'')<>'auto' AND enviada_em>=? LIMIT 1").bind(conv, new Date(t - 30 * 60000).toISOString()).first();
     if (equipe) return null;                                                     // alguém da equipe está conversando agora: não interrompe com "loja fechada"
-    tipo = 'fora_horario'; periodo = h.abreEm || 'sem-abertura'; texto = cfg.foraHorario.texto.replace(/\{abertura\}/g, h.abertura);
+    tipo = 'fora_horario'; periodo = h.abreEm || 'sem-abertura'; texto = quandoAbreTexto_(cfg.foraHorario.texto.replace(/\{abertura\}/g, h.abertura), h.abertura);
   }
   const reserva = await env.DB.prepare('INSERT OR IGNORE INTO msg_auto_envio (conversa_id, tipo, periodo, em, res) VALUES (?,?,?,?,?)').bind(conv, tipo, periodo, agora(), 'enviando').run();
   if (!reserva.meta || reserva.meta.changes !== 1) return null;                 // já saiu (ou está saindo) neste período
@@ -5714,7 +5728,7 @@ async function enviarAutoTexto_(env, conv, texto) {
  * Retomar: sem aviso ou com aviso (só para quem recebeu o aviso da pausa ou escreveu durante ela; fila 'disjuntor_volta', uma vez).
  * Registro: msg_pausa (uma linha por pausa; GET /msg/pausas, só Admin total) e msg_pausa_conversa (marca "Atendido pela assistente"). */
 const DISJ_ERRO_ = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.';
-const DISJ_TEXTO_PADRAO_ = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Por aqui, por um tempinho, quem te responde é a assistente virtual da TENKiTER. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';
+const DISJ_TEXTO_PADRAO_ = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Assim que liberar, a gente te responde por aqui. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';   // 12/12: sem prometer assistente enquanto ela estiver desligada
 const DISJ_VOLTA_PADRAO_ = 'Oi! Voltamos 😊 Agora é com a gente — me conta como posso te ajudar?';
 const DISJ_POR_MINUTO_ = 5, DISJ_ALERTA_MS_ = 3 * 3600000, DISJ_FIM_EXPEDIENTE_MIN_ = 18 * 60;
 const DISJ_ESQUEMAS_ = new WeakSet();

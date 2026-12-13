@@ -1580,7 +1580,7 @@
     if (c.nome && !c.grupo && c.canal!=='instagram' && /^\d{10,15}$/.test(c.contato || '')) l3.appendChild(el('span', 'ms-fone', foneBonito_(c.contato)));
     if(busca.trim()||c.grupo)l3.appendChild(el('span','ms-situacao '+(c.grupo?'interno':c.encerrada_em?'encerrado':c.em_atendimento?'atendimento':'pendente'),c.grupo?'Grupo interno':c.encerrada_em?'Encerrado':c.em_atendimento?'Em atendimento':'Pendente'));
     if(c.dono){const dono=el('span','ms-dono-tag',c.dono);dono.setAttribute('aria-label','Responsável: '+c.dono);l3.appendChild(dono);}
-    if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Atendido pela assistente'));   // 10/12: Loja cheia
+    if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Avisado: loja cheia'));   // 10/12: Loja cheia
     if(!c.grupo&&c.relacionamento?.totalEventos>0){const h=el('span','ms-relacionamento-mini',rotuloRelacionamento_(c.relacionamento));h.title='Pontuação de relacionamento de 0 a 100. Cliente com vários canais conta uma vez (média dos canais). Veja os motivos dentro da conversa.';l3.appendChild(h);}
     if (Number(c.agenda_pendente) > 0) {
       const quantidade = Number(c.agenda_pendente);
@@ -2961,7 +2961,7 @@
     if (!c.grupo) { av.dataset.ms = 'ficha'; av.style.cursor = 'pointer'; }   // v7.40.14: nome/avatar abrem a ficha do cliente (o teclado usa o botão do nome)
     const q = botao('ms-quem', '', c.grupo ? 'pessoa' : 'ficha');q.setAttribute('aria-label',c.grupo?'Grupo '+rotuloContato(c):'Abrir a ficha do cliente '+rotuloContato(c));q.style.textAlign='left';q.style.background='transparent';q.appendChild(el('b', '', rotuloContato(c)));
     q.appendChild(el('span', '', NOME_CANAL[c.canal] + (c.grupo ? ' · grupo' : (/^\d{10,15}$/.test(c.contato) ? ' · ' + foneBonito_(c.contato) : ''))));
-    if (c.assistente && !c.grupo) q.appendChild(el('span', 'ms-assistente-tag', 'Atendido pela assistente'));   // 10/12: Loja cheia
+    if (c.assistente && !c.grupo) q.appendChild(el('span', 'ms-assistente-tag', 'Avisado: loja cheia'));   // 10/12: Loja cheia
     const mais = botao('ms-ico', '⋯', 'menu-conversa'); mais.id = 'ms-mais-conv'; mais.setAttribute('aria-label', 'Opções da conversa'); mais.setAttribute('aria-haspopup', 'dialog');
     cab.append(v,av,q);if(!c.grupo){const h=botao('ms-relacionamento-abrir',rotuloRelacionamento_(c.relacionamento),'relacionamento',{id:String(c.id)});h.setAttribute('aria-label','Ver histórico de relacionamento de '+rotuloContato(c));h.setAttribute('aria-haspopup','dialog');cab.appendChild(h);}cab.appendChild(mais);return cab;
   }

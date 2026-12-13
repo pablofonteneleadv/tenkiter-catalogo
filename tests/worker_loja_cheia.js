@@ -11,7 +11,7 @@ function d1() {
   const prep = (sql) => { const S = () => db.prepare(sql); let args = []; const o = { bind(...a) { args = a; return o; }, async all() { return { results: S().all(...args).map((x) => ({ ...x })) }; }, async first() { const r = S().get(...args); return r ? { ...r } : null; }, async run() { const r = S().run(...args); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, _run() { const r = S().run(...args); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; } }; return o; };
   return { prepare: prep, async batch(l) { db.exec('BEGIN'); const results = []; try { for (const st of l) results.push(st._run()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } return results; }, _db: db };
 }
-const TEXTO_PAUSA = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Por aqui, por um tempinho, quem te responde é a assistente virtual da TENKiTER. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';
+const TEXTO_PAUSA = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Assim que liberar, a gente te responde por aqui. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';
 const TEXTO_FORA = 'Oi! Nosso atendimento por aqui funciona das 7h30 às 18h. Amanhã cedo a gente te responde primeiro. Enquanto isso, veja as novidades: tenkitermodas.com.br';
 const ERRO_423 = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.';
 
@@ -69,6 +69,12 @@ const ERRO_423 = 'Atendimento online pausado pelo encarregado. Volte quando ele 
   chk('padrão: boas-vindas continuam desligadas', a.j.auto.boasVindas.ligado === false);
   await cliente('5588911000100', 'Oi, ainda tá aberto?');
   chk('fora do horário: sai com o texto exato', paraFone('5588911000100').length === 1 && paraFone('5588911000100')[0].message === TEXTO_FORA, wafly);
+  { const q = W.quandoAbreTexto_;   // 12/12: "Amanhã cedo" só quando a loja abre amanhã
+    chk('fora do horário: amanhã mantém o texto', q(TEXTO_FORA, 'amanhã às 7h30') === TEXTO_FORA);
+    chk('fora do horário: sábado à noite vira "Na segunda cedo"', q(TEXTO_FORA, 'segunda às 7h30').includes('Na segunda cedo a gente') && !q(TEXTO_FORA, 'segunda às 7h30').includes('Amanhã'));
+    chk('fora do horário: madrugada vira "Hoje às 7h30"', q(TEXTO_FORA, 'hoje às 7h30').includes('Hoje às 7h30 a gente'));
+    chk('fora do horário: feriado longo vira "No dia 26/12 cedo"', q(TEXTO_FORA, 'dia 26/12 às 7h30').includes('No dia 26/12 cedo'));
+    chk('fora do horário: texto próprio sem "Amanhã cedo" não muda', q('Volto já', 'segunda às 7h30') === 'Volto já'); }
   FIX += 2 * 3600000; await cliente('5588911000100', 'Alô?');                              // 21h30
   FIX = DataReal.parse('2026-12-09T09:00:00Z'); await cliente('5588911000100', 'Bom dia?');   // quarta 6h (mesma noite)
   chk('fora do horário: uma vez por conversa por noite', paraFone('5588911000100').length === 1, paraFone('5588911000100').length);
