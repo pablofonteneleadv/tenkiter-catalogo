@@ -331,6 +331,8 @@
         const tmp = el('span'); tmp.innerHTML = '<img class="ms-av-foto" alt="" decoding="async" ' + atribSrc(u) + '>';
         const img = tmp.firstElementChild;
         img.onload = () => { if (av.isConnected && !av.querySelector('.ms-av-foto')) av.appendChild(img); };
+        // 13/12: tocar na foto amplia (sem abrir a conversa por baixo)
+        img.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirLuz_('imagem', u); });
       }, () => { /* sem foto: ficam as iniciais */ });
     };
     if (obsPerfil_) obsPerfil_.observe(av); else av._fotoPerfil();
@@ -465,7 +467,7 @@
       .ms-conv { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: #fff; border: 0; border-bottom: 1px solid #f0ece2; padding: 10px 12px; min-height: 68px; cursor: pointer; font: inherit; box-sizing: border-box; }
       .ms-conv:hover, .ms-conv:focus-visible { background: #faf7f0; } .ms-conv[aria-current=true] { background: #f5efe0; }
       .ms-av { flex: none; width: 44px; height: 44px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; }
-      .ms-av { position: relative; overflow: hidden; } .ms-av > .ms-av-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+      .ms-av { position: relative; overflow: hidden; } .ms-av > .ms-av-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; cursor: zoom-in; }
       .ms-conv-corpo { flex: 1; min-width: 0; }
       .ms-conv .ms-l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
       .ms-conv .ms-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111; }
@@ -505,6 +507,15 @@
       .ms-compor.ms-pausado textarea { background: #f3f1ec; }
       .ms-assistente-tag { font-size: 0.72rem; font-weight: 600; color: #3b2a00; background: #fff6d6; border-radius: 8px; padding: 1px 6px; }
       .ms-disj-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .ms-disj-acoes .ms-btn { min-height: 44px; }
+      /* 13/12/2026: Atendimento online Aberto/Fechado (faixa, compositor e etiquetas da fila) */
+      .ms-onl { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; }
+      .ms-onl.fechado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fdecea; border: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; }
+      .ms-onl>div { flex: 1; min-width: 0; } .ms-onl b, .ms-onl span { display: block; } .ms-onl .ms-btn { min-height: 44px; flex: none; }
+      .ms-onl-conv { flex: 0 0 auto; padding: 8px 12px; background: #fdecea; border-bottom: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; font-weight: 600; }
+      .ms-onl-texto { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f5f1e8; white-space: pre-wrap; font-size: 0.9rem; }
+      .ms-onl-previa { margin: 8px 0 0; font-weight: 700; }
+      .ms-onl-tag { font-size: 0.72rem; font-weight: 700; color: #3b3a36; background: #ece8df; border-radius: 8px; padding: 1px 6px; }
+      .ms-onl-tag.urgente { color: #fff; background: #b42318; letter-spacing: 0.03em; }
       .ms-aviso { position: absolute; left: 12px; right: 12px; bottom: 88px; z-index: 7; margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff3cd; color: #5a4300; font-size: 0.85rem; box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
       .ms-aviso[hidden] { display: none; } .ms-aviso .ms-aviso-baixar { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; text-decoration: none; }
       /* v7.22: número ao lado do nome, mesma pessoa nos 2 WhatsApp, seleção e encerradas */
@@ -1040,7 +1051,8 @@
     [['Conversas','inicio','conversas'],['Funil','funil','funil'],['Com notas','inicio-notas','notas'],['Mais','menu-geral','mais']].forEach(([nome,acao,ico])=>{const b=botao('',nome,acao);b.prepend(iconeFluido_(ico));nav.appendChild(b);});
     const intro=el('div','ms-intro');intro.id='ms-intro';const resultados=el('span');resultados.id='ms-resultados';intro.append(resultados,botao('','Selecionar','selecionar'));
     const disjEl = el('div', 'ms-disj'); disjEl.id = 'ms-disjuntor'; disjEl.hidden = true;   // 10/12: Loja cheia
-    lat.append(topo, disjEl, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
+    const expEl = el('div', 'ms-onl'); expEl.id = 'ms-expediente'; expEl.hidden = true;   // 13/12: Atendimento online Aberto/Fechado
+    lat.append(topo, expEl, disjEl, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
     // v7.22: segurar o dedo numa conversa começa a seleção (como no WhatsApp)
     ul.addEventListener('pointerdown', (ev) => { const b = ev.target.closest('.ms-conv'); if (!b || selecao) return; clearTimeout(timerToque); toqueLongo = false; timerToque = setTimeout(() => { toqueLongo = true; iniciarSelecao_(Number(b.dataset.id)); if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { /* sem vibração */ } }, 550); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => ul.addEventListener(t, () => clearTimeout(timerToque)));
@@ -1267,7 +1279,7 @@
    * boas-vindas (msg_sistema), respostas automáticas/IA e as pausas do modo loja cheia (/msg/pausas: 404 = lista vazia).
    * Nunca mostra código. A lista anterior fica na tela enquanto o novo período carrega (sem texto provisório). */
   let autoDias_=1,autoSeq_=0;
-  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio'};
+  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online'};
   const AUTO_ESTADO_={enviado:'Enviada',erro:'Falhou',sem_confirmacao:'Sem confirmação do WhatsApp',enviando:'Enviando'};
   const AUTO_CANAL_={whatsapp1:'WhatsApp 1',whatsapp2:'WhatsApp 2',instagram:'Instagram'};
   async function abrirAutomaticos_(){
@@ -1276,12 +1288,12 @@
     const chips=el('div','ms-auto-dias');chips.setAttribute('role','group');chips.setAttribute('aria-label','Período');
     const lista=el('div','ms-auto-lista');lista.id='ms-auto-lista';
     [[1,'Hoje'],[7,'7 dias'],[30,'30 dias']].forEach(([d,rot])=>{const b=el('button','ms-chip',rot);b.type='button';b.dataset.dias=String(d);b.setAttribute('aria-pressed',String(d===autoDias_));b.addEventListener('click',()=>{if(autoDias_===d)return;autoDias_=d;chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));void carregarAutomaticos_(lista);});chips.appendChild(b);});
-    corpo.append(el('p','ms-dica','O que a loja enviou sozinha: códigos de senha, boas-vindas, respostas automáticas e as pausas do modo loja cheia. Os códigos nunca aparecem aqui.'),chips,lista);
+    corpo.append(el('p','ms-dica','O que a loja enviou sozinha: códigos de senha, boas-vindas, respostas automáticas, abertura e fechamento do online e as pausas do modo loja cheia. Os códigos nunca aparecem aqui.'),chips,lista);
     await carregarAutomaticos_(lista);
   }
   async function carregarAutomaticos_(lista){
     const meu=++autoSeq_,dias=autoDias_;lista.setAttribute('aria-busy','true');
-    const [r,p]=await Promise.all([worker_('/msg/sistema?dias='+dias),worker_('/msg/pausas?dias='+dias)]);
+    const [r,p,ex]=await Promise.all([worker_('/msg/sistema?dias='+dias),worker_('/msg/pausas?dias='+dias),worker_('/msg/expediente/historico')]);
     if(meu!==autoSeq_||!lista.isConnected)return;
     lista.removeAttribute('aria-busy');lista.textContent='';
     if(!r.ok){lista.appendChild(el('p','ms-auto-erro',r.erro||'Não consegui carregar os automáticos agora. Tente de novo.'));return;}
@@ -1292,6 +1304,8 @@
     secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||'Mensagem do sistema','WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
     secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
     const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
+    const turnos=ex&&ex.ok&&Array.isArray(ex.turnos)?ex.turnos:[];   // 13/12: Atendimento online Aberto/Fechado
+    secao('Abertura e fechamento',turnos,x=>item('Fechado'+(x.fechou_nome?' por '+x.fechou_nome:''),[x.abriu_em?'Aberto '+hora(x.abriu_em)+(x.abriu_nome?' por '+x.abriu_nome:''):'Ainda fechado',(Number(x.avisos_fecha)||0)+' avisos de fechamento',(Number(x.urgentes)||0)+' urgentes',(Number(x.noite)||0)+' escreveram fechado',(Number(x.retomadas)||0)+' "Bom dia!"'].join(' · '),x.fechou_em,'',false));
     secao('Pausas do modo loja cheia',pausas,x=>{const ini=x.inicio||x.em||x.desde,fim=x.fim||x.ate||'';return item(x.motivo?String(x.motivo):'Atendimento online pausado',[x.nome||x.por?'Por '+(x.nome||x.por):'',fim?'Voltou '+hora(fim):'Ainda pausado',x.avisados?x.avisados+' avisados'+(x.voltaram?', '+x.voltaram+' voltaram a falar':''):''].filter(Boolean).join(' · '),ini,'',false);});
   }
   function abrirMais_(){
@@ -1575,7 +1589,7 @@
     b.className = 'ms-conv' + (nova ? ' nova' : '')+(c.nome&&lista.some(x=>x.id!==c.id&&x.nome===c.nome&&x.contato!==c.contato)?' ms-homonimo':''); if (aberta && aberta.id === c.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     const marcada = !!(selecao && selecao.has(c.id));
     if (selecao) b.setAttribute('aria-pressed', String(marcada)); else b.removeAttribute('aria-pressed');
-    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', c.assistente ? 'A' : '', selecao ? (marcada ? 'S' : 's') : '', c.foto || ''].join('|');
+    const assinatura = [!!busca.trim(),c.em_atendimento,c.grupo,c.dono || '', JSON.stringify(c.relacionamento||null), (c.etiquetas || []).map((e) => e.id + e.nome + e.cor).join('|'), canal === 'todos' ? c.canal : '', c.nome, c.ultima_em, c.previa, c.nao_lidas, c.ult_dir, c.ult_status, espera ? Math.floor(Date.now() / 60000) : '', aberta && aberta.id === c.id, c.outro_id || '', c.encerrada_motivo || '', c.agenda_pendente || 0, c.agenda_proxima || '', c.assistente ? 'A' : '', selecao ? (marcada ? 'S' : 's') : '', c.foto || '', c.exp_prioridade || 0].join('|');
     if (li.dataset.ass === assinatura) return li;
     li.dataset.ass = assinatura; b.textContent = '';
     let av;
@@ -1592,6 +1606,7 @@
     if(busca.trim()||c.grupo)l3.appendChild(el('span','ms-situacao '+(c.grupo?'interno':c.encerrada_em?'encerrado':c.em_atendimento?'atendimento':'pendente'),c.grupo?'Grupo interno':c.encerrada_em?'Encerrado':c.em_atendimento?'Em atendimento':'Pendente'));
     if(c.dono){const dono=el('span','ms-dono-tag',c.dono);dono.setAttribute('aria-label','Responsável: '+c.dono);l3.appendChild(dono);}
     if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Avisado: loja cheia'));   // 10/12: Loja cheia
+    if(!c.grupo&&Number(c.exp_prioridade)>0)l3.prepend(el('span','ms-onl-tag'+(Number(c.exp_prioridade)===2?' urgente':''),Number(c.exp_prioridade)===2?'URGENTE':'Escreveu à noite'));   // 13/12: online fechado (some na primeira resposta da equipe)
     if(!c.grupo&&c.relacionamento?.totalEventos>0){const h=el('span','ms-relacionamento-mini',rotuloRelacionamento_(c.relacionamento));h.title='Pontuação de relacionamento de 0 a 100. Cliente com vários canais conta uma vez (média dos canais). Veja os motivos dentro da conversa.';l3.appendChild(h);}
     if (Number(c.agenda_pendente) > 0) {
       const quantidade = Number(c.agenda_pendente);
@@ -2156,8 +2171,9 @@
     const ordenados=[...blocos.values()].map(b=>b.sort((a,c)=>String(c.ultima_em).localeCompare(String(a.ultima_em))||c.id-a.id)).sort((a,b)=>String(b[0].ultima_em).localeCompare(String(a[0].ultima_em))||b[0].id-a[0].id);
     const dividida=!busca.trim()&&visualLista_()==='dividida'&&filtro!=='encerradas'&&abaAtiva_!=='encerrados';
     /* T8.5 (10/12/2026): em "Aguardando equipe" quem espera há mais tempo vem primeiro (as outras seções não mudam). */
-    const esperaDesde_=c=>Date.parse(c.ult_entrada_em||c.ultima_em)||Infinity,esperaBloco_=b=>Math.min(...b.filter(aguardaResposta_).map(esperaDesde_));
-    const secoes=dividida?[['Aguardando equipe',ordenados.filter(b=>b.some(aguardaResposta_)).sort((a,b)=>esperaBloco_(a)-esperaBloco_(b))],['Demais conversas',ordenados.filter(b=>!b.some(aguardaResposta_))]]:[['',ordenados]];
+    /* 13/12/2026: antes, quem escreveu "urgente" com o online fechado e depois quem escreveu com ele fechado (até a primeira resposta da equipe). */
+    const esperaDesde_=c=>Date.parse(c.ult_entrada_em||c.ultima_em)||Infinity,esperaBloco_=b=>Math.min(...b.filter(aguardaResposta_).map(esperaDesde_)),prioBloco_=b=>Math.max(0,...b.filter(aguardaResposta_).map(c=>Number(c.exp_prioridade)||0));
+    const secoes=dividida?[['Aguardando equipe',ordenados.filter(b=>b.some(aguardaResposta_)).sort((a,b)=>prioBloco_(b)-prioBloco_(a)||esperaBloco_(a)-esperaBloco_(b))],['Demais conversas',ordenados.filter(b=>!b.some(aguardaResposta_))]]:[['',ordenados]];
     for(const [titulo,bs]of secoes){
       if(titulo&&bs.length){const li=el('li','ms-lista-secao'),h=el('h3','',titulo);h.appendChild(el('small','',' · '+bs.length));li.appendChild(h);ul.insertBefore(li,ref);}
       const aguardando=titulo==='Aguardando equipe';
@@ -3603,6 +3619,7 @@
   }
   async function enviar(reenvio) {
     if (disj_ && disj_.ligado) { aviso_(ERRO_PAUSA_); return; }   // 10/12: Loja cheia (o servidor também recusa)
+    if (expBloqueia_()) { aviso_(ERRO_FECHADO_); return; }   // 13/12: online fechado — só conversa individual (o servidor também recusa)
     if (!fila) { aviso_('Atualize a página para enviar.'); return; }
     if (cacheConversa) { aviso_('Aguarde atualizar a conversa para responder.'); return; }
     if (reenvio) {       // "Tentar de novo": a mesma chave, o servidor não duplica
@@ -3944,6 +3961,7 @@
     r.mensagens.forEach((m) => { if (typeof m.id === 'number' && m.id > ultIdSrv) ultIdSrv = m.id; });
     if (r.saude) pintarSaude_(r.saude);
     if (r.disjuntor) aplicarDisjuntor_(r.disjuntor);
+    if (r.expediente) aplicarExpediente_(r.expediente);   // 13/12: Atendimento online Aberto/Fechado
     contagens = r.contagens || contagens; desenharAbas(); desenharFiltros(); selarBotao();
     if(busca.trim())for(const c of r.conversas){const atual=lista.find(x=>x.id===c.id);if(atual)Object.assign(atual,c);}
     /* v7.71.0: a mensagem nova aparece na conversa aberta sem esperar a lista inteira recarregar (a lista atualiza em paralelo). */
@@ -4516,6 +4534,7 @@
     escopoAtendimento_='todos';vista = 'lista'; $('ms-app').dataset.vista = 'lista'; ajustarViewport();
     $('ms-extra').textContent = 'Carregando…';
     if (!disj_) aplicarDisjuntor_(disjGuardado_()); pintarDisjuntor_(); atualizarDisjuntor_();   // 10/12: Loja cheia — o último estado deste aparelho primeiro, o servidor confirma
+    if (!exp_) aplicarExpediente_(expGuardado_()); pintarExpediente_(); atualizarExpediente_();   // 13/12: Atendimento online — idem
     await recarregar(); ligarAoVivo();
     const f = $('ms-fechar'); if (f && larga()) f.focus();
   }
@@ -4552,13 +4571,13 @@
     try { window.dispatchEvent(new CustomEvent('tk:loja-cheia', { detail: d })); } catch (_) { /* navegador antigo */ }
   }
   async function atualizarDisjuntor_() { const r = await worker_('/msg/disjuntor', 'GET'); if (r && r.ok && r.disjuntor) aplicarDisjuntor_(r.disjuntor); return disj_; }
-  function travarCompositor_(form, ligado) {
+  function travarCompositor_(form, ligado, idFaixa, dica) {
     if (!form) return;
     const ta = form.querySelector('#ms-texto'), bt = form.querySelector('#ms-enviar');
     if (ligado) {
       form.classList.add('ms-pausado'); form.dataset.pausado = '1';
       form.querySelectorAll('button,textarea').forEach((x) => { x.disabled = true; });
-      if (ta) { ta.placeholder = 'Online pausado'; ta.setAttribute('aria-describedby', 'ms-disj-conv'); }
+      if (ta) { ta.placeholder = dica || 'Online pausado'; ta.setAttribute('aria-describedby', idFaixa || 'ms-disj-conv'); }
     } else if (form.dataset.pausado) {
       delete form.dataset.pausado; form.classList.remove('ms-pausado');
       form.querySelectorAll('button,textarea').forEach((x) => { if (x !== bt) x.disabled = false; });
@@ -4582,13 +4601,23 @@
         f.hidden = false;
       } else f.hidden = true;
     }
-    const cv = $('ms-conversa'); if (!cv) return;
-    let fx = cv.querySelector('.ms-disj-conv');
-    if (d.ligado && cv.querySelector('.ms-compor')) {
-      if (!fx) { fx = el('div', 'ms-disj-conv'); fx.id = 'ms-disj-conv'; fx.setAttribute('role', 'status'); const cab = cv.querySelector('.ms-cab'); if (cab) cab.after(fx); else cv.prepend(fx); }
-      if (fx.textContent !== disjFrase_(d)) fx.textContent = disjFrase_(d);
-    } else if (fx) fx.remove();
-    travarCompositor_(cv.querySelector('.ms-compor'), !!d.ligado);
+    pintarTravas_();
+  }
+  /** Faixa dentro da conversa e compositor: loja cheia trava tudo; online fechado trava só conversa individual (grupo e Admin total livres). */
+  function pintarTravas_() {
+    const d = disj_ || { ligado: false }, cv = $('ms-conversa'); if (!cv) return;
+    const compor = cv.querySelector('.ms-compor'), cab = cv.querySelector('.ms-cab');
+    const faixa = (cls, id, mostrar, texto) => {
+      let fx = cv.querySelector('.' + cls);
+      if (mostrar && compor) {
+        if (!fx) { fx = el('div', cls); fx.id = id; fx.setAttribute('role', 'status'); if (cab) cab.after(fx); else cv.prepend(fx); }
+        if (fx.textContent !== texto) fx.textContent = texto;
+      } else if (fx) fx.remove();
+    };
+    const fechado = expBloqueia_();
+    faixa('ms-disj-conv', 'ms-disj-conv', !!d.ligado, d.ligado ? disjFrase_(d) : '');
+    faixa('ms-onl-conv', 'ms-onl-conv', fechado && !d.ligado, ERRO_FECHADO_);
+    travarCompositor_(compor, !!d.ligado || fechado, d.ligado ? 'ms-disj-conv' : 'ms-onl-conv', d.ligado ? 'Online pausado' : 'Atendimento online fechado');
   }
   function abrirLigar_() {
     const d = disj_ || {};
@@ -4627,6 +4656,92 @@
     sem.addEventListener('click', () => retomar(false)); com.addEventListener('click', () => retomar(true));
     com.focus();
   }
+  /* ---------- 13/12/2026: Atendimento online Aberto / Fechado ----------
+   * Estado vem do servidor (GET /msg/expediente e o campo `expediente` de /msg/novidades); quem pode abrir/fechar é decidido lá (podeAlternar).
+   * Fechado: faixa para todos; compositor de conversa INDIVIDUAL travado (grupos e Admin total livres; o servidor também recusa com 423).
+   * Sem troca ao carregar: o último estado desta conta neste aparelho pinta primeiro; só redesenha se mudou. */
+  const ERRO_FECHADO_ = 'Atendimento online fechado. Ele reabre quando o encarregado abrir.';
+  const EXP_CHAVE_ = 'tk_exp_v1:';
+  let exp_ = null;
+  function expGuardado_() { const w = contaSessao_(typeof getSessao === 'function' && getSessao()); if (!w) return null; try { return JSON.parse(localStorage.getItem(EXP_CHAVE_ + w) || 'null'); } catch (_) { return null; } }
+  function expFrase_(d) { return 'Atendimento online fechado' + (d.nome ? ' por ' + d.nome : '') + (d.desde ? ' às ' + horaCurta_(d.desde) : ''); }
+  function expBloqueia_() { const d = exp_; return !!(d && d.aberto === false && !d.liberado && aberta && !Number(aberta.grupo)); }
+  function aplicarExpediente_(d) {
+    if (!d || typeof d !== 'object') return;
+    if (JSON.stringify(d) === JSON.stringify(exp_)) return;
+    exp_ = d; const w = contaSessao_(typeof getSessao === 'function' && getSessao());
+    if (w) { try { localStorage.setItem(EXP_CHAVE_ + w, JSON.stringify(d)); } catch (_) { /* sem armazenamento: só não guarda */ } }
+    pintarExpediente_();
+    try { window.dispatchEvent(new CustomEvent('tk:expediente', { detail: d })); } catch (_) { /* navegador antigo */ }
+  }
+  async function atualizarExpediente_() { const r = await worker_('/msg/expediente', 'GET'); if (r && r.ok && r.expediente) aplicarExpediente_(r.expediente); return exp_; }
+  function pintarExpediente_() {
+    const d = exp_ || { aberto: true }, f = $('ms-expediente');
+    if (f) {
+      f.textContent = ''; f.className = 'ms-onl' + (d.aberto === false ? ' fechado' : '');
+      if (d.aberto === false) {
+        f.setAttribute('role', 'status');
+        const t = el('div'); t.append(el('b', '', expFrase_(d)), el('span', '', d.liberado ? 'Você é Admin total: pode responder normalmente.' : 'Só os grupos continuam liberados até abrir de novo.'));
+        f.appendChild(t);
+        if (d.podeAlternar) { const b = botao('ms-btn prim', 'Abrir atendimento online', null); b.id = 'ms-onl-abrir'; b.addEventListener('click', abrirOnline_); f.appendChild(b); }
+        f.hidden = false;
+      } else if (d.podeAlternar) {
+        f.removeAttribute('role');
+        const b = botao('ms-btn', 'Fechar atendimento online', null); b.id = 'ms-onl-fechar'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', abrirFechar_); f.appendChild(b);
+        f.hidden = false;
+      } else f.hidden = true;
+    }
+    pintarTravas_();
+  }
+  const clientesTxt_ = (n) => n === 1 ? '1 cliente' : n + ' clientes';
+  async function abrirFechar_() {
+    const d0 = exp_ || {};
+    if (!d0.podeAlternar) { aviso_('Só o encarregado da loja fecha o atendimento online.'); return; }
+    const b0 = $('ms-onl-fechar'); if (b0) b0.disabled = true;
+    const r0 = await worker_('/msg/expediente?previa=1', 'GET');   // a conta vem antes de abrir a janela (nada provisório na tela)
+    if (b0) b0.disabled = false;
+    if (!r0 || !r0.ok || !r0.expediente) { aviso_((r0 && r0.erro) || 'Não consegui contar as clientes agora. Tente de novo.'); return; }
+    const d = r0.expediente;
+    if (d.aberto === false) { const { previaFechar, ...estado } = d; void previaFechar; aplicarExpediente_(estado); aviso_('O atendimento online já está fechado.'); return; }
+    const n = Number(d.previaFechar) || 0;
+    const gav = gaveta_('Fechar atendimento online'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
+    corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder as conversas individuais até abrir de novo; os grupos continuam. Quem escreveu hoje e ainda espera resposta recebe este aviso (uma vez por dia):'));
+    let ta = null;
+    if (d.textoEditavel) { ta = el('textarea', 'ms-copia'); ta.id = 'ms-onl-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoFecha || ''; ta.setAttribute('aria-label', 'Aviso de fechamento para as clientes'); corpo.appendChild(ta); }
+    else { const q = el('p', 'ms-onl-texto', d.textoFecha || ''); q.id = 'ms-onl-texto'; corpo.appendChild(q); }
+    const prev = el('p', 'ms-onl-previa', n ? clientesTxt_(n) + (n === 1 ? ' vai receber o aviso.' : ' vão receber o aviso.') : 'Nenhuma cliente vai receber o aviso agora.'); prev.id = 'ms-onl-previa'; corpo.appendChild(prev);
+    const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Fechar atendimento online', null); b.id = 'ms-onl-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
+    b.addEventListener('click', async () => {
+      if (!confirm('Fechar o atendimento online agora? A equipe não responde as conversas individuais até abrir de novo' + (n ? ', e ' + clientesTxt_(n) + (n === 1 ? ' recebe' : ' recebem') + ' o aviso de fechamento.' : '.'))) return;
+      b.disabled = true;
+      const corpoPost = { acao: 'fechar' }; if (ta) corpoPost.texto = ta.value.trim();
+      const r = await worker_('/msg/expediente', 'POST', corpoPost);
+      b.disabled = false;
+      if (r && r.expediente) aplicarExpediente_(r.expediente);
+      if (!r.ok) { aviso_(r.erro || 'Não foi possível fechar agora. Tente de novo.'); if (r.expediente && r.expediente.aberto === false) fecharGaveta_(); return; }
+      fecharGaveta_();
+      aviso_(r.jaFechado ? (r.aviso || 'O atendimento online já estava fechado.') : 'Atendimento online fechado.' + (r.enfileirados ? ' ' + clientesTxt_(r.enfileirados) + (r.enfileirados === 1 ? ' recebe' : ' recebem') + ' o aviso aos poucos.' : '') + (r.lojaCheiaEncerrada ? ' A loja cheia foi encerrada.' : ''));
+    });
+    (ta || b).focus();
+  }
+  async function abrirOnline_() {
+    const d0 = exp_ || {};
+    if (!d0.podeAlternar) { aviso_('Só o encarregado da loja abre o atendimento online.'); return; }
+    if (!confirm('Abrir o atendimento online agora? A equipe volta a responder, e quem recebeu o aviso de fechamento (e não escreveu depois) recebe "Bom dia! Já estamos à disposição 😊 Podemos continuar seu atendimento?".')) return;
+    const b = $('ms-onl-abrir'); if (b) b.disabled = true;
+    const r = await worker_('/msg/expediente', 'POST', { acao: 'abrir' });
+    if (b && b.isConnected) b.disabled = false;
+    if (r && r.expediente) aplicarExpediente_(r.expediente);
+    if (!r.ok) { aviso_(r.erro || 'Não foi possível abrir agora. Tente de novo.'); return; }
+    aviso_(r.jaAberto ? (r.aviso || 'O atendimento online já estava aberto.') : 'Atendimento online aberto.' + (r.retomadas ? ' ' + clientesTxt_(r.retomadas) + (r.retomadas === 1 ? ' recebe' : ' recebem') + ' o "Bom dia!" aos poucos.' : ''));
+    const f = $('ms-expediente'); const alvo = f && f.querySelector('button'); if (alvo) alvo.focus();
+  }
+  window.TKExpediente = {
+    estado: () => exp_ || expGuardado_(),
+    aplicar: aplicarExpediente_,
+    atualizar: async () => { if (!podeGerir()) return null; return atualizarExpediente_(); },
+    abrir: async (acao) => { if (!podeGerir()) { TKAviso.aviso('Sua conta não tem acesso a Mensagens.'); return; } await abrir(); await atualizarExpediente_(); (acao === 'abrir' ? abrirOnline_ : abrirFechar_)(); }
+  };
   // Gestão (Passagem de turno): o mesmo fluxo, aberto por cima das Mensagens.
   window.TKLojaCheia = {
     estado: () => disj_ || disjGuardado_(),

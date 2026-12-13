@@ -1704,7 +1704,7 @@ function d1() {
   const presIns=(u,n,ms)=>DB.prepare('INSERT INTO msg_presenca(usuario,nome,em,conversa_id) VALUES(?,?,?,0)').bind(u,n,new Date(ms).toISOString()).run();
   await presIns('5588911110001','Rita Antiga',Date.now()-20*86400000);
   await presIns('5588911111234','Iara',Date.now()-30000);
-  await presIns('5588922225678','Iara',Date.now()-60*60000);
+  await presIns('5588922225678','Iara',Math.max(Date.now()-60*60000,Date.parse(hojeF+'T00:00:30-03:00')));   // 13/12: perto da meia-noite, 1 h atrás já era ontem
   const eqH=(await A('GET','/msg/equipe?de='+hojeF+'&ate='+hojeF)).j;
   chk('equipe Hoje não mostra presença de semanas atrás',eqH.ok&&!eqH.presencas.some(p=>p.usuario==='5588911110001'),eqH.presencas);
   chk('equipe Hoje mostra quem está on-line como agora',eqH.presencas.some(p=>p.usuario==='5588911111234'&&p.online===true));
@@ -1766,7 +1766,7 @@ function d1() {
       await DB.prepare("UPDATE msg_conversa SET foto_em='',ult_entrada_em=? WHERE contato='5588977000007'").bind(new Date().toISOString()).run();
       let r1={fotos:0};for(let i=0;i<80&&!pedidosW.some(x=>x.includes('5588977000007'));i++)r1=await W.fotosWaflyCron_(env);   // 4 por minuto: roda até chegar a vez dela
       const c7=await conv('5588977000007');
-      chk('foto: cron busca pela API da Wafly e guarda no R2',r1.fotos>=1&&c7.foto_chave==='msg/perfil/'+c7.id+'.jpg'&&pedidosW.some(x=>x.includes('/profile-picture?phone=5588977000007')),{r1,c7,pedidosW});
+      chk('foto: cron busca pela API da Wafly e guarda no R2',r1.fotos>=1&&c7.foto_chave==='msg/perfil/'+c7.id+'.jpg'&&pedidosW.some(x=>x.includes('/chats/5588977000007')),{r1,c7,pedidosW});
       const n1=pedidosW.length;await W.fotosWaflyCron_(env);
       chk('foto: quem já tem foto ou tentou hoje não é pedido de novo',!pedidosW.slice(n1).some(x=>x.includes('5588977000007')),pedidosW.slice(n1));
       await DB.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_foto_wafly','0')").run();
