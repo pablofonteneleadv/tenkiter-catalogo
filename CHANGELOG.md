@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.1 — Vídeo enviado pelo site volta a abrir no WhatsApp do cliente
+
+- Vídeo gravado no celular vem com o índice no fim do arquivo; enviado pela Wafly, o WhatsApp do cliente mostrava "algo errado com o arquivo de vídeo". Agora o servidor reorganiza o MP4 ao receber o anexo (índice antes dos dados e posições corrigidas), sem recodificar nem mudar a qualidade. Conferido com o vídeo real de 13/12: mesmos quadros e som (MD5 dos fluxos igual).
+- Vídeos enviados antes da correção continuam com o arquivo antigo: para reenviar, anexe o vídeo de novo.
+- Testes: `worker_mensagens_conversa.js` 567 ok (4 novos do vídeo).
+
 ## 8.16.0 — Atendimento online Aberto / Fechado e foto do cliente ampliada
 
 - **Abrir e fechar o atendimento online** (Encarregado e Admin total, como a loja cheia; conferido no servidor). **Publicado desligado** (pedido do Pablo, 13/12): o botão não aparece, ninguém abre/fecha e nenhum alerta sai até liberar (cfg `msg_expediente_ativo = 1`). Sem uso, continua aberto como hoje.

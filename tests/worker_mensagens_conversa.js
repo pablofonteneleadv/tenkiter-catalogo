@@ -1716,6 +1716,22 @@ function d1() {
   await DB.prepare('UPDATE msg_presenca SET em=? WHERE usuario=?').bind(new Date(Date.now()-40*86400000).toISOString(),'5588911110001').run();
   chk('presença de 40 dias atrás fica fora até do filtro de 30 dias',!(await A('GET','/msg/equipe?de='+ha30+'&ate='+hojeF)).j.presencas.some(p=>p.usuario==='5588911110001'));
   globalThis.fetch=fetchPerfil;
+  // ---- 13/12: vídeo do celular com o índice no fim é reorganizado (moov antes do mdat, offsets corrigidos) ----
+  {
+    const cx=(t,corpo)=>{const b=Buffer.alloc(8+corpo.length);b.writeUInt32BE(8+corpo.length,0);b.write(t,4,'latin1');corpo.copy(b,8);return b;};
+    const ftyp=cx('ftyp',Buffer.from('isom    isommp42','latin1')),dados=Buffer.from('AMOSTRA-DE-VIDEO'),mdat=cx('mdat',dados);
+    const stcoCorpo=Buffer.alloc(12);stcoCorpo.writeUInt32BE(1,4);stcoCorpo.writeUInt32BE(ftyp.length+8,8);   // offset original da amostra
+    const moov=cx('moov',cx('trak',cx('mdia',cx('minf',cx('stbl',cx('stco',stcoCorpo))))));
+    const orig=Buffer.concat([ftyp,mdat,moov]);
+    const fs_=Buffer.from(W.mp4Faststart_(orig.buffer.slice(orig.byteOffset,orig.byteOffset+orig.length)));
+    const posMoov=fs_.indexOf('moov'),posMdat=fs_.indexOf('mdat'),off=fs_.readUInt32BE(fs_.indexOf('stco')+12);
+    chk('vídeo: índice (moov) vai para antes dos dados, mesmo tamanho',fs_.length===orig.length&&posMoov>0&&posMoov<posMdat);
+    chk('vídeo: offset da amostra corrigido aponta para os mesmos bytes',fs_.slice(off,off+dados.length).equals(dados),off);
+    const de_novo=Buffer.from(W.mp4Faststart_(fs_.buffer.slice(fs_.byteOffset,fs_.byteOffset+fs_.length)));
+    chk('vídeo: arquivo já organizado não muda',de_novo.equals(fs_));
+    const ruim=Buffer.concat([ftyp,mdat,Buffer.from([0,0,0,99,1,2])]);
+    chk('vídeo: arquivo estranho volta como veio',Buffer.from(W.mp4Faststart_(ruim.buffer.slice(ruim.byteOffset,ruim.byteOffset+ruim.length))).equals(ruim));
+  }
   // ---- 10/12: foto de perfil do cliente (WhatsApp senderPhoto; link vence, cópia privada no R2 a cada 7 dias) ----
   {
     const fetchFoto=globalThis.fetch;let fotoPedidos=[];
