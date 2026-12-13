@@ -425,7 +425,9 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
     const rolagem = Math.round(window.scrollY);
     const em = Math.min(...leituras.map(([,dados])=>leituraEm.get(dados)||0));
     if(!em || Date.now()-em>=1200000)return;
-    const item = { aba, em, dia:diaTela, acesso:acessoTela, admin:!!EU.admin, conferencia:conferenciaAberta?.ler(),
+    // Nome e "gestor de fotos" deixam a volta pintar a cópia antes da conferência ao vivo (iniciar).
+    const eu = {nome:String(EU.nome||''), ...(typeof EU.gestorFotos === 'boolean' ? {gestorFotos:EU.gestorFotos} : {})};
+    const item = { aba, em, dia:diaTela, acesso:acessoTela, admin:!!EU.admin, eu, conferencia:conferenciaAberta?.ler(),
       filtro:CAIXA_VER, rolagem, campos, selecao, aberto, porPagina, caixaPaginas, leituras };
     // Limita a cópia à aba autorizada. Exclui credenciais e referências a arquivos
     // locais. Os identificadores operacionais da equipe e as miniaturas permanecem.
@@ -2949,6 +2951,20 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
     $('quem').textContent = EU.nome || ''; if (window.TKConta && TKConta.nomeTopo) TKConta.nomeTopo(EU.nome || '');
     desenharAbas();
   }
+  /** Cópia guardada que pode ser pintada antes da conferência ao vivo: mesma aba, de hoje, com o acesso, o Admin total
+   *  e o nome gravados, e leituras da aba todas do mesmo acesso, dia e revisão. Devolve o acesso provisório da cópia. */
+  function copiaDaVolta(s, aba) {
+    if (!s || s.aba !== aba || s.dia !== diaLoja() || !s.acesso || typeof s.admin !== 'boolean' ||
+        !Array.isArray(s.leituras) || !s.leituras.length) return null;
+    // Cópias anteriores já guardavam a identidade na resposta da própria aba.
+    const eu = s.eu || s.leituras.find(item => item?.[0] === baseLeitura[aba])?.[1]?.eu;
+    if (typeof eu?.nome !== 'string' || aba === 'fotos' && typeof eu.gestorFotos !== 'boolean') return null;
+    const revisoes = new Set(s.leituras.map(([rota, d]) =>
+      rotaDaAba(rota, aba) && d?.ok && d.acesso === s.acesso && d.diaRevisao === s.dia ? d.revisao : null));
+    const [revisao] = revisoes;
+    if (revisoes.size !== 1 || !revisao) return null;
+    return {ok:true, eu:{admin:s.admin, nome:eu.nome, gestorFotos:eu.gestorFotos}, acesso:s.acesso, data:s.dia, revisao};
+  }
   /** A busca começada no <head> só serve para a mesma conta, recente e uma única vez. */
   function primeirosAntecipados() {
     const pre = window.__esteiraPre, s = getSessao();
@@ -2964,23 +2980,54 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
     const leitura = retomada.ler(sessao);
     const dica = await retomada.ultimaAba(sessao);
     if (!mesmaConta(sessao)) return;
-    const validar = async aba => {
-      const r = await srvRede('/esteira/sincronizar?aba='+aba);
+    const validar = async (aba, pedido) => {
+      const r = await (pedido || srvRede('/esteira/sincronizar?aba='+aba));
       if (mesmaConta(sessao) && (r.exigeLogin || r.acessoRevogado)) telaLogin(r.erro);
+      return r;
+    };
+    // A conferência ao vivo chegou depois da cópia já pintada: segue igual, recarrega com dados novos ou fecha para a entrada.
+    const confirmarCopia = async () => {
+      const r = await aoVivo, copia = validacao;
+      if (!mesmaConta(sessao)) return null;   // sessão vencida ou acesso revogado: validar já abriu a entrada e apagou a cópia
+      if (!r.ok || !r.eu) {
+        fluidez.semRede(ABA, 'Não consegui confirmar seu acesso agora. As informações anteriores continuam visíveis.');
+        return null;
+      }
+      if (r.acesso !== copia.acesso || r.data !== copia.data || !!r.eu.admin !== copia.eu.admin ||
+          typeof copia.eu.gestorFotos === 'boolean' && !!r.eu.gestorFotos !== copia.eu.gestorFotos) {
+        apagarDadosDaSessao(sessao);   // apaga também a cópia do aparelho
+        if (telaAdmin(ABA) && !r.eu.admin) ABA = 'hoje';
+        if (!r.eu.gestorFotos) CAIXA_VER = 'novas';
+        confirmarAcesso(r);
+        await abrirAba();
+        return null;
+      }
+      confirmarAcesso(r);
       return r;
     };
     const abaIndicada = Object.hasOwn(baseLeitura,dica?.aba) ? dica.aba : null;
     // Snapshots antigos continuam legíveis, inclusive antes da primeira gravação da dica.
     const leituraComPrazo = naHora(leitura, abaIndicada ? 5000 : 1500);
-    let validacao, versaoNavegavel;
+    let validacao, versaoNavegavel, aoVivo = null;
     if (abaIndicada) {
-      validacao = await validar(abaIndicada);
+      const pedido = srvRede('/esteira/sincronizar?aba='+abaIndicada);
+      // v8.12.x: a conferência ao vivo leva ~3 s. Se a cópia guardada desta conta (a chave do aparelho é a própria sessão),
+      // de hoje e desta aba chegar antes, ela é pintada já, com o acesso gravado nela; a conferência segue em paralelo e
+      // decide depois (confirmarCopia). As outras abas continuam esperando a conferência.
+      const copia = !['hoje','fotos'].includes(abaIndicada) ? null :
+        copiaDaVolta(await Promise.race([leituraComPrazo, pedido.then(() => null)]), abaIndicada);
+      if (!mesmaConta(sessao)) return;
+      if (copia) {
+        validacao = copia;
+        // Acesso revogado ou sessão vencida fecham para a entrada na hora (telaLogin apaga a cópia), mesmo no meio da pintura.
+        aoVivo = validar(abaIndicada, pedido);
+      } else validacao = await validar(abaIndicada, pedido);
       if (!mesmaConta(sessao)) return;
       if (!validacao.ok || !validacao.eu) return falha('Não consegui confirmar seu acesso à Esteira agora.', iniciarComSessao);
       if (!telaAdmin(abaIndicada) || validacao.eu.admin) {
         ABA = abaIndicada;
         app.dataset.tela = abaIndicada;
-        app.replaceChildren(el('div', 'card', 'Carregando a aba…'));
+        if (!copia) app.replaceChildren(el('div', 'card', 'Carregando a aba…'));
         if (abaIndicada === 'fotos' && validacao.eu.gestorFotos && ['novas','usadas','descartadas'].includes(dica.filtro)) {
           CAIXA_VER = dica.filtro;
         }
@@ -3025,10 +3072,11 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
           if (!completa || mudou && !local?.selecao?.length) {
             // v7.85.0: na volta do cadastro a lista mudou (fotos usadas); a Caixa vem nova, mas a rolagem volta onde a pessoa estava.
             rolagemVolta = autorizado && Number(local.rolagem) > 0 ? Number(local.rolagem) : null;
-            return abrirAba();
+            await abrirAba();
+            return aoVivo && confirmarCopia();
           }
         }
-        if (!dados.size) return abrirAba();
+        if (!dados.size) { await abrirAba(); return aoVivo && confirmarCopia(); }
         // A cópia confirmada alimenta também as próximas trocas de aba,
         // mantendo o horário original da leitura para a expiração em memória.
         if (r.revisao && [...dados.values()].every(d => d.revisao === r.revisao)) {
@@ -3045,9 +3093,10 @@ window.__esteiraPre={url:u,whats:s.whatsapp,sessao:s.sessao,em:Date.now(),p:fetc
             medirTela('retomada',aba);
           }
         } finally { if (contextoRecuperado===restaurada) contextoRecuperado=null; }
-        if (!mesmaConta(sessao) || ABA!==aba) return;
+        const real = aoVivo ? await confirmarCopia() : r;
+        if (!real || !mesmaConta(sessao) || ABA!==aba) return;
         ultimaLeitura.set(aba,local.em);
-        if (mudouRevisao(aba,r.revisao) && !conferenciaAberta) {
+        if (mudouRevisao(aba,real.revisao) && !conferenciaAberta) {
           for (const [rota] of leiturasTela) if (rotaDaAba(rota,aba)) leiturasTela.delete(rota);
           fluidez.invalidar(null,rotasDaAba(aba));
           if (aba==='fotos' && app.querySelector('.cx-sel[aria-pressed=true]')) {
