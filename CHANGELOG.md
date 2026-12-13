@@ -3,6 +3,7 @@
 ## 8.16.4 — Permissão "Disjuntor do online" dada no RH passa a valer
 
 - A permissão que libera "Loja cheia" e "Abrir/Fechar atendimento online" (msg_disjuntor) existe no RH 3.44, mas o Apps Script do catálogo (4.35), de onde o servidor das Mensagens lê os acessos, não a conhece. Resultado: só o Admin total conseguia usar os botões. Agora, quem não a recebeu do catálogo é conferido no RH (fonte oficial dos acessos), com a resposta guardada 5 min por sessão. Falha do RH não concede nada.
+- Etiqueta "Escreveu à noite" com o mesmo vermelho do URGENTE (texto branco), no tamanho de sempre.
 - Testes: `worker_expediente.js` 87 ok (2 novos).
 
 ## 8.16.3 — Trocar de usuário apaga o que era da pessoa anterior; acesso novo vale em até 1 minuto
