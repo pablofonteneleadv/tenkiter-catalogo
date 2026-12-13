@@ -5784,6 +5784,20 @@ async function disjuntorEsquema_(env) {
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_pausa_conv ON msg_pausa_conversa (conversa_id)').run();
   DISJ_ESQUEMAS_.add(env.DB);
 }
+/** 13/12: "Disjuntor do online" (msg_disjuntor) é do RH 3.44 e o catálogo 4.35 não a devolve. Confere no RH (fonte oficial dos acessos)
+ *  e guarda a resposta 5 min por sessão no cache do Worker (uma consulta ao RH por pessoa a cada 5 min, no máximo). */
+async function disjuntorNoRh_(env, req) {
+  const whats = (req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20), sessao = (req.headers.get('X-TK-Sessao') || '').slice(0, 400);
+  if (!whats || !sessao || !env.RH_URL) return false;
+  const chave = new Request('https://disjuntor.cache/v1/' + (await sha(whats + '|' + sessao)));
+  try { const g = await caches.default.match(chave); if (g) return (await g.text()) === '1'; } catch (e) { /* sem cache */ }
+  const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sessao', whatsapp: whats, sessao }) });
+  const j = await r.json().catch(() => null);
+  if (!j || !j.ok || !j.usuario || !Array.isArray(j.usuario.permissoes)) return false;   // falha do RH não concede e não fica guardada
+  const pode = j.usuario.permissoes.includes('msg_disjuntor');
+  try { await caches.default.put(chave, new Response(pode ? '1' : '0', { headers: { 'Cache-Control': 'max-age=300' } })); } catch (e) { /* cache é conforto */ }
+  return pode;
+}
 const disjuntorPode_ = (perms) => Array.isArray(perms) && (perms.includes('msg_disjuntor') || perms.includes('gerir_acessos'));
 function disjuntorLer_(raw) { let d = null; try { d = JSON.parse(raw || 'null'); } catch (e) { d = null; } return d && d.ligado === true && d.pausaId ? d : { ligado: false }; }
 async function disjuntor_(env) { return disjuntorLer_(await cfgGet(env, 'msg_disjuntor')); }
@@ -8957,6 +8971,7 @@ export default {
     const perms = temposEsteira ? await medirEsteira('sessao', () => permissoes(env, req, medirEsteira, ctx)) : await permissoes(env, req, undefined, ctx);
     if (perms === 'sem_sessao') return J({ ok: false, erro: 'Entre na sua conta de administrador.' }, 401);
     if (perms === 'indisponivel') return J({ ok: false, erro: 'Nao consegui confirmar sua sessao agora. Tente de novo.' }, 503);
+    if (url.pathname.startsWith('/msg/') && Array.isArray(perms) && !perms.includes('msg_disjuntor') && !perms.includes('gerir_acessos')) { try { if (await disjuntorNoRh_(env, req)) perms.push('msg_disjuntor'); } catch (e) { /* sem RH: fica como veio */ } }   // 13/12: a permissão nova vive no RH 3.44 (o catálogo 4.35 não a conhece)
     if (url.pathname === '/app/pin' || url.pathname === '/app/pin/tentativa') { try { return await appPin_(env, req, url, J, perms); } catch (e) { return J({ ok: false, erro: 'Não consegui falar com o servidor do PIN agora. Tente de novo.' }, 500); } }   // app 2.6
     if (url.pathname.startsWith('/equipe/')) { try {
       const r = await rotasEquipe_(env, req, url, J, perms, ctx);

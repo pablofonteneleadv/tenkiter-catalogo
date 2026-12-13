@@ -41,19 +41,21 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     'tk2.encarregado2': Object.assign({ permissoes: ['msg_acessar', 'msg_responder', 'msg_agenda', 'msg_disjuntor'], nome: 'Karla', perfil: 'Gerente', msgModelos: { Gerente: { configurado: true, permissoes: ['msg_acessar', 'msg_responder', 'msg_agenda', 'msg_disjuntor'] } } }, RH),
     'tk2.atendente': Object.assign({ permissoes: ['msg_acessar', 'msg_responder', 'msg_agenda'], nome: 'Atendente', perfil: 'Mensageiro', msgModelos: { Mensageiro: { configurado: true, permissoes: ['msg_acessar', 'msg_responder', 'msg_agenda'] } } }, RH),
   };
-  const WHATS = { 'tk2.admin': '88999990000', 'tk2.encarregado': '88900002222', 'tk2.encarregado2': '88900003333', 'tk2.atendente': '88900001111' };
+  SESS['tk2.rhdisj'] = Object.assign({ permissoes: ['msg_acessar', 'msg_responder'], nome: 'Iara', perfil: 'Mensageiro', msgModelos: { Mensageiro: { configurado: true, permissoes: ['msg_acessar', 'msg_responder'] } } }, RH);   // 13/12: catálogo 4.35 não devolve msg_disjuntor
+  const WHATS = { 'tk2.rhdisj': '88900004444', 'tk2.admin': '88999990000', 'tk2.encarregado': '88900002222', 'tk2.encarregado2': '88900003333', 'tk2.atendente': '88900001111' };
   let wafly = [];
   globalThis.fetch = async (u, init) => {
     u = String(u);
     if (u.startsWith('https://wafly.com.br')) { const b = JSON.parse(init.body); wafly.push(b); return new Response(JSON.stringify({ messageId: 'WAMID' + wafly.length + '-' + Math.random().toString(36).slice(2, 8) }), { status: 200 }); }
     if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); const s = SESS[b.sessao]; if (s) return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s) })); return new Response(JSON.stringify({ ok: false })); }
+    if (u.startsWith('https://rh.fake')) { const b = JSON.parse(init.body || '{}'); const s = SESS[b.sessao]; if (!s) return new Response(JSON.stringify({ ok: false })); const perms = b.sessao === 'tk2.rhdisj' ? s.permissoes.concat(['msg_disjuntor']) : s.permissoes; return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s, { permissoes: perms, acessosConfiguraveis: true }) })); }
     if (u.startsWith('https://onesignal.com') || u.startsWith('https://api.onesignal.com')) throw new Error('push real proibido no teste');
     throw new Error('fetch inesperado: ' + u);
   };
   const DB = d1();
   const kv = new Map();
   const KV = { async get(k, t) { const v = kv.get(k); return v === undefined ? null : (t === 'json' ? JSON.parse(v) : v); }, async put(k, v) { kv.set(k, String(v)); }, async delete(k) { kv.delete(k); } };
-  const env = { DB, MIDIA: R2, CACHE: KV, API_URL: 'https://api.fake/exec', IG_BASE: 'https://ig.fake/v23.0', MIDIA_URL: 'https://midia.fake' };
+  const env = { DB, MIDIA: R2, CACHE: KV, API_URL: 'https://api.fake/exec', IG_BASE: 'https://ig.fake/v23.0', MIDIA_URL: 'https://midia.fake', RH_URL: 'https://rh.fake/exec' };
   const O = 'https://tenkitermodas.com.br';
   const B = async (m, p, corpo, sess) => { const r = await w.fetch(new Request('https://ig.test' + p, { method: m, headers: { Origin: O, 'X-TK-Whats': WHATS[sess || 'tk2.admin'], 'X-TK-Sessao': sess || 'tk2.admin', 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined }), env, {}); return { r, j: await r.json().catch(() => null) }; };
   const wh = async (cam, corpo) => { const r = await w.fetch(new Request('https://ig.test' + cam, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }), env, {}); return r.json().catch(() => null); };
@@ -306,6 +308,11 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!' }, 'tk2.admin');
   chk('Admin total edita o texto (fica salvo para os próximos)', s.j.ok && (await DB.prepare('SELECT texto_fecha FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first()).texto_fecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFecha === 'Encerramos por hoje. amanhã falamos!', s.j.expediente);
 
+  console.log('--- 13/12: permissão do RH que o catálogo não conhece ---');
+  { const s1 = await B('GET', '/msg/expediente', null, 'tk2.rhdisj');
+    chk('msg_disjuntor dada no RH vale no servidor (catálogo 4.35 não a devolve)', s1.j.ok && s1.j.expediente.podeAlternar === true, s1.j);
+    const s2 = await B('GET', '/msg/expediente', null, 'tk2.atendente');
+    chk('sem a permissão no RH, continua sem poder abrir/fechar', s2.j.ok && s2.j.expediente.podeAlternar === false, s2.j); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
