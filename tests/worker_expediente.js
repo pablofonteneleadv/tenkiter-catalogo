@@ -99,6 +99,12 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   let s = await B('POST', '/msg/enviar', { conversa: cE.id, texto: 'Já te respondo!', idLocal: 'resp0000001' }, 'tk2.atendente');
   chk('aberto (sem registro): a atendente envia normalmente', s.r.status === 200 && s.j.ok, s.j);
 
+  console.log('--- trava: sem liberar, nada muda ---');
+  s = await B('GET', '/msg/expediente', null, 'tk2.encarregado');
+  chk('sem liberar (msg_expediente_ativo): encarregada não vê o botão', s.j.ok && s.j.expediente.aberto === true && s.j.expediente.podeAlternar === false, s.j);
+  s = await B('POST', '/msg/expediente', { acao: 'fechar' }, 'tk2.admin');
+  chk('sem liberar: nem o Admin total fecha (403)', s.r.status === 403 && /liberado/.test(s.j.erro), s.j);
+  await cfg('msg_expediente_ativo', '1');
   console.log('--- quem pode abrir/fechar ---');
   s = await B('GET', '/msg/expediente', null, 'tk2.atendente');
   chk('sem registro = ABERTO; atendente lê o estado sem poder alternar', s.r.status === 200 && s.j.expediente.aberto === true && s.j.expediente.podeAlternar === false && !('textoFecha' in s.j.expediente), s.j);
