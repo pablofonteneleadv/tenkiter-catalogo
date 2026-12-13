@@ -204,6 +204,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("worker_prioridade_clientes.js", lambda o: "OK: prioridade explicável" in o),
     ("worker_pontuacao_canais.js", lambda o: "OK: encerrar cliente fecha todos os canais" in o),
     ("worker_tempo_atendimento.js", lambda o: "OK: tempos por sinais" in o),
+    ("worker_ritmo_atendimento.js", lambda o: "0 falhas" in o),   # 10/12: presença por minuto, placar (espera/p90/rajada/buraco), aviso 10/20 min e permissões
+    ("mensagens_ritmo_ui.py", lambda o: "Ritmo:" in o and "aprovados" in o),   # 10/12: placar, Fila por hora, Meu ritmo e interruptor do aviso (390/1440)
     ("worker_gestor.js", lambda o: "OK: gestor Admin total" in o),
     ("worker_fila_originais.js", lambda o: "OK: três originais" in o),
     ("worker_teto_instagram.js", lambda o: "FALHAS=0" in o),   # v7.84.0: teto real 50/24 h, vaga exata, ritmo do "Na sequência" e aviso antes de postar

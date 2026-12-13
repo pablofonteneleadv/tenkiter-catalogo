@@ -227,6 +227,9 @@
     "tests/mensagens_equipe_inicio_ui.py": [
       "mensagens"
     ],
+    "tests/mensagens_ritmo_ui.py": [
+      "mensagens"
+    ],
     "tests/mensagens_eventos_cliente.js": [
       "mensagens"
     ],
@@ -632,6 +635,9 @@
     "tests/worker_relacionamento_atendente.js": [
       "mensagens"
     ],
+    "tests/worker_ritmo_atendimento.js": [
+      "mensagens"
+    ],
     "tests/worker_solicitacoes_excluir.js": [
       "mensagens"
     ],
@@ -743,6 +749,7 @@
   "evidencias": {
     "tests/mensagens_citacao_ui.py": "tests/saida/reparos/citacao",
     "tests/mensagens_equipe_inicio_ui.py": "tests/saida/reparos/equipe",
+    "tests/mensagens_ritmo_ui.py": "tests/saida/ritmo",
     "tests/postagens_retomar_limites.py": "tests/saida/postagens-retomar",
     "tests/fotos_postadas_ui.py": "tests/saida/fotos-postadas",
     "tests/esteira_fotos_ui.py": "tests/saida/esteira-fotos",
