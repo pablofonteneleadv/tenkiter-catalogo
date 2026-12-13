@@ -80,6 +80,8 @@
 
   // Confirma a Loja cheia no servidor (quem pode alternar é decidido lá); redesenha só se mudou (evento tk:loja-cheia).
   async function atualizarLojaCheia(s, w) {
+    // admin-mensagens.js (TKLojaCheia/TKExpediente) carrega depois deste arquivo: em aparelho lento, espera a página terminar
+    if ((!window.TKLojaCheia || !window.TKExpediente) && document.readyState !== 'complete') { window.addEventListener('load', function () { atualizarLojaCheia(s, w); }, { once: true }); return; }
     if (!window.TKLojaCheia || typeof TKLojaCheia.aplicar !== 'function') return;
     try {
       var r = await fetch(INSTAGRAM_URL + '/msg/disjuntor', { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } });

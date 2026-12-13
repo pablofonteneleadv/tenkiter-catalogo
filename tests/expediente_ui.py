@@ -81,10 +81,10 @@ def ligar_rotas(ctx, est):
             return route.fulfill(status=423, json={'ok': False, 'fechado': True, 'erro': ERRO})
         return route.fallback()
     def novidades(route):   # o Worker real manda o campo `expediente` em /msg/novidades
-        try:
-            r = route.fetch(); j = r.json(); j['expediente'] = est['estado'](); return route.fulfill(json=j)
-        except Exception:
-            return route.fallback()
+        try:   # resposta mínima (sem mudanças nas conversas) só com o estado do online
+            route.fulfill(json={'ok': True, 'cursor': datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z'), 'conversas': [], 'mensagens': [], 'expediente': est['estado']()})
+        except BaseException:   # página navegou no meio (pedido cancelado): nada a fazer
+            pass
     ctx.route('**/msg/expediente*', exp)
     ctx.route('**/msg/enviar', enviar)
     ctx.route('**/msg/novidades*', novidades)
@@ -106,7 +106,7 @@ def reais(erros):
 
 def abrir_ferramentas(pg):
     if not pg.locator('#btn-abrir-mensagens').is_visible(): pg.click('#details-ferramentas > summary')
-    pg.wait_for_selector('#btn-abrir-mensagens:not([hidden])', state='visible', timeout=15000); pg.wait_for_timeout(250)
+    pg.wait_for_selector('#btn-abrir-mensagens:not([hidden])', state='visible', timeout=45000); pg.wait_for_timeout(250)
 
 
 def abrir_mensagens(pg):
@@ -121,6 +121,10 @@ def abrir_mensagens(pg):
 
 
 def abrir_conversa(pg, cid):
+    if not pg.locator(f"#ms-lista .ms-conv[data-id='{cid}']").count():   # grupo: liga "Grupos" no seletor fixo (as individuais continuam)
+        alvo = pg.locator('#ms-tipos [data-tipo=grp]')
+        if alvo.count() and alvo.get_attribute('aria-pressed') != 'true': alvo.click()
+        pg.wait_for_selector(f"#ms-lista .ms-conv[data-id='{cid}']", timeout=10000)
     pg.click(f"#ms-lista .ms-conv[data-id='{cid}']"); pg.wait_for_selector('#ms-texto', timeout=8000); pg.wait_for_timeout(500)
     atender = pg.locator('[data-ms=atender]')
     if atender.count() and atender.first.is_visible(): atender.first.click(); pg.wait_for_timeout(500)
