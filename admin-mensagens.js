@@ -516,6 +516,7 @@
       .ms-onl-previa { margin: 8px 0 0; font-weight: 700; }
       .ms-onl-tag { font-size: 0.72rem; font-weight: 700; color: #3b3a36; background: #ece8df; border-radius: 8px; padding: 1px 6px; }
       .ms-onl-tag.urgente { color: #fff; background: #b42318; letter-spacing: 0.03em; }
+      .ms-onl-tag.noite { color: #fff; background: #b42318; }   /* 13/12 (Pablo): mesmo vermelho do URGENTE, tamanho de sempre */
       .ms-onl-tag.bomdia { color: #fff; background: #b42318; }
       .ms-aviso { position: absolute; left: 12px; right: 12px; bottom: 88px; z-index: 7; margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff3cd; color: #5a4300; font-size: 0.85rem; box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
       .ms-aviso[hidden] { display: none; } .ms-aviso .ms-aviso-baixar { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; text-decoration: none; }
@@ -1608,7 +1609,7 @@
     if(c.dono){const dono=el('span','ms-dono-tag',c.dono);dono.setAttribute('aria-label','Responsável: '+c.dono);l3.appendChild(dono);}
     if(c.assistente&&!c.grupo)l3.appendChild(el('span','ms-assistente-tag','Avisado: loja cheia'));   // 10/12: Loja cheia
     const expP=Number(c.exp_prioridade)||0;
-    if(!c.grupo&&expP>0)l3.prepend(el('span','ms-onl-tag'+(expP>=3?' urgente':expP===2?' bomdia':''),expP>=3?'URGENTE':expP===2?'Respondeu ao bom dia':'Escreveu à noite'));   // 13/12: online fechado; 3 urgente, 2 respondeu ao bom dia da abertura, 1 escreveu à noite (some na primeira resposta da equipe)
+    if(!c.grupo&&expP>0)l3.prepend(el('span','ms-onl-tag'+(expP>=3?' urgente':expP===2?' bomdia':' noite'),expP>=3?'URGENTE':expP===2?'Respondeu ao bom dia':'Escreveu à noite'));   // 13/12: online fechado; 3 urgente, 2 respondeu ao bom dia da abertura, 1 escreveu à noite (some na primeira resposta da equipe)
     if(!c.grupo&&c.relacionamento?.totalEventos>0){const h=el('span','ms-relacionamento-mini',rotuloRelacionamento_(c.relacionamento));h.title='Pontuação de relacionamento de 0 a 100. Cliente com vários canais conta uma vez (média dos canais). Veja os motivos dentro da conversa.';l3.appendChild(h);}
     if (Number(c.agenda_pendente) > 0) {
       const quantidade = Number(c.agenda_pendente);
