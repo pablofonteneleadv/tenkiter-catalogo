@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.16.0 — Atendimento online Aberto / Fechado e foto do cliente ampliada
+
+- **Abrir e fechar o atendimento online** (Encarregado e Admin total, como a loja cheia; conferido no servidor). Sem uso, continua aberto como hoje.
+  - **Fechar:** a janela mostra quantas clientes vão receber o aviso e pede confirmação. Recebem uma vez por dia, 5 por minuto, só conversas individuais abertas em que a última mensagem é da cliente, de hoje, e que não é só "ok/obrigada": "Oi! Sentimos muito por não termos conseguido concluir seu atendimento hoje. Nosso atendimento online já encerrou, e amanhã entraremos em contato o mais cedo possível. Se for urgente, responda com a palavra URGENTE que daremos prioridade." Fechar encerra a loja cheia sem o "Voltamos".
+  - **Fechado:** funcionárias não enviam em conversas individuais (grupos liberados; Admin total liberado); agendadas individuais esperam a abertura; o aviso de cliente esperando fica em silêncio. Quem escreve recebe o fora do expediente uma vez; quem escreve "urgente" fica marcada URGENTE e recebe "Anotado! Sua mensagem ficou marcada como urgente e será uma das primeiras respondidas amanhã." O "amanhã" segue a próxima abertura.
+  - **Abrir:** quem recebeu o aviso e não escreveu depois recebe "Bom dia! Já estamos à disposição 😊 Podemos continuar seu atendimento?" (Instagram só até 23 h depois da última mensagem da cliente).
+  - **Fila:** URGENTE no topo, depois "Escreveu à noite", depois maior espera; vale até a primeira resposta da equipe.
+  - **Esquecimento:** 10 min depois do fim do expediente ainda aberto, ou 15 min depois da abertura ainda fechado, a encarregada e os Admins totais recebem mensagem no WhatsApp 1 (uma por dia).
+  - Registro em Automáticos ("Abertura e fechamento") e linha na Passagem de turno.
+- **Foto do cliente:** tocar na foto amplia (sem abrir a conversa). A busca da foto do WhatsApp pergunta primeiro onde a Wafly responde.
+- Testes: novos `worker_expediente.js` (83 ok) e `expediente_ui.py` (78 ok, 390 e 1440); `worker_mensagens_conversa.js` 563 ok; `worker_loja_cheia.js` 68 ok; `worker_ritmo_atendimento.js` 39 ok; `mensagens_foto_perfil_ui.py` com o toque na foto.
+
 ## 8.15.0 — Ritmo do atendimento (placar e aviso de cliente esperando) e Esteira rápida ao voltar
 
 - **Esteira rápida ao voltar:** ao voltar para Hoje ou Fotos, a tela mostra na hora a cópia guardada no aparelho (mesma conta, mesmo dia) e confere com o servidor em paralelo. Antes esperava a conferência ao vivo (3–5 s). Se a sessão caiu, o acesso mudou ou virou o dia, a cópia é apagada e a tela abre do jeito normal; cópia de outra conta nunca aparece.
