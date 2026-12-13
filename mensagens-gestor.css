@@ -52,14 +52,10 @@
   #ms-app .ms-onl,#ms-app .ms-disj{margin:0 10px 4px;gap:6px}
   #ms-app .ms-onl.fechado,#ms-app .ms-disj.ligado{padding:2px 4px 2px 10px;font-size:.72rem;line-height:1.25}
   #ms-app .ms-onl .ms-btn,#ms-app .ms-disj .ms-btn{min-height:44px;padding:2px 10px;font-size:.76rem;line-height:1.15}
-  #ms-app .ms-abas{padding:2px 10px 4px;gap:4px}
-  #ms-app .ms-aba{min-height:44px;padding:1px 2px;font-size:.68rem;line-height:1.15;border-radius:8px}
-  #ms-app .ms-aba small{font-size:.64rem;line-height:1.1}
   .sheet-mensagens #ms-app .ms-tipos{padding:2px 10px}
   .sheet-mensagens #ms-app .ms-tipo{min-height:44px;padding:0 6px;font-size:.74rem;line-height:1.1}
   #ms-app .ms-busca{padding-top:4px;padding-bottom:4px;min-height:44px;font-size:.86rem;margin-bottom:4px}
   #ms-app .ms-btn-filtros{min-height:44px;padding:2px 10px;font-size:.8rem}
-  #ms-app .ms-intro{min-height:32px;padding:0 12px}
   #ms-app .ms-lista-secao{padding:3px 4px}
   #ms-app .ms-conv{padding:5px 10px;min-height:56px;gap:10px}
   #ms-app .ms-conv .ms-l2{margin-top:1px}

@@ -2,7 +2,7 @@
 
 ## 8.16.5 — Mensagens mais compactas no celular e "Escreveu à noite" em vermelho
 
-- **Tela mais compacta (pedido do Pablo):** no celular, a faixa do online fechado, o botão Loja cheia, as abas, Individuais/Grupos, a busca, a linha de contagem, os títulos das seções e os cards das conversas ficaram com menos espaço vazio e letras um pouco menores. Nada foi tirado e o toque continua com 44 px. No app, o Android aumenta a fonte; a compactação compensa só nos espaços.
+- **Tela mais compacta (pedido do Pablo):** no celular, a faixa do online fechado, o botão Loja cheia, Individuais/Grupos, a busca, os títulos das seções e os cards das conversas ficaram com menos espaço vazio e letras um pouco menores. Nada foi tirado e o toque continua com 44 px. No app, o Android aumenta a fonte; a compactação compensa só nos espaços.
 - **"Escreveu à noite"** com o mesmo vermelho do URGENTE (essa mudança tinha ficado de fora da 8.16.4).
 
 ## 8.16.4 — Permissão "Disjuntor do online" dada no RH passa a valer
