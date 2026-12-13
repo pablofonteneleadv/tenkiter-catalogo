@@ -12,7 +12,8 @@ function d1() {
   return { prepare: prep, async batch(l) { db.exec('BEGIN'); const results = []; try { for (const st of l) results.push(st._run()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } return results; }, _db: db };
 }
 const TEXTO_FECHA = 'Oi! Sentimos muito por não termos conseguido concluir seu atendimento hoje. Nosso atendimento online já encerrou, e amanhã entraremos em contato o mais cedo possível. Se for urgente, responda com a palavra URGENTE que daremos prioridade.';
-const TEXTO_ABRE = 'Bom dia! Já estamos à disposição 😊 Podemos continuar seu atendimento?';
+const TEXTO_ABRE = 'Oi, bom dia! Já estamos abertos e à disposição. Posso continuar o seu atendimento? Você está disponível agora?';
+const TEXTO_ABRE_URG = 'Oi, bom dia! Já estamos abertos e vimos que seu atendimento é urgente. Podemos dar continuidade agora? Você está disponível?';
 const TEXTO_URG = 'Anotado! Sua mensagem ficou marcada como urgente e será uma das primeiras respondidas amanhã.';
 const TEXTO_FORA = 'Oi! Nosso atendimento funciona das 7h30 às 18h. Amanhã lhe responderemos!\n\nEnquanto isso, veja as novidades pelo nosso site: tenkitermodas.com.br';
 const ERRO_423 = 'Atendimento online fechado. Ele reabre quando o encarregado abrir.';
@@ -216,26 +217,49 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   console.log('--- ordem da fila (derivada no servidor) ---');
   let lista = await B('GET', '/msg/conversas?canal=todos&filtro=sem_resposta', null, 'tk2.atendente');
   const prio = (f) => { const c = lista.j.conversas.find((x) => x.contato === f); return c ? c.exp_prioridade : undefined; };
-  chk('urgente = 2, escreveu à noite = 1, o resto = 0', prio(U) === 2 && prio(N) === 1 && prio(A) === 1 && prio(K) === 0, lista.j.conversas.map((c) => [c.contato, c.exp_prioridade]));
-  chk('resposta automática (confirmação do urgente) não limpa a marca', prio(U) === 2);
+  chk('urgente = 3, escreveu à noite = 1, o resto = 0', prio(U) === 3 && prio(N) === 1 && prio(A) === 1 && prio(K) === 0, lista.j.conversas.map((c) => [c.contato, c.exp_prioridade]));
+  chk('resposta automática (confirmação do urgente) não limpa a marca', prio(U) === 3);
 
   console.log('--- abrir (quinta 8h) ---');
   FIX = L('2026-12-17T08:00:00');
   await DB.prepare("INSERT INTO msg_expediente_aviso (dia, conversa_id, turno_id, enviado_em) VALUES ('2026-12-16', ?, ?, ?)").bind(cG.id, turno1, new DataReal(L('2026-12-16T18:10:00')).toISOString()).run();   // Instagram avisado, mas cliente escreveu há mais de 23 h
   s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
-  chk('abrir: retomada só para quem recebeu o aviso e não escreveu depois (K)', s.j.ok && s.j.retomadas === 1 && s.j.expediente.aberto === true, s.j);
+  chk('abrir: bom dia para avisadas (A, K, mesmo quem escreveu depois) e esperando antes das 5h (F, N, U)', s.j.ok && s.j.retomadas === 5 && s.j.expediente.aberto === true, s.j);
   s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado2');
   chk('abrir de novo: "Já foi aberto por … às 8h00."', s.j.ok && s.j.jaAberto && /^Já foi aberto por .+ às 8h00\.$/.test(s.j.aviso), s.j);
   antes = desde();
   await W.processarExpediente_(env, FIX); await W.processarExpediente_(env, FIX + 60000);
-  const ret = wafly.slice(antes);
-  chk('"Bom dia!" sai 1 vez, só para K (A escreveu depois; Instagram > 23 h não)', ret.length === 1 && ret[0].phone === K && ret[0].message === TEXTO_ABRE, ret);
+  const ret = wafly.slice(antes), bd = (f) => ret.filter((x) => x.phone === f);
+  chk('bom dia sai 1 vez para A, K, F e N com o texto novo', [A, K, F, N].every((f) => bd(f).length === 1 && bd(f)[0].message === TEXTO_ABRE), ret);
+  chk('urgente recebe o bom dia do urgente', bd(U).length === 1 && bd(U)[0].message === TEXTO_ABRE_URG, bd(U));
+  chk('não recebem: Instagram > 23 h, cortesia, encerrada, respondidas (H, E) e grupo', ret.length === 5 && [G, BC, D, H, E].every((f) => !bd(f).length) && !ret.some((x) => String(x.phone).includes('group')), ret.map((x) => x.phone));
+  chk('registro: exp_bomdia_em gravado só em quem recebeu', !!(await conv(K)).exp_bomdia_em && !(await conv(H)).exp_bomdia_em);
+  { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K);
+    chk('depois do bom dia K sai de "Aguardando equipe" (aguarda_resposta 0) mesmo com não lidas', ck && !Number(ck.aguarda_resposta) && Number(ck.nao_lidas) > 0 && ck.exp_prioridade === 0, ck);
+    const sr = await B('GET', '/msg/conversas?canal=todos&filtro=sem_resposta', null, 'tk2.atendente');
+    chk('filtro "sem resposta" não traz quem recebeu o bom dia', ![A, K, F, N, U].some((f) => sr.j.conversas.some((x) => x.contato === f)), sr.j.conversas.map((x) => x.contato));
+    const ct = await B('GET', '/msg/contagem', null, 'tk2.atendente'), naoLidasIndiv = (await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND nao_lidas>0 AND total>0").first()).n;
+    const comBomDia = (await DB.prepare("SELECT COUNT(*) n FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND nao_lidas>0 AND total>0 AND exp_bomdia_em<>'' AND exp_bomdia_em>=ult_entrada_em").first()).n;
+    chk('/msg/contagem (número do app) não conta quem recebeu o bom dia', ct.j.ok && comBomDia >= 4 && ct.j.individuais === naoLidasIndiv - comBomDia, { ind: ct.j.individuais, naoLidasIndiv, comBomDia }); }
+  console.log('--- cliente responde ao bom dia ---');
+  FIX = L('2026-12-17T08:03:00');
+  await cliente(K, 'Sim, estou! Quero o vestido'); await cliente(U, 'Estou sim');
+  { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K), cu = l.j.conversas.find((x) => x.contato === U), ca = l.j.conversas.find((x) => x.contato === A);
+    chk('K respondeu: volta a "Aguardando equipe" com prioridade 2 (Respondeu ao bom dia)', ck && Number(ck.aguarda_resposta) === 1 && ck.exp_prioridade === 2, ck);
+    chk('urgente que respondeu continua 3 (no topo)', cu && Number(cu.aguarda_resposta) === 1 && cu.exp_prioridade === 3, cu);
+    chk('A (sem resposta ao bom dia) segue fora de "Aguardando equipe"', ca && !Number(ca.aguarda_resposta), ca); }
+  s = await B('POST', '/msg/enviar', { conversa: (await conv(K)).id, texto: 'Que ótimo! Te mando as fotos', idLocal: 'bomdia00001' }, 'tk2.atendente');
+  { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K);
+    chk('primeira resposta humana limpa o destaque do bom dia', s.j.ok && ck && ck.exp_prioridade === 0 && !Number(ck.aguarda_resposta), ck); }
   s = await B('POST', '/msg/enviar', { conversa: (await conv(N)).id, texto: 'Bom dia! Temos sim', idLocal: 'abre000001' }, 'tk2.atendente');
   chk('aberto: a atendente envia de novo', s.r.status === 200 && s.j.ok, s.j);
   await W.processarAgenda_(env, FIX + 120000);
   chk('agendada que esperava sai depois de abrir', (await DB.prepare("SELECT status FROM msg_agenda WHERE texto LIKE '%Lembrete agendado%'").first()).status === 'enviada');
   lista = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente');
-  chk('depois da primeira resposta humana a etiqueta some (N = 0; U segue 2)', prio(N) === 0 && prio(U) === 2, lista.j.conversas.map((c) => [c.contato, c.exp_prioridade]));
+  chk('depois da primeira resposta humana a etiqueta some (N = 0; U segue 3)', prio(N) === 0 && prio(U) === 3, lista.j.conversas.map((c) => [c.contato, c.exp_prioridade]));
+  s = await B('POST', '/msg/enviar', { conversa: (await conv(U)).id, texto: 'Bom dia! Já separo para você', idLocal: 'abre000002' }, 'tk2.atendente');
+  lista = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente');
+  chk('resposta humana à urgente limpa o URGENTE (U = 0)', s.j.ok && prio(U) === 0, lista.j.conversas.map((c) => [c.contato, c.exp_prioridade]));
 
   console.log('--- loja cheia encerrada ao fechar, sem "Voltamos" ---');
   FIX = L('2026-12-17T09:50:00');
@@ -297,7 +321,7 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   chk('histórico só do Admin total', s.r.status === 403);
   s = await B('GET', '/msg/expediente/historico', null, 'tk2.admin');
   const t1 = s.j.turnos && s.j.turnos.find((x) => x.turno_id === turno1);
-  chk('turno da quarta: quem fechou/abriu, avisos, urgentes, noite e retomadas', s.j.ok && t1 && t1.fechou_nome && t1.abriu_nome && t1.avisos_fecha === 2 && t1.urgentes === 1 && t1.noite === 3 && t1.retomadas === 1, t1);
+  chk('turno da quarta: quem fechou/abriu, avisos, urgentes, noite e retomadas', s.j.ok && t1 && t1.fechou_nome && t1.abriu_nome && t1.avisos_fecha === 2 && t1.urgentes === 1 && t1.noite === 3 && t1.retomadas === 5, t1);
   chk('3 turnos registrados', s.j.turnos.length === 3, s.j.turnos.length);
 
   console.log('--- texto editável só pelo Admin total ---');
@@ -313,6 +337,46 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     chk('msg_disjuntor dada no RH vale no servidor (catálogo 4.35 não a devolve)', s1.j.ok && s1.j.expediente.podeAlternar === true, s1.j);
     const s2 = await B('GET', '/msg/expediente', null, 'tk2.atendente');
     chk('sem a permissão no RH, continua sem poder abrir/fechar', s2.j.ok && s2.j.expediente.podeAlternar === false, s2.j); }
+  console.log('--- bom dia pela espera: corte das 5h, 72 h, Instagram 23 h ---');
+  { // online fechado desde quinta 12h01 (turno sem avisos enviados). Abertura: sábado 19/12 às 8h.
+    const Y = (n) => '55889661000' + String(n).padStart(2, '0');
+    const iso = (t) => new DataReal(t).toISOString();
+    const mover = async (f, t, canal) => { const c = await conv(f); await DB.prepare("UPDATE msg_mensagem SET enviada_em=? WHERE conversa_id=? AND direcao='entrada'").bind(iso(t), c.id).run(); await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=?, ultima_em=?' + (canal ? ", canal='" + canal + "'" : '') + ' WHERE id=?').bind(iso(t), iso(t), c.id).run(); };
+    FIX = L('2026-12-18T20:00:00');
+    for (const n of [1, 5, 6, 7, 9, 10]) await cliente(Y(n), n === 9 ? 'obrigada' : 'Quero saber do conjunto');
+    await cliente('120363888-group', 'Bom dia grupo', { isGroup: true, chatName: 'Grupo Y', senderName: 'Bia', participantPhone: '5588922000099' });
+    await DB.prepare('UPDATE msg_conversa SET encerrada_em=? WHERE id=?').bind(iso(FIX), (await conv(Y(5))).id).run();
+    await mover(Y(6), L('2026-12-15T20:00:00'));                 // mais de 72 h antes da abertura
+    await mover(Y(7), L('2026-12-18T07:00:00'), 'instagram');    // Instagram com a última da cliente há 25 h
+    s = await B('POST', '/msg/enviar', { conversa: (await conv(Y(10))).id, texto: 'Oi, aqui é o Pablo', idLocal: 'bdresp00001' }, 'tk2.admin');
+    chk('Admin total responde Y10 com o online fechado', s.j.ok, s.j);
+    FIX = L('2026-12-19T04:30:00'); await cliente(Y(2), 'Vocês abrem hoje?');
+    FIX = L('2026-12-19T05:10:00'); await cliente(Y(3), 'Tem o tamanho G?');
+    s = await B('POST', '/msg/iniciar', { canal: 'whatsapp1', destino: Y(4).slice(2), texto: 'Oi, tudo bem?' }, 'tk2.admin');
+    const c4 = await conv(Y(4));
+    chk('Y4 só tem mensagem da loja (sem entrada)', s.j && s.j.ok && c4 && !c4.ult_entrada_em, { j: s.j, c4 });
+    FIX = L('2026-12-19T08:00:00');
+    s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+    chk('sábado 8h: abre', s.j.ok && s.j.expediente.aberto === true, s.j);
+    antes = desde();
+    for (let i = 0; i < 8; i++) await W.processarExpediente_(env, FIX + i * 60000);
+    const sai = wafly.slice(antes), q = (n) => sai.filter((x) => x.phone === Y(n));
+    chk('ontem 20h → recebe bom dia', q(1).length === 1 && q(1)[0].message === TEXTO_ABRE, q(1));
+    chk('hoje 4h30 → recebe bom dia', q(2).length === 1 && q(2)[0].message === TEXTO_ABRE, q(2));
+    chk('hoje 5h10 → NÃO recebe (fica pendente normal)', q(3).length === 0);
+    chk('sem mensagem da cliente → não', q(4).length === 0);
+    chk('encerrada → não', q(5).length === 0);
+    chk('mais de 72 h → não', q(6).length === 0);
+    chk('Instagram com mais de 23 h → não', q(7).length === 0);
+    chk('cortesia pura ("obrigada") → não', q(9).length === 0);
+    chk('já respondida pela loja → não', q(10).length === 0);
+    chk('grupo → não', !sai.some((x) => String(x.phone).includes('group')));
+    const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), c3 = l.j.conversas.find((x) => x.contato === Y(3)), c1 = l.j.conversas.find((x) => x.contato === Y(1));
+    chk('5h10 continua em "Aguardando equipe"; quem recebeu o bom dia sai', c3 && Number(c3.aguarda_resposta) === 1 && c1 && !Number(c1.aguarda_resposta), [c1, c3]);
+    s = await B('POST', '/msg/expediente', { acao: 'fechar' }, 'tk2.encarregado'); FIX = L('2026-12-19T08:30:00');
+    s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+    antes = desde(); for (let i = 0; i < 4; i++) await W.processarExpediente_(env, FIX + i * 60000);
+    chk('reabrir no mesmo dia: quem já recebeu o bom dia e não respondeu não recebe outro', !wafly.slice(antes).some((x) => x.phone === Y(1) || x.phone === Y(2)), wafly.slice(antes).map((x) => x.phone)); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
