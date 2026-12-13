@@ -1968,7 +1968,10 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   });
 
   // Respostas do servidor que pedem login de novo ou negam permissão (vale para TODAS as chamadas ao backend).
-  let ultimoAvisoPermissao = 0;
+  let ultimoAvisoPermissao = 0, ultimoToqueUsuario = 0;
+  // 13/12 (urgente, loja aberta): consultas automáticas em segundo plano também recebiam "Seu acesso não permite esta ação"
+  // e mostravam o aviso sem a pessoa ter tocado em nada. O aviso de permissão só aparece logo depois de um toque/tecla dela.
+  ['pointerdown', 'keydown'].forEach(function (t) { window.addEventListener(t, function () { ultimoToqueUsuario = Date.now(); }, true); });
   const fetchOriginal = window.fetch.bind(window);
   window.fetch = async function (...args) {
     const resposta = await fetchOriginal(...args);
@@ -1981,7 +1984,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   function tratarRespostaAcesso(j) {
     if (!j || j.ok !== false) return;
     if (j.semPermissao) {
-      if (Date.now() - ultimoAvisoPermissao > 3000) { ultimoAvisoPermissao = Date.now(); TKAviso.erro(j.erro || 'Você não tem permissão para essa ação.'); }
+      if (Date.now() - ultimoToqueUsuario < 8000 && Date.now() - ultimoAvisoPermissao > 3000) { ultimoAvisoPermissao = Date.now(); TKAviso.erro(j.erro || 'Você não tem permissão para essa ação.'); }
       return;
     }
     if (j.exigeLogin || j.sessaoInvalida || j.inativa || j.pinInvalido) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.16.2 — Sem aviso de "acesso" que aparecia sozinho
+
+- Na loja (13/12), funcionárias viam "Seu acesso não permite esta ação. Fale com a gestão." com a lista parada. Vinha de consultas automáticas ao catálogo em segundo plano, para itens que a conta delas não usa. O aviso de permissão agora só aparece logo depois de um toque ou tecla da própria pessoa; consultas em segundo plano negadas ficam em silêncio (nada muda no que cada uma pode fazer).
+
 ## 8.16.1 — Vídeo enviado pelo site volta a abrir no WhatsApp do cliente
 
 - Vídeo gravado no celular vem com o índice no fim do arquivo; enviado pela Wafly, o WhatsApp do cliente mostrava "algo errado com o arquivo de vídeo". Agora o servidor reorganiza o MP4 ao receber o anexo (índice antes dos dados e posições corrigidas), sem recodificar nem mudar a qualidade. Conferido com o vídeo real de 13/12: mesmos quadros e som (MD5 dos fluxos igual).
