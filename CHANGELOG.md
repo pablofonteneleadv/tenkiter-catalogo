@@ -7,7 +7,8 @@
 - **Placar do período** (Equipe e atividade → No período, para quem vê métricas): por pessoa, tempo no app, tempo ativo, espera do cliente (metade até / 9 em 10 até), respostas com mais de 15 e de 60 min, rajadas e maior intervalo sem resposta com cliente esperando; e a fila por hora.
 - **Meu ritmo** (Mais): cada pessoa vê só os próprios números (filtro no servidor).
 - **Aviso de cliente esperando:** no expediente, cliente sem resposta há 10 min gera aviso no celular do responsável (ou de quem está na escala do online); aos 20 min, também do Admin total. Uma vez por rodada de espera; espera bem mais antiga (abertura da loja, primeira execução) não dispara aviso; com a loja cheia pausada, não avisa. Interruptor em Respostas automáticas (Admin total). O placar fica guardado 2 min para não pesar no banco.
-- Testes: `worker_ritmo_atendimento.js` 39 ok, `worker_esteira.js` 302 ok, `worker_mensagens_conversa.js` 559 ok; novos `mensagens_ritmo_ui.py` e `esteira_retomada_rapida_ui.py`.
+- **Fotos do WhatsApp:** a Wafly não estava mandando a foto junto da mensagem. Agora, a cada minuto, o servidor pede à Wafly a foto de até 4 conversas do WhatsApp sem foto (cliente que escreveu nos últimos 30 dias, mais recentes primeiro), no máximo 1 tentativa por conversa por dia; a foto é guardada na nossa mídia como as do Instagram. Desliga com `msg_foto_wafly = 0`.
+- Testes: `worker_mensagens_conversa.js` 563 ok (busca pela API, sem repetir no mesmo dia, interruptor); `worker_ritmo_atendimento.js` 39 ok, `worker_esteira.js` 302 ok; novos `mensagens_ritmo_ui.py` e `esteira_retomada_rapida_ui.py`.
 
 ## 8.14.1 — Textos certos no fim de semana e na loja cheia
 

@@ -4181,6 +4181,43 @@ async function gravarMensagem_(env, canal, m) {
  * copiamos para o R2 privado (msg/perfil/<id>.jpg, fora dos prefixos públicos do Worker de mídia) no máximo a cada 7 dias.
  * Roda depois da mensagem gravada, dentro do processamento em segundo plano da entrada: falha nunca impede o recebimento. */
 const MSG_FOTO_MAX_ = 1024 * 1024, MSG_FOTO_VALIDADE_ = 7 * 24 * 60 * 60 * 1000;
+/** 12/12: acha um link https de foto numa resposta da Wafly (formato não documentado: procura chaves de foto/miniatura ou link do pps.whatsapp.net). */
+export function fotoNoJson_(j, prof = 0) {
+  if (!j || typeof j !== 'object' || prof > 3) return '';
+  for (const [k, v] of Object.entries(j)) if (typeof v === 'string' && /^https:\/\//i.test(v) && (/photo|picture|thumb|img|image|avatar|link/i.test(k) || /pps\.whatsapp\.net/i.test(v))) return v.slice(0, 1000);
+  for (const v of Object.values(j)) { const u = fotoNoJson_(v, prof + 1); if (u) return u; }
+  return '';
+}
+/** 12/12: o webhook da Wafly nem sempre traz senderPhoto. A cada minuto, até 4 conversas individuais do WhatsApp sem foto
+ *  (com cliente escrevendo nos últimos 30 dias, mais recentes primeiro) pedem a foto à Wafly; cada conversa tenta no máximo 1 vez por dia.
+ *  Desligar: cfg msg_foto_wafly = "0". */
+export async function fotosWaflyCron_(env) {
+  if ((await cfgGet(env, 'msg_foto_wafly')) === '0' || !env.MIDIA) return { ok: true, ligado: false };
+  const agoraMs = Date.now();
+  const rs = (await env.DB.prepare("SELECT id,canal,contato FROM msg_conversa WHERE grupo=0 AND canal IN ('whatsapp1','whatsapp2') AND COALESCE(foto_chave,'')='' AND COALESCE(foto_em,'')<? AND ult_entrada_em>=? ORDER BY ult_entrada_em DESC LIMIT 4")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString(), new Date(agoraMs - 30 * DIA_MS_).toISOString()).all()).results || [];
+  const cfgs = {}, out = [];
+  for (const c of rs) {
+    await env.DB.prepare("UPDATE msg_conversa SET foto_em=? WHERE id=? AND COALESCE(foto_chave,'')=''").bind(agora(), c.id).run();   // tentativa marcada antes: nunca em laço
+    const fone = String(c.contato || '').replace(/\D/g, ''); if (!/^\d{10,15}$/.test(fone)) continue;
+    const slot = c.canal === 'whatsapp2' ? 2 : 1; if (!(slot in cfgs)) cfgs[slot] = await cfgWafly_(env, slot);
+    const cfg = cfgs[slot]; if (!cfg) continue;
+    let url = '', diag = [];
+    for (const caminho of ['/profile-picture?phone=' + fone, '/chats/' + fone]) {
+      try {
+        const r = await fetch(waflyUrl_(cfg, caminho), { headers: { 'Client-Token': cfg.clientToken }, redirect: 'manual', signal: AbortSignal.timeout(6000) });
+        const j = r.ok ? await r.json().catch(() => null) : null;
+        url = fotoNoJson_(j);
+        diag.push(caminho.split(/[?/]/)[1] + ':' + r.status + ':' + (j && typeof j === 'object' ? Object.keys(Array.isArray(j) ? (j[0] || {}) : j).slice(0, 12).join('|') : '-'));
+        if (url) break;
+      } catch (e) { diag.push(caminho.split(/[?/]/)[1] + ':erro'); }
+    }
+    let ok = false; if (url) { try { ok = await copiarFotoPerfil_(env, c.id, url); } catch (e) { ok = false; } }
+    out.push(ok);
+    try { console.log(JSON.stringify({ evento: 'tk_foto_perfil', canal: c.canal, res: ok ? 'wafly_api' : url ? 'wafly_api_link_falhou' : 'wafly_api_sem', diag })); } catch (_) {}
+  }
+  return { ok: true, tentativas: out.length, fotos: out.filter(Boolean).length };
+}
 async function copiarFotoPerfil_(env, conversaId, url) {
   if (!env.MIDIA || !/^https:\/\//i.test(String(url || ''))) return false;
   const c = await env.DB.prepare('SELECT grupo, foto_chave, foto_em FROM msg_conversa WHERE id=?').bind(conversaId).first();
@@ -8496,7 +8533,8 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(processarPushMobile_(env).catch(falhou_('cron:push_mobile')));
     ctx.waitUntil(processarFilaZernio_(env).catch(falhou_('cron:fila_zernio')));
-    ctx.waitUntil(avisarEsperas_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:aviso_espera')));   // 10/12: cliente esperando 10/20 min no expediente
+    ctx.waitUntil(avisarEsperas_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:aviso_espera')));
+    ctx.waitUntil(fotosWaflyCron_(env).catch(falhou_('cron:foto_wafly')));   // 12/12: foto do WhatsApp pela API da Wafly quando o webhook não traz senderPhoto   // 10/12: cliente esperando 10/20 min no expediente
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
     ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
