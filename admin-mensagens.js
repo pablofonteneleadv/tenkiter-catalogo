@@ -2011,7 +2011,7 @@
       const s = el('section', 'ms-auto-sec'), lb = el('label', 'ms-cfg-linha'), c = el('input'); c.type = 'checkbox'; c.id = 'ms-aviso-espera'; c.checked = avisoEspera_;
       c.addEventListener('change', () => { avisoEspera_ = c.checked; });
       lb.append(c, document.createTextNode('Aviso de cliente esperando')); s.appendChild(lb);
-      s.appendChild(el('p', 'ms-auto-exp', 'No horário da loja, avisa no celular quando um cliente espera 10 min (responsável da conversa, escala do dia ou quem está no app) e 20 min (também a gestão). Só o tempo e o canal, sem a mensagem.'));
+      s.appendChild(el('p', 'ms-auto-exp', 'No horário da loja, avisa no celular quando um cliente espera 30 min sem resposta (responsável da conversa, escala do dia ou quem está no app, e também a gestão). Só o tempo e o canal, sem a mensagem.'));
       w.appendChild(s);
     }
     w.appendChild(el('p', 'ms-auto-exp', 'Nunca vai para grupos, respostas a status sem texto nem mensagens da própria loja. A mensagem automática aparece na conversa com o selo “Automática” e a conversa continua em “Falta responder”.'));
