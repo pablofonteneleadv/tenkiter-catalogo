@@ -94,7 +94,8 @@ def ligar_rotas(ctx, est):
 def estado_msg(st):
     s = mock_msg.novo_estado()
     for c in s['convs']:
-        if c['id'] == 4: c['exp_prioridade'] = 2     # escreveu "urgente" com o online fechado
+        if c['id'] == 4: c['exp_prioridade'] = 3     # escreveu "urgente" com o online fechado
+        if c['id'] == 5: c['exp_prioridade'] = 2     # respondeu ao bom dia da abertura
         if c['id'] == 6: c['exp_prioridade'] = 1     # escreveu com o online fechado
     st['ig']['msg'] = s
     return s
@@ -160,11 +161,13 @@ with sync_playwright() as p:
         bt = pg.locator('#ms-onl-fechar')
         chk(f'{largura}: encarregada vê "Fechar atendimento online" no topo das Mensagens', bt.is_visible() and bt.inner_text().strip() == 'Fechar atendimento online')
         chk(f'{largura}: botão com pelo menos 44 px e sem rolagem lateral', pg.evaluate("document.querySelector('#ms-onl-fechar').getBoundingClientRect().height>=43.5") and pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-        # fila: urgente no topo, depois "escreveu à noite", depois a maior espera
+        # fila: urgente no topo, depois "respondeu ao bom dia", depois "escreveu à noite", depois a maior espera
         ordem = pg.evaluate("""(()=>{const out=[];let dentro=false;for(const li of document.querySelectorAll('#ms-lista > li')){if(li.classList.contains('ms-lista-secao')){dentro=/Aguardando equipe/.test(li.textContent);continue;}if(dentro){const b=li.querySelector('.ms-conv');if(b)out.push(Number(b.dataset.id));}}return out})()""")
-        chk(f'{largura}: "Aguardando equipe": urgente 1º, escreveu à noite 2º, depois a maior espera', ordem[:2] == [4, 6] and ordem.index(1) < ordem.index(5) if 1 in ordem and 5 in ordem else False, ordem)
+        chk(f'{largura}: "Aguardando equipe": urgente 1º, respondeu ao bom dia 2º, escreveu à noite 3º, depois a maior espera', ordem[:3] == [4, 5, 6] and 1 in ordem[3:] and len(ordem) > 3, ordem)
         tag_u = pg.locator("#ms-lista .ms-conv[data-id='4'] .ms-onl-tag.urgente")
         chk(f'{largura}: etiqueta "URGENTE" vermelha na conversa urgente', tag_u.count() == 1 and tag_u.inner_text().strip() == 'URGENTE' and pg.evaluate("getComputedStyle(document.querySelector(\"#ms-lista .ms-conv[data-id='4'] .ms-onl-tag\")).backgroundColor") == 'rgb(180, 35, 24)')
+        tag_b = pg.locator("#ms-lista .ms-conv[data-id='5'] .ms-onl-tag.bomdia")
+        chk(f'{largura}: etiqueta "Respondeu ao bom dia" vermelha', tag_b.count() == 1 and tag_b.inner_text().strip() == 'Respondeu ao bom dia' and tag_b.evaluate('e=>getComputedStyle(e).backgroundColor') == 'rgb(180, 35, 24)' and tag_b.evaluate('e=>getComputedStyle(e).color') == 'rgb(255, 255, 255)')
         chk(f'{largura}: etiqueta "Escreveu à noite"', pg.locator("#ms-lista .ms-conv[data-id='6'] .ms-onl-tag").inner_text().strip() == 'Escreveu à noite' and pg.locator("#ms-lista .ms-conv[data-id='1'] .ms-onl-tag").count() == 0)
         axe(pg, f'lista com etiquetas ({largura})')
         foto(pg, f'expediente-{largura}-lista.png')

@@ -180,7 +180,7 @@ async function migrarEsquema_(env) {
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0').run(); } catch (e) { /* já existe */ }
   try { await env.DB.prepare('ALTER TABLE postagem ADD COLUMN repostado_de INTEGER').run(); } catch (e) { /* já existe */ }
   /* Mensagens v2: lidas/não lidas, quem falta responder, estado de entrega e quem enviou pelo painel. */
-  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "foto_chave TEXT DEFAULT ''"], ['msg_conversa', "foto_em TEXT DEFAULT ''"], ['msg_conversa', "exp_noite TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_noite_em TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_urgente TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_urgente_em TEXT NOT NULL DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
+  for (const [t, col] of [['msg_conversa', "retorno_em TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'cortesia INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'retorno INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "dono TEXT DEFAULT ''"], ['msg_conversa', "dono_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "atendente_id TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', 'automatica INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "reaberta_em TEXT DEFAULT ''"], ['msg_conversa', "atendido_em TEXT DEFAULT ''"], ['msg_conversa', 'nao_lidas INTEGER NOT NULL DEFAULT 0'], ['msg_conversa', "ult_dir TEXT DEFAULT ''"], ['msg_conversa', "ult_entrada_em TEXT DEFAULT ''"], ['msg_conversa', "ult_saida_em TEXT DEFAULT ''"], ['msg_conversa', "atualizada_em TEXT DEFAULT ''"], ['msg_mensagem', "status TEXT DEFAULT ''"], ['msg_mensagem', "status_em TEXT DEFAULT ''"], ['msg_mensagem', "por TEXT DEFAULT ''"], ['msg_mensagem', "midia_chave TEXT DEFAULT ''"], ['msg_mensagem', "midia_mime TEXT DEFAULT ''"], ['msg_mensagem', 'midia_seg INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "midia_url TEXT DEFAULT ''"], ['msg_mensagem', "ctx_tipo TEXT DEFAULT ''"], ['msg_mensagem', "ctx_ref TEXT DEFAULT ''"], ['msg_mensagem', 'ctx_post INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', 'ctx_aprox INTEGER NOT NULL DEFAULT 0'], ['msg_mensagem', "ctx_chave TEXT DEFAULT ''"], ['msg_mensagem', "ctx_autor TEXT DEFAULT ''"], ['msg_mensagem', "ctx_trecho TEXT DEFAULT ''"], ['msg_mensagem', "autor_nome TEXT DEFAULT ''"], ['msg_mensagem', "autor_fone TEXT DEFAULT ''"], ['msg_mensagem', "autor_lid TEXT DEFAULT ''"], ['msg_conversa', "pessoa TEXT DEFAULT ''"], ['msg_conversa', "encerrada_em TEXT DEFAULT ''"], ['msg_conversa', "encerrada_motivo TEXT DEFAULT ''"], ['msg_mensagem', "transcricao TEXT NOT NULL DEFAULT ''"], ['msg_mensagem', "transc_estado TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "foto_chave TEXT DEFAULT ''"], ['msg_conversa', "foto_em TEXT DEFAULT ''"], ['msg_conversa', "exp_noite TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_noite_em TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_urgente TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_urgente_em TEXT NOT NULL DEFAULT ''"], ['msg_conversa', "exp_bomdia_em TEXT NOT NULL DEFAULT ''"]]) { try { await env.DB.prepare('ALTER TABLE ' + t + ' ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   /* v2.13: histórico de encerramentos (motivo, quando e por quem): base das métricas e, depois, do termômetro de cada cliente */
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_transc_uso (dia TEXT PRIMARY KEY, neurons INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, esgotado INTEGER NOT NULL DEFAULT 0)").run();   // 8.10.0: uso diário da transcrição de áudios (teto próprio dentro da cota grátis da Cloudflare)
@@ -5962,12 +5962,18 @@ async function pausasDisjuntor_(env) {
  *   Loja cheia ligada é encerrada sem o "Voltamos".
  * Cliente escreve fechado: marca exp_noite (e exp_urgente com a palavra "urgente") e recebe UMA vez por turno a confirmação do urgente
  *   ou o "fora do horário" (fechado manda, mesmo dentro do horário). A prioridade na fila vale até a primeira resposta humana (derivada).
- * Ao abrir: "Bom dia!" (fila 'expediente_abre') só para quem recebeu o aviso no turno e não escreveu depois; Instagram só com < 23 h.
- * Alertas pelo WhatsApp 1 (fim do expediente + 10 min ainda aberto; abertura + 15 min ainda fechado), 1 por dia cada, para quem
+ * Ao abrir (decisão de 13/12): bom dia (fila 'expediente_abre', 1 por conversa por turno) para conversa individual aberta que (a) recebeu o
+ *   aviso de fechamento no turno (todas) ou (b) espera a loja com a última mensagem da cliente antes das 5h do dia da abertura (até 72 h,
+ *   sem cortesia pura); Instagram só com < 23 h; urgente recebe o texto do urgente. Depois do bom dia a conversa sai de "Aguardando equipe"
+ *   (exp_bomdia_em) até a cliente responder; quando responde, volta com prioridade 2 ("Respondeu ao bom dia"). Detalhes em candidatosAbrir_.
+ * Alertas pelo WhatsApp 1 (fim do expediente + 10 min ainda aberto; abertura + 40 min ainda fechado (8h10; pedido do Pablo, 13/12)), 1 por dia cada, para quem
  *   abre/fecha (msg_expediente_gestor) e os Admins totais (app_admin_alerta). O eco não vira conversa (msg_sistema). */
 const EXP_ERRO_ = 'Atendimento online fechado. Ele reabre quando o encarregado abrir.';
 const EXP_FECHA_PADRAO_ = 'Oi! Sentimos muito por não termos conseguido concluir seu atendimento hoje. Nosso atendimento online já encerrou, e amanhã entraremos em contato o mais cedo possível. Se for urgente, responda com a palavra URGENTE que daremos prioridade.';
-const EXP_ABRE_PADRAO_ = 'Bom dia! Já estamos à disposição 😊 Podemos continuar seu atendimento?';
+const EXP_ABRE_PADRAO_ = 'Oi, bom dia! Já estamos abertos e à disposição. Posso continuar o seu atendimento? Você está disponível agora?';
+const EXP_ABRE_URGENTE_ = 'Oi, bom dia! Já estamos abertos e vimos que seu atendimento é urgente. Podemos dar continuidade agora? Você está disponível?';
+// 13/12 (Pablo): pela espera, o bom dia vai só para quem escreveu ANTES deste horário (minutos, Fortaleza) do dia da abertura e no máximo 72 h antes.
+const EXP_BOMDIA_CORTE_MIN_ = 5 * 60, EXP_BOMDIA_JANELA_MS_ = 72 * 3600000;
 const EXP_URGENTE_TEXTO_ = 'Anotado! Sua mensagem ficou marcada como urgente e será uma das primeiras respondidas amanhã.';
 const EXP_POR_MINUTO_ = 5, EXP_IG_MS_ = 23 * 3600000;
 // Palavras que, sozinhas ou juntas, são só cortesia ("ok", "obrigada", "tá bom, beijos"…). Emoji e pontuação sozinhos também.
@@ -5979,7 +5985,7 @@ async function expedienteEsquema_(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_expediente_aviso (dia TEXT NOT NULL, conversa_id INTEGER NOT NULL, turno_id TEXT NOT NULL, enviado_em TEXT NOT NULL DEFAULT '', PRIMARY KEY (dia, conversa_id))").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_exp_aviso_turno ON msg_expediente_aviso (turno_id, conversa_id)').run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_expediente_gestor (whats TEXT PRIMARY KEY, nome TEXT NOT NULL DEFAULT '', visto_em TEXT NOT NULL)").run();
-  for (const col of ["exp_noite TEXT NOT NULL DEFAULT ''", "exp_noite_em TEXT NOT NULL DEFAULT ''", "exp_urgente TEXT NOT NULL DEFAULT ''", "exp_urgente_em TEXT NOT NULL DEFAULT ''"]) { try { await env.DB.prepare('ALTER TABLE msg_conversa ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
+  for (const col of ["exp_noite TEXT NOT NULL DEFAULT ''", "exp_noite_em TEXT NOT NULL DEFAULT ''", "exp_urgente TEXT NOT NULL DEFAULT ''", "exp_urgente_em TEXT NOT NULL DEFAULT ''", "exp_bomdia_em TEXT NOT NULL DEFAULT ''"]) { try { await env.DB.prepare('ALTER TABLE msg_conversa ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   EXP_ESQUEMAS_.add(env.DB);
 }
 function expedienteLer_(raw) { let d = null; try { d = JSON.parse(raw || 'null'); } catch (e) { d = null; } if (d && d.aberto === false && d.turnoId) return d; return Object.assign({}, d && typeof d === 'object' ? d : {}, { aberto: true }); }
@@ -6074,6 +6080,36 @@ async function fecharExpediente_(env, req, perms, d) {
   try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ }
   return { ok: true, enfileirados, lojaCheiaEncerrada, expediente: await expedientePublico_(env, perms) };
 }
+/** Conversas que recebem o bom dia ao abrir (abriuMs = hora da abertura). Com conv, confere só ela (na hora de sair da fila).
+ *  Devolve [{id, urgente}]. Ninguém que a equipe já respondeu depois da abertura recebe; pela espera (b), quem já recebeu um bom dia
+ *  e não respondeu não está esperando e não recebe outro. */
+async function candidatosAbrir_(env, turno, abriuMs, conv) {
+  const humana = (alias, op) => "EXISTS (SELECT 1 FROM msg_mensagem " + alias + " WHERE " + alias + ".conversa_id=c.id AND " + alias + ".direcao='saida' AND COALESCE(" + alias + ".por,'')<>'auto' AND COALESCE(" + alias + ".automatica,0)=0 AND COALESCE(" + alias + ".status,'') NOT IN ('incerta','falhou','enviando','pendente') AND " + alias + ".enviada_em" + op + "?)";
+  const ult = (col) => "(SELECT m." + col + " FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1)";
+  const corte = Math.min(abriuMs, expDia_(abriuMs) * DIA_MS_ + FUSO_MS_ + EXP_BOMDIA_CORTE_MIN_ * 60000);
+  const iso = (ms) => new Date(ms).toISOString();
+  const sql = 'SELECT c.id, c.exp_urgente, ' + ult('texto') + ' AS ult_texto, ' + ult('tipo') + ' AS ult_tipo, ' + ult('cortesia') + ' AS ult_cortesia, ' + ult('enviada_em') + ' AS ult_em, '
+    + "EXISTS (SELECT 1 FROM msg_expediente_aviso a WHERE a.turno_id=? AND a.conversa_id=c.id AND a.enviado_em<>'') AS avisada"
+    + " FROM msg_conversa c WHERE c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND c.total>0 AND c.canal IN ('whatsapp1','whatsapp2','instagram')"
+    + (conv ? ' AND c.id=?' : '')
+    + " AND (c.canal<>'instagram' OR c.ult_entrada_em>=?) AND NOT " + humana('h', '>')
+    + " AND (EXISTS (SELECT 1 FROM msg_expediente_aviso a WHERE a.turno_id=? AND a.conversa_id=c.id AND a.enviado_em<>'') OR (c.ult_entrada_em<>'' AND c.ult_entrada_em<? AND c.ult_entrada_em>=? AND " + EXP_BOMDIA_FORA_('c.') + "))"
+    + ' ORDER BY c.ult_entrada_em, c.id LIMIT 500';
+  const args = [turno].concat(conv ? [conv] : [], [iso(Date.now() - EXP_IG_MS_), iso(abriuMs), turno, iso(corte), iso(abriuMs - EXP_BOMDIA_JANELA_MS_)]);
+  const rs = (await env.DB.prepare(sql).bind(...args).all()).results || [];
+  let expressoes = []; try { expressoes = (await encerramentoCfg_(env)).expressoes || []; } catch (e) { expressoes = []; }
+  const out = [];
+  for (const c of rs) {
+    let vale = !!Number(c.avisada);                                                       // (a) recebeu o aviso de fechamento no turno: todas
+    if (!vale && c.ult_em && c.ult_em < iso(corte) && c.ult_em >= iso(abriuMs - EXP_BOMDIA_JANELA_MS_)   // (b) esperando: última da cliente antes do corte
+      && !Number(c.ult_cortesia) && !ehCortesiaExp_(c.ult_texto, c.ult_tipo, expressoes)) {
+      const resp = await env.DB.prepare('SELECT 1 AS x FROM msg_conversa c WHERE c.id=? AND ' + humana('h', '>=') + ' LIMIT 1').bind(c.id, c.ult_em).first();
+      vale = !resp;                                                                          // a loja ainda não respondeu (automáticas não contam)
+    }
+    if (vale) out.push({ id: c.id, urgente: !!turno && c.exp_urgente === turno });
+  }
+  return out;
+}
 async function abrirExpediente_(env, req, perms) {
   await expedienteEsquema_(env);
   const raw = await cfgGet(env, 'msg_expediente'), atual = expedienteLer_(raw);
@@ -6086,7 +6122,7 @@ async function abrirExpediente_(env, req, perms) {
   await env.DB.prepare('UPDATE msg_expediente_turno SET abriu_em=?, abriu_por=?, abriu_nome=? WHERE turno_id=?').bind(desde, por, nome, turno).run();
   await env.DB.prepare("UPDATE msg_auto_envio SET res='cancelada' WHERE tipo='expediente_fecha' AND periodo=? AND res='fila'").bind(turno).run();   // aviso que ainda não saiu não sai mais
   await env.DB.prepare("DELETE FROM msg_expediente_aviso WHERE turno_id=? AND enviado_em=''").bind(turno).run();                                   // e não conta como "já avisada hoje"
-  const ids = ((await env.DB.prepare("SELECT a.conversa_id AS id FROM msg_expediente_aviso a JOIN msg_conversa c ON c.id=a.conversa_id WHERE a.turno_id=? AND a.enviado_em<>'' AND c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND (c.canal<>'instagram' OR c.ult_entrada_em>=?) AND NOT EXISTS (SELECT 1 FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND m.enviada_em>a.enviado_em) AND NOT EXISTS (SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=c.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND h.enviada_em>a.enviado_em) ORDER BY a.conversa_id").bind(turno, new Date(Date.now() - EXP_IG_MS_).toISOString()).all()).results || []).map((r) => r.id);
+  const ids = (await candidatosAbrir_(env, turno, Date.parse(desde) || Date.now())).map((c) => c.id);
   const retomadas = await enfileirarDisjuntor_(env, 'expediente_abre', turno, ids);
   try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ }
   return { ok: true, retomadas, expediente: await expedientePublico_(env, perms) };
@@ -6109,12 +6145,11 @@ async function enviarAutoExpediente_(env, conv, tipo, turno) {
     const t = await env.DB.prepare('SELECT texto_fecha FROM msg_expediente_turno WHERE turno_id=?').bind(turno).first();
     texto = expTexto_((t && t.texto_fecha) || EXP_FECHA_PADRAO_, Date.now(), cfg);
   } else {
-    const a = await env.DB.prepare("SELECT enviado_em FROM msg_expediente_aviso WHERE turno_id=? AND conversa_id=? AND enviado_em<>''").bind(turno, conv).first();
-    if (!a) return cancelar('sem aviso de fechamento');
-    const depois = await env.DB.prepare("SELECT 1 AS x FROM msg_mensagem m WHERE m.conversa_id=? AND m.enviada_em>? AND (m.direcao='entrada' OR (COALESCE(m.por,'')<>'auto' AND COALESCE(m.automatica,0)=0)) LIMIT 1").bind(conv, a.enviado_em).first();
-    if (depois) return cancelar('a conversa andou depois do aviso');
     if (c.canal === 'instagram' && !(Date.parse(c.ult_entrada_em) >= Date.now() - EXP_IG_MS_)) return cancelar('Instagram fora da janela de 24 h');
-    texto = EXP_ABRE_PADRAO_;
+    const t = await env.DB.prepare('SELECT abriu_em FROM msg_expediente_turno WHERE turno_id=?').bind(turno).first();
+    const alvo = (await candidatosAbrir_(env, turno, Date.parse(t && t.abriu_em) || Date.now(), conv))[0];
+    if (!alvo) return cancelar('fora da regra do bom dia');
+    texto = alvo.urgente ? EXP_ABRE_URGENTE_ : EXP_ABRE_PADRAO_;
   }
   const res = await enviarAutoTexto_(env, conv, texto);
   if (res.ok || res.incerto) {
@@ -6122,7 +6157,10 @@ async function enviarAutoExpediente_(env, conv, tipo, turno) {
     if (tipo === 'expediente_fecha') {
       await env.DB.prepare('UPDATE msg_expediente_aviso SET enviado_em=? WHERE turno_id=? AND conversa_id=?').bind(agora(), turno, conv).run();
       await env.DB.prepare('UPDATE msg_expediente_turno SET avisos_fecha=avisos_fecha+1 WHERE turno_id=?').bind(turno).run();
-    } else await env.DB.prepare('UPDATE msg_expediente_turno SET retomadas=retomadas+1 WHERE turno_id=?').bind(turno).run();
+    } else {
+      await env.DB.prepare('UPDATE msg_expediente_turno SET retomadas=retomadas+1 WHERE turno_id=?').bind(turno).run();
+      if (res.ok) await env.DB.prepare('UPDATE msg_conversa SET exp_bomdia_em=?, atualizada_em=? WHERE id=?').bind(agora(), agora(), conv).run();   // sai de "Aguardando equipe" até a cliente responder
+    }
   } else await env.DB.prepare('DELETE FROM msg_auto_envio WHERE conversa_id=? AND tipo=? AND periodo=?').bind(conv, tipo, turno).run();
   try { await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo, canal: c.canal || '', ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro })); } catch (e) { /* conforto */ }
   return res;
@@ -6186,7 +6224,7 @@ async function alertasExpediente_(env, ms, ex) {
   const min = Math.floor((ms - FUSO_MS_ - dia * DIA_MS_) / 60000), abre = faixas[0][0], fecha = faixas[faixas.length - 1][1], hoje = expDiaIso_(ms);
   let tipo = '', texto = '';
   if (ex.aberto && min >= fecha + 10) { tipo = 'fecha'; texto = 'Atendimento online ainda aberto às ' + expHoraMin_(fecha + 10) + '. Lembre de fechar no app (Mensagens → Fechar atendimento online).'; }
-  else if (!ex.aberto && min >= abre + 15 && min < fecha) { tipo = 'abre'; texto = 'Atendimento online ainda fechado às ' + expHoraMin_(abre + 15) + '. Abra no app quando a equipe estiver pronta (Mensagens → Abrir atendimento online).'; }
+  else if (!ex.aberto && min >= abre + 40 && min < fecha) { tipo = 'abre'; texto = 'Atendimento online ainda fechado às ' + expHoraMin_(abre + 40) + '. Abra no app quando a equipe estiver pronta (Mensagens → Abrir atendimento online).'; }
   if (!tipo) return '';
   const chave = 'msg_exp_alerta_' + tipo;
   await env.DB.prepare("INSERT OR IGNORE INTO cfg (chave, valor) VALUES (?, '')").bind(chave).run();
@@ -6285,12 +6323,15 @@ const MSG_NOTAS_COUNT_SQL_ = "(SELECT COUNT(*) FROM msg_nota nn WHERE nn.alvo="+
 // em Pendentes (o encerramento é apagado), e só uma resposta posterior a traz de volta.
 const MSG_ULT_ENC_ = "(SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=msg_conversa.id)";
 const MSG_ATENDIDO_SQL_ = "(msg_conversa.grupo=1 OR msg_conversa.atendido_em<>'' OR EXISTS(SELECT 1 FROM msg_mensagem humana WHERE humana.conversa_id=msg_conversa.id AND humana.direcao='saida' AND COALESCE(humana.por,'')<>'auto' AND COALESCE(humana.status,'') NOT IN ('incerta','falhou','enviando') AND humana.enviada_em>COALESCE("+MSG_ULT_ENC_+",'')) OR EXISTS(SELECT 1 FROM msg_encerramento fim WHERE fim.conversa_id=msg_conversa.id AND NOT EXISTS(SELECT 1 FROM msg_mensagem depois WHERE depois.conversa_id=msg_conversa.id AND depois.direcao='entrada' AND depois.enviada_em>fim.em)))";
-const MSG_ESPERA_SQL_="(msg_conversa.grupo=0 AND msg_conversa.encerrada_em='' AND (msg_conversa.nao_lidas>0 OR msg_conversa.ult_dir='entrada' OR EXISTS(SELECT 1 FROM msg_mensagem entrada WHERE entrada.conversa_id=msg_conversa.id AND entrada.direcao='entrada' AND entrada.cortesia=0 AND entrada.enviada_em>COALESCE((SELECT MAX(h.enviada_em) FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente')),'') AND entrada.enviada_em>COALESCE((SELECT MAX(f.em) FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id),''))))";
-const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, CASE WHEN grupo=1 OR COALESCE(foto_chave,'')='' THEN '' ELSE foto_em END AS foto, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status, CASE WHEN grupo=1 THEN 0 WHEN COALESCE(exp_urgente_em,'')<>'' AND NOT EXISTS(SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente') AND h.enviada_em>=msg_conversa.exp_urgente_em) THEN 2 WHEN COALESCE(exp_noite_em,'')<>'' AND NOT EXISTS(SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente') AND h.enviada_em>=msg_conversa.exp_noite_em) THEN 1 ELSE 0 END AS exp_prioridade";   // 13/12: exp_prioridade 2 = urgente, 1 = escreveu com o online fechado (até a primeira resposta humana)
+/* 13/12/2026 (Pablo): depois do "bom dia" da abertura a conversa sai de "Aguardando equipe" até a cliente responder
+ * (exp_bomdia_em = hora em que o bom dia saiu; vale enquanto nenhuma mensagem da cliente for mais nova). Não mexe em nao_lidas. */
+const EXP_BOMDIA_FORA_ = (t) => "NOT (COALESCE(" + t + "exp_bomdia_em,'')<>'' AND " + t + "exp_bomdia_em>=COALESCE(" + t + "ult_entrada_em,''))";
+const MSG_ESPERA_SQL_="(msg_conversa.grupo=0 AND msg_conversa.encerrada_em='' AND (msg_conversa.nao_lidas>0 OR msg_conversa.ult_dir='entrada' OR EXISTS(SELECT 1 FROM msg_mensagem entrada WHERE entrada.conversa_id=msg_conversa.id AND entrada.direcao='entrada' AND entrada.cortesia=0 AND entrada.enviada_em>COALESCE((SELECT MAX(h.enviada_em) FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente')),'') AND entrada.enviada_em>COALESCE((SELECT MAX(f.em) FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id),''))) AND "+EXP_BOMDIA_FORA_("msg_conversa.")+")";
+const MSG_COLS_CONVERSA_ = "id, canal, contato, dono, reaberta_em, retorno_em, "+MSG_ATENDIDO_SQL_+" AS em_atendimento, "+MSG_ESPERA_SQL_+" AS aguarda_resposta, "+MSG_NOTAS_COUNT_SQL_+" AS notas, "+MSG_NOME_SQL_+" AS nome, "+MSG_IDENTIDADE_SQL_+" AS pessoa, grupo, ultima_em, previa, total, nao_lidas, ult_dir, ult_entrada_em, ult_saida_em, atualizada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_em END AS encerrada_em, CASE WHEN grupo=1 THEN '' ELSE encerrada_motivo END AS encerrada_motivo, " + MSG_OUTRO_SQL_ + " AS outro_id, CASE WHEN grupo=1 OR COALESCE(foto_chave,'')='' THEN '' ELSE foto_em END AS foto, (SELECT m.status FROM msg_mensagem m WHERE m.conversa_id=msg_conversa.id ORDER BY m.enviada_em DESC, m.id DESC LIMIT 1) AS ult_status, CASE WHEN grupo=1 THEN 0 WHEN COALESCE(exp_urgente_em,'')<>'' AND NOT EXISTS(SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente') AND h.enviada_em>=msg_conversa.exp_urgente_em) THEN 3 WHEN COALESCE(exp_bomdia_em,'')<>'' AND COALESCE(ult_entrada_em,'')>exp_bomdia_em AND NOT EXISTS(SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente') AND h.enviada_em>=msg_conversa.exp_bomdia_em) AND NOT EXISTS(SELECT 1 FROM msg_encerramento f WHERE f.conversa_id=msg_conversa.id AND f.em>=msg_conversa.exp_bomdia_em) THEN 2 WHEN COALESCE(exp_noite_em,'')<>'' AND NOT EXISTS(SELECT 1 FROM msg_mensagem h WHERE h.conversa_id=msg_conversa.id AND h.direcao='saida' AND COALESCE(h.por,'')<>'auto' AND COALESCE(h.automatica,0)=0 AND COALESCE(h.status,'') NOT IN ('incerta','falhou','enviando','pendente') AND h.enviada_em>=msg_conversa.exp_noite_em) THEN 1 ELSE 0 END AS exp_prioridade";   // 13/12: exp_prioridade 3 = urgente, 2 = respondeu ao bom dia da abertura, 1 = escreveu com o online fechado (até a primeira resposta humana)
 const MSG_Q_ = (c) => "(SELECT q." + c + " FROM msg_mensagem q WHERE q.canal=msg_mensagem.canal AND q.ext_id=msg_mensagem.ctx_ref AND msg_mensagem.ctx_ref<>'' LIMIT 1)";
 const MSG_COLS_MSG_ = "cortesia,retorno,id, direcao, tipo, texto, enviada_em, status, por, status_em, autor_nome, autor_fone, autor_lid, midia_mime, midia_seg, (CASE WHEN midia_chave<>'' OR midia_url<>'' THEN 1 ELSE 0 END) AS midia, transcricao, transc_estado, ctx_tipo, CASE WHEN ctx_tipo='story' AND (ctx_chave<>'' OR (ctx_post>0 AND ctx_aprox=0 AND (canal='instagram' OR (ctx_ref<>'' AND (EXISTS(SELECT 1 FROM postagem_status_ref sr WHERE sr.canal=msg_mensagem.canal AND sr.ext_id=msg_mensagem.ctx_ref AND sr.postagem_id=msg_mensagem.ctx_post) OR EXISTS(SELECT 1 FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND p.ig_id=msg_mensagem.ctx_ref) OR EXISTS(SELECT 1 FROM postagem_grupo_recibo gr WHERE gr.postagem_id=msg_mensagem.ctx_post AND gr.mensagem_id=msg_mensagem.ctx_ref)))))) THEN 1 ELSE 0 END AS ctx_confirmado, CASE WHEN ctx_tipo='link' THEN ctx_ref ELSE '' END AS link_previa, CASE WHEN ctx_chave<>'' THEN 0 ELSE ctx_aprox END AS ctx_aprox, (CASE WHEN ctx_post>0 OR ctx_chave<>'' THEN 1 ELSE 0 END) AS ctx_midia, CASE WHEN ctx_chave LIKE '%.mp4' OR ctx_chave LIKE '%.mov' OR ctx_chave LIKE '%.webm' THEN 'video' WHEN ctx_chave<>'' THEN 'imagem' ELSE (SELECT json_extract(p.midias,'$[0].tipo') FROM postagem p WHERE p.id=msg_mensagem.ctx_post) END AS ctx_mtipo, (SELECT p.publicado_em FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_em, (SELECT substr(p.legenda,1,120) FROM postagem p WHERE p.id=msg_mensagem.ctx_post AND (msg_mensagem.ctx_aprox=0 OR msg_mensagem.ctx_chave='')) AS ctx_legenda, " + "COALESCE(NULLIF(ctx_trecho,'')," + MSG_Q_('texto') + ") AS ctx_texto, " + MSG_Q_('tipo') + " AS ctx_qtipo, " + MSG_Q_('direcao') + " AS ctx_qdir, " + "COALESCE(NULLIF(ctx_autor,''),'')" + " AS ctx_autor";
 async function msgContagens_(env, canal, tipo) {
-  const fields={esperando:"encerrada_em='' AND grupo=0 AND NOT "+MSG_ATENDIDO_SQL_,em_atendimento:"encerrada_em='' AND grupo=0 AND "+MSG_ATENDIDO_SQL_,conversas:"(grupo=1 OR encerrada_em='')",nao_lidas:"encerrada_em='' AND nao_lidas>0",sem_resposta:MSG_ESPERA_SQL_,grupos:"grupo=1",individuais:"encerrada_em='' AND grupo=0",individuais_nao_lidas:"encerrada_em='' AND grupo=0 AND nao_lidas>0",encerradas:"grupo=0 AND encerrada_em<>''",ambos:"encerrada_em='' AND pessoa<>'' AND "+MSG_OUTRO_SQL_+" IS NOT NULL"};
+  const fields={esperando:"encerrada_em='' AND grupo=0 AND NOT "+MSG_ATENDIDO_SQL_,em_atendimento:"encerrada_em='' AND grupo=0 AND "+MSG_ATENDIDO_SQL_,conversas:"(grupo=1 OR encerrada_em='')",nao_lidas:"encerrada_em='' AND nao_lidas>0",sem_resposta:MSG_ESPERA_SQL_,grupos:"grupo=1",individuais:"encerrada_em='' AND grupo=0",individuais_nao_lidas:"encerrada_em='' AND grupo=0 AND nao_lidas>0 AND "+EXP_BOMDIA_FORA_(""),encerradas:"grupo=0 AND encerrada_em<>''",ambos:"encerrada_em='' AND pessoa<>'' AND "+MSG_OUTRO_SQL_+" IS NOT NULL"};
   const key="CASE WHEN grupo=1 THEN 'grupo:'||id ELSE COALESCE(NULLIF("+MSG_IDENTIDADE_SQL_+",''),'conversa:'||id) END";
   const pendenteDesde="COALESCE((SELECT MIN(p.enviada_em) FROM msg_mensagem p WHERE p.conversa_id=msg_conversa.id AND p.direcao='entrada' AND COALESCE(p.cortesia,0)=0 AND p.enviada_em>COALESCE("+MSG_ULT_ENC_+",'')),NULLIF(ult_entrada_em,''),NULLIF(criado_em,''))";
   const cols=Object.entries(fields).map(([name,condition])=>"COUNT(DISTINCT CASE WHEN "+condition+" THEN "+key+" END) AS "+name).join(',')+",MIN(CASE WHEN "+fields.esperando+" THEN "+pendenteDesde+" END) AS esperando_desde";
@@ -8018,8 +8059,8 @@ async function limpezaContatos_(env, d) {
   return { ok: false, cod: 400, erro: 'Etapa da limpeza inválida.' };
 }
 async function esperaMetricas_(env,canal){
-  const espera = await env.DB.prepare("SELECT id, canal, contato, nome, ult_entrada_em FROM msg_conversa WHERE grupo=0 AND ult_dir='entrada' AND encerrada_em='' AND total>0" + (canal ? ' AND canal=?' : '') + ' ORDER BY ult_entrada_em ASC LIMIT 8').bind(...(canal ? [canal] : [])).all();
-  const totEspera = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_conversa WHERE grupo=0 AND ult_dir='entrada' AND encerrada_em='' AND total>0" + (canal ? ' AND canal=?' : '')).bind(...(canal ? [canal] : [])).first();
+  const espera = await env.DB.prepare("SELECT id, canal, contato, nome, ult_entrada_em FROM msg_conversa WHERE grupo=0 AND ult_dir='entrada' AND encerrada_em='' AND total>0 AND " + EXP_BOMDIA_FORA_('') + (canal ? ' AND canal=?' : '') + ' ORDER BY ult_entrada_em ASC LIMIT 8').bind(...(canal ? [canal] : [])).all();
+  const totEspera = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_conversa WHERE grupo=0 AND ult_dir='entrada' AND encerrada_em='' AND total>0 AND " + EXP_BOMDIA_FORA_('') + (canal ? ' AND canal=?' : '')).bind(...(canal ? [canal] : [])).first();
   return {total:Number((totEspera||{}).n)||0,maisAntigas:espera.results.map(x=>({id:x.id,canal:x.canal,nome:rotuloContato_(x),desde:x.ult_entrada_em}))};
 }
 /* Tempos observados por sinais autenticados; sem texto, teclas ou duração informada pelo cliente. */
@@ -8561,8 +8602,8 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
   try { if ((await disjuntor_(env)).ligado) return { ok: true, pausado: true, avisos: 0 }; } catch (e) { /* sem estado: segue */ }   // loja cheia: a equipe já sabe
   try { if (!(await expediente_(env)).aberto) return { ok: true, fechado: true, avisos: 0 }; } catch (e) { /* sem estado: segue */ }   // 13/12: online fechado
   await ritmoTabelas_(env);
-  const rows = (await env.DB.prepare("SELECT c.id,c.canal,c.dono,c.dono_id,(SELECT MIN(m.enviada_em) FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND COALESCE(m.cortesia,0)=0 AND m.enviada_em>COALESCE((SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=c.id),'') AND m.enviada_em>COALESCE((SELECT MAX(s.enviada_em) FROM msg_mensagem s WHERE s.conversa_id=c.id AND s.direcao='saida' AND COALESCE(s.por,'')<>'auto' AND COALESCE(s.automatica,0)=0 AND s.status IN ('enviada','entregue','lida')),'')) AS desde FROM msg_conversa c WHERE c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND c.total>0 AND c.ult_dir='entrada' AND c.ult_entrada_em>=? ORDER BY c.ult_entrada_em LIMIT 100")
-    .bind(new Date(agoraMs - DIA_MS_).toISOString()).all()).results || [];   // revisão 12/12: só quem tem a última palavra do cliente (sem varrer todas as conversas) e do último dia
+  const rows = (await env.DB.prepare("SELECT c.id,c.canal,c.dono,c.dono_id,(SELECT MIN(m.enviada_em) FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND COALESCE(m.cortesia,0)=0 AND m.enviada_em>COALESCE((SELECT MAX(e.em) FROM msg_encerramento e WHERE e.conversa_id=c.id),'') AND m.enviada_em>COALESCE(c.exp_bomdia_em,'') AND m.enviada_em>COALESCE((SELECT MAX(s.enviada_em) FROM msg_mensagem s WHERE s.conversa_id=c.id AND s.direcao='saida' AND COALESCE(s.por,'')<>'auto' AND COALESCE(s.automatica,0)=0 AND s.status IN ('enviada','entregue','lida')),'')) AS desde FROM msg_conversa c WHERE c.grupo=0 AND COALESCE(c.encerrada_em,'')='' AND c.total>0 AND c.ult_dir='entrada' AND c.ult_entrada_em>=? AND " + EXP_BOMDIA_FORA_('c.') + " ORDER BY c.ult_entrada_em LIMIT 100")
+    .bind(new Date(agoraMs - DIA_MS_).toISOString()).all()).results || [];   // 13/12: depois do bom dia da abertura a espera conta da resposta da cliente; revisão 12/12: só quem tem a última palavra do cliente (sem varrer todas as conversas) e do último dia
   const tempo = calendarioGestor_(agoraMs - 4 * DIA_MS_, agoraMs, auto.expediente, auto.feriados), cacheAcesso = new Map(), em = new Date(agoraMs).toISOString();
   let escala = null, presentes = null, admins = null, avisos = 0;
   const canalNome = { whatsapp1: 'WhatsApp 1', whatsapp2: 'WhatsApp 2', instagram: 'Instagram' };
@@ -9962,7 +10003,7 @@ async function estTriagem_(env, ag, porId) {
 async function estTurno_(env, ag) {
   const um = (sql, ...b) => env.DB.prepare(sql).bind(...b).first().then((r) => (r && r.n != null ? Number(r.n) : 0)).catch(() => null);
   const [conv, retornos, incertas, fotosVelhas, naoAchou] = await Promise.all([
-    env.DB.prepare("SELECT canal, COUNT(*) AS n, SUM(CASE WHEN dono IS NULL OR dono='' THEN 1 ELSE 0 END) AS sem FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND ult_dir='entrada' GROUP BY canal").all().then((r) => r.results || []).catch(() => null),
+    env.DB.prepare("SELECT canal, COUNT(*) AS n, SUM(CASE WHEN dono IS NULL OR dono='' THEN 1 ELSE 0 END) AS sem FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND ult_dir='entrada' AND " + EXP_BOMDIA_FORA_('') + " GROUP BY canal").all().then((r) => r.results || []).catch(() => null),
     um("SELECT COUNT(*) AS n FROM msg_conversa WHERE encerrada_em='' AND retorno_em<>'' AND retorno_em<=?", new Date(ag + 12 * 3600e3).toISOString()),
     um("SELECT COUNT(*) AS n FROM msg_mensagem WHERE direcao='saida' AND status='incerta' AND enviada_em>=?", new Date(ag - 864e5).toISOString()),
     um("SELECT COUNT(*) AS n FROM est_tarefa WHERE status='pendente' AND tipo='foto' AND criada_em<?", new Date(ag - 7 * 864e5).toISOString()),
