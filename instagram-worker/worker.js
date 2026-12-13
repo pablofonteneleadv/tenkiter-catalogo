@@ -5966,7 +5966,7 @@ async function pausasDisjuntor_(env) {
  *   aviso de fechamento no turno (todas) ou (b) espera a loja com a última mensagem da cliente antes das 5h do dia da abertura (até 72 h,
  *   sem cortesia pura); Instagram só com < 23 h; urgente recebe o texto do urgente. Depois do bom dia a conversa sai de "Aguardando equipe"
  *   (exp_bomdia_em) até a cliente responder; quando responde, volta com prioridade 2 ("Respondeu ao bom dia"). Detalhes em candidatosAbrir_.
- * Alertas pelo WhatsApp 1 (fim do expediente + 10 min ainda aberto; abertura + 15 min ainda fechado), 1 por dia cada, para quem
+ * Alertas pelo WhatsApp 1 (fim do expediente + 10 min ainda aberto; abertura + 40 min ainda fechado (8h10; pedido do Pablo, 13/12)), 1 por dia cada, para quem
  *   abre/fecha (msg_expediente_gestor) e os Admins totais (app_admin_alerta). O eco não vira conversa (msg_sistema). */
 const EXP_ERRO_ = 'Atendimento online fechado. Ele reabre quando o encarregado abrir.';
 const EXP_FECHA_PADRAO_ = 'Oi! Sentimos muito por não termos conseguido concluir seu atendimento hoje. Nosso atendimento online já encerrou, e amanhã entraremos em contato o mais cedo possível. Se for urgente, responda com a palavra URGENTE que daremos prioridade.';
@@ -6224,7 +6224,7 @@ async function alertasExpediente_(env, ms, ex) {
   const min = Math.floor((ms - FUSO_MS_ - dia * DIA_MS_) / 60000), abre = faixas[0][0], fecha = faixas[faixas.length - 1][1], hoje = expDiaIso_(ms);
   let tipo = '', texto = '';
   if (ex.aberto && min >= fecha + 10) { tipo = 'fecha'; texto = 'Atendimento online ainda aberto às ' + expHoraMin_(fecha + 10) + '. Lembre de fechar no app (Mensagens → Fechar atendimento online).'; }
-  else if (!ex.aberto && min >= abre + 15 && min < fecha) { tipo = 'abre'; texto = 'Atendimento online ainda fechado às ' + expHoraMin_(abre + 15) + '. Abra no app quando a equipe estiver pronta (Mensagens → Abrir atendimento online).'; }
+  else if (!ex.aberto && min >= abre + 40 && min < fecha) { tipo = 'abre'; texto = 'Atendimento online ainda fechado às ' + expHoraMin_(abre + 40) + '. Abra no app quando a equipe estiver pronta (Mensagens → Abrir atendimento online).'; }
   if (!tipo) return '';
   const chave = 'msg_exp_alerta_' + tipo;
   await env.DB.prepare("INSERT OR IGNORE INTO cfg (chave, valor) VALUES (?, '')").bind(chave).run();
