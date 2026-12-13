@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.16.6 — Bom dia da abertura do jeito combinado
+
+- **Quem recebe o bom dia ao abrir o online** (só conversas individuais): todas que receberam o "sentimos muito" no fechamento (inclusive quem escreveu depois ou marcou urgente) e todas que esperam resposta da loja, com ou sem responsável, com a última mensagem da cliente antes das 5h do dia da abertura (até 72 h). Quem escreveu de 5h em diante fica pendente normal, sem mensagem. Instagram só até 23 h depois da última mensagem da cliente.
+- **Textos:** "Oi, bom dia! Já estamos abertos e à disposição. Posso continuar o seu atendimento? Você está disponível agora?" e, para quem marcou urgente, "Oi, bom dia! Já estamos abertos e vimos que seu atendimento é urgente. Podemos dar continuidade agora? Você está disponível?".
+- **Depois do bom dia** a conversa sai de "Aguardando equipe" (também da contagem do app e do aviso de espera) até a cliente responder. Quando responde, volta no topo: URGENTE, depois "Respondeu ao bom dia" (etiqueta vermelha), depois "Escreveu à noite", depois o resto por maior espera. O destaque some na primeira resposta da equipe.
+- Testes: `worker_expediente.js` 113 ok (26 novos), `expediente_ui.py` 80 ok.
+
 ## 8.16.5 — Mensagens mais compactas no celular e "Escreveu à noite" em vermelho
 
 - **Tela mais compacta (pedido do Pablo):** no celular, a faixa do online fechado, o botão Loja cheia, Individuais/Grupos, a busca, os títulos das seções e os cards das conversas ficaram com menos espaço vazio e letras um pouco menores. Nada foi tirado e o toque continua com 44 px. No app, o Android aumenta a fonte; a compactação compensa só nos espaços.
