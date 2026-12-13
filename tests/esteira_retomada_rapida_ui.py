@@ -93,7 +93,7 @@ def sync_ok(acesso=ACESSO, rev="r1"):
 def preparar_hoje(chromium, perfil):
     estado = novo_estado()
     ctx, pg = contexto(chromium, perfil, estado)
-    pg.goto(BASE + "esteira.html")
+    pg.goto(BASE + "esteira.html", timeout=30000)
     pg.fill("#login-w", "88999999999")
     pg.fill("#login-s", "senha")
     pg.locator("#login-s").press("Enter")
@@ -109,7 +109,7 @@ def voltar_lento(chromium, perfil, estado, aba, alvo):
     estado["gets"].clear()
     estado["reter_sync"] = True
     ctx, pg = contexto(chromium, perfil, estado)
-    pg.goto(BASE + "esteira.html", wait_until="domcontentloaded")
+    pg.goto(BASE + "esteira.html", wait_until="domcontentloaded", timeout=30000)
     sync = sync_retido(pg, estado)
     t0 = pg.evaluate("performance.now()")
     visivel = True
@@ -196,7 +196,7 @@ def outra_conta(chromium, mesma_pessoa=False):
             if (document.body?.innerText.includes('Instrução r1')) window.viuCopiaAnterior = true;
           }).observe(document, {childList:true, subtree:true, characterData:true});""")
         estado["rev"] = "r2"
-        pg.goto(BASE + "esteira.html", wait_until="domcontentloaded")
+        pg.goto(BASE + "esteira.html", wait_until="domcontentloaded", timeout=30000)
         pg.get_by_text("Instrução r2").wait_for()
         chk("Outra sessão: nunca vê a cópia anterior, nem transitoriamente", not pg.evaluate("window.viuCopiaAnterior"))
         chk("Outra conta: não usa a retomada", not pg.evaluate(
@@ -230,7 +230,7 @@ def fotos_rapido(chromium):
     with TemporaryDirectory(ignore_cleanup_errors=True) as perfil:
         estado = novo_estado()
         ctx, pg = contexto(chromium, perfil, estado)
-        pg.goto(BASE + "esteira.html")
+        pg.goto(BASE + "esteira.html", timeout=30000)
         pg.fill("#login-w", "88999999999")
         pg.fill("#login-s", "senha")
         pg.locator("#login-s").press("Enter")
