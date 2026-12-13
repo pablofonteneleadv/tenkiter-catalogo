@@ -698,6 +698,13 @@
       "mensagens",
       "catalogo"
     ],
+    "tests/worker_expediente.js": [
+      "mensagens"
+    ],
+    "tests/expediente_ui.py": [
+      "mensagens",
+      "catalogo"
+    ],
     "tests/mensagens_treino_ui.py": [
       "mensagens",
       "treinamentos"

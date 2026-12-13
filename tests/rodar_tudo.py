@@ -230,6 +230,8 @@ SUITES = [  # (arquivo, como saber que passou)
     ("treinamentos_troca_conta.py", lambda o: "FALHAS=0" in o),
     ("worker_loja_cheia.js", lambda o: " 0 falha(s)" in o),   # 10/12/2026 (T9): Loja cheia — permissão, 423 no servidor, aviso 1x por pausa, retomar, alertas 3 h/18h, registro; fora do horário padrão
     ("loja_cheia_ui.py", lambda o: "FALHAS=0" in o),        # 10/12/2026 (T9): botão, confirmação, faixa, compositor bloqueado e retomar (390/1440) + Passagem de turno
+    ("worker_expediente.js", lambda o: " 0 falha(s)" in o),  # 13/12/2026: Atendimento online Aberto/Fechado — permissão, 423 só em individual, aviso 1x/dia, urgente, retomada, alertas 18h10/7h45, eco
+    ("expediente_ui.py", lambda o: "FALHAS=0" in o),         # 13/12/2026: botão, prévia, confirmação, faixa, compositor (individual travado; grupo/Admin livres), urgente no topo (390/1440)
     ("passagem_turno_ui.py", lambda o: "FALHAS=0" in o),        # 8.12.0 (AUD-0012): só Admin total vê; sem troca ao carregar  # 8.11.0 (AUD-0007): resposta atrasada de outra conta descartada   # 8.9.1 (AUD-0005): resposta de sessão atrasada não grava permissões da conta anterior   # 8.9.0: Tudo abre filtros, atalhos de período, continuação por parte
     ("postagens_fila_midia.py", lambda o: "OK 320" in o),
     ("postagens_fila_midia_cards.py", lambda o: "FALHAS=0" in o),   # v7.48.2: Por mídia em cards recolhidos, miniatura real/placeholder, estado preservado
