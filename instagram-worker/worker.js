@@ -5640,13 +5640,14 @@ export function somarMinutosUteis_(ms,minutos,expediente,feriados){
  * Troca só esse trecho, conforme a próxima abertura ("amanhã às 7h30", "hoje às 7h30", "segunda às 7h30", "dia 25/12 às 7h30"). */
 export function quandoAbreTexto_(texto, abertura) {
   const t = String(texto || ''), a = String(abertura || '');
-  if (!/Amanhã cedo/.test(t) || /^amanhã /.test(a)) return t;
+  if (!/Amanhã/.test(t) || /^amanhã /.test(a)) return t;   // 12/12: vale para "Amanhã cedo" e para o texto novo ("Amanhã lhe responderemos!")
   const m = a.match(/^(.+?) às (\S+)$/); if (!m) return t;
   const q = m[1], hora = m[2];
   const novo = q === 'hoje' ? 'Hoje às ' + hora
     : DIAS_SEMANA_.includes(q) ? ((q === 'sábado' || q === 'domingo') ? 'No ' : 'Na ') + q + ' cedo'
     : /^dia /.test(q) ? 'No ' + q + ' cedo' : '';
-  return novo ? t.replace(/Amanhã cedo/g, novo) : t;
+  if (!novo) return t;
+  return t.replace(/Amanhã cedo/g, novo).replace(/Amanhã/g, novo.replace(/ cedo$/, ''));
 }
 export function textoAbertura_(dias, diaSemana, minutos, dataIso) {
   const hora = Math.floor(minutos / 60) + 'h' + (minutos % 60 ? String(minutos % 60).padStart(2, '0') : '');
@@ -5674,7 +5675,7 @@ export function horarioLoja_(ms, feriados, expediente) {
 const EXPEDIENTE_LOJA_ = {semana:{0:[],1:[[450,1080]],2:[[450,1080]],3:[[450,1080]],4:[[450,1080]],5:[[450,1080]],6:[[450,1080]]},excecoes:{}};
 const MSG_AUTO_PADRAO_ = {
   boasVindas: { ligado: false, texto: 'Oi! Que bom ter você aqui 😊 Já já uma das meninas te responde. Se já viu alguma peça, pode mandar o print ou o código que agiliza.' },
-  foraHorario: { ligado: true, texto: 'Oi! Nosso atendimento por aqui funciona das 7h30 às 18h. Amanhã cedo a gente te responde primeiro. Enquanto isso, veja as novidades: tenkitermodas.com.br' },
+  foraHorario: { ligado: true, texto: 'Oi! Nosso atendimento funciona das 7h30 às 18h. Amanhã lhe responderemos!\n\nEnquanto isso, veja as novidades pelo nosso site: tenkitermodas.com.br' },
   feriados: [],
   expediente: EXPEDIENTE_LOJA_,
   acompanhamento: {textoLembrete:'{saudacao} amiga, passando aqui pra saber se já deu certo o seu, fiquei aguardando sua resposta 🧡',mensagemFinal:false,textoFinal:''}
