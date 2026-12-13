@@ -7319,6 +7319,48 @@ function detectarAnexo_(buf, tipoPedido) {
   return '';
 }
 const MSG_ANEXO_MAX_ = { 'imagem': 8 * 1048576, 'vídeo': 15000000, 'áudio': 16 * 1048576 };
+/** 13/12: vídeo de celular costuma vir com o índice (moov) no FIM do arquivo. O WhatsApp do cliente recusava ("algo errado
+ * com o arquivo de vídeo"). Reorganiza o MP4 em memória: moov antes do mdat e offsets das amostras (stco/co64) corrigidos.
+ * Sem recodificar; se algo não bater, devolve o arquivo como veio. */
+export function mp4Faststart_(buf) {
+  try {
+    const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), n = u8.byteLength;
+    const tipo = (o) => String.fromCharCode(u8[o + 4], u8[o + 5], u8[o + 6], u8[o + 7]);
+    const caixas = []; let o = 0;
+    while (o + 8 <= n) {
+      let tam = dv.getUint32(o), cab = 8;
+      if (tam === 1) { if (o + 16 > n) return buf; const alto = dv.getUint32(o + 8), baixo = dv.getUint32(o + 12); tam = alto * 4294967296 + baixo; cab = 16; }
+      else if (tam === 0) tam = n - o;
+      if (tam < cab || o + tam > n) return buf;
+      caixas.push({ t: tipo(o), ini: o, tam }); o += tam;
+    }
+    if (o !== n) return buf;
+    const iMoov = caixas.findIndex((c) => c.t === 'moov'), iMdat = caixas.findIndex((c) => c.t === 'mdat');
+    if (iMoov < 0 || iMdat < 0 || iMoov < iMdat || caixas.filter((c) => c.t === 'moov').length !== 1) return buf;
+    const moov = caixas[iMoov], delta = moov.tam, novoMoov = u8.slice(moov.ini, moov.ini + moov.tam), mv = new DataView(novoMoov.buffer);
+    const CONT = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']); let ok = true;
+    const andar = (ini, fim) => {
+      let p = ini;
+      while (p + 8 <= fim) {
+        const t = mv.getUint32(p), ty = String.fromCharCode(novoMoov[p + 4], novoMoov[p + 5], novoMoov[p + 6], novoMoov[p + 7]);
+        if (t < 8 || p + t > fim) { ok = false; return; }
+        if (CONT.has(ty)) andar(p + 8, p + t);
+        else if (ty === 'stco') { const qt = mv.getUint32(p + 12); if (16 + qt * 4 > t) { ok = false; return; } for (let i = 0; i < qt; i++) { const v = mv.getUint32(p + 16 + i * 4) + delta; if (v > 0xFFFFFFFF) { ok = false; return; } mv.setUint32(p + 16 + i * 4, v); } }
+        else if (ty === 'co64') { const qt = mv.getUint32(p + 12); if (16 + qt * 8 > t) { ok = false; return; } for (let i = 0; i < qt; i++) { const q = p + 16 + i * 8, v = mv.getUint32(q) * 4294967296 + mv.getUint32(q + 4) + delta; mv.setUint32(q, Math.floor(v / 4294967296)); mv.setUint32(q + 4, v >>> 0); } }
+        p += t;
+      }
+    };
+    andar(8, novoMoov.byteLength);
+    if (!ok) return buf;
+    const saida = new Uint8Array(n); let w = 0;
+    for (let i = 0; i < caixas.length; i++) {
+      if (i === iMdat) { saida.set(novoMoov, w); w += novoMoov.byteLength; }
+      if (i === iMoov) continue;
+      const c = caixas[i]; saida.set(u8.subarray(c.ini, c.ini + c.tam), w); w += c.tam;
+    }
+    return w === n ? saida.buffer : buf;
+  } catch (e) { return buf; }
+}
 async function receberAnexo_(env, req, url) {
   const tipo = String(url.searchParams.get('tipo') || '');
   if (!MSG_ANEXO_MAX_[tipo]) return [400, { ok: false, erro: 'Escolha foto, vídeo ou áudio.' }];
@@ -7330,7 +7372,8 @@ async function receberAnexo_(env, req, url) {
   const mime = detectarAnexo_(buf, tipo);
   if (!mime) return [415, { ok: false, erro: tipo === 'imagem' ? 'Use uma foto JPG, PNG ou WebP.' : tipo === 'vídeo' ? 'Use um vídeo MP4.' : 'Este áudio não é de um formato aceito (use MP3, OGG, M4A ou gravação do celular).' }];
   if (tipo === 'vídeo' && /hvc1|hev1/.test(new TextDecoder('latin1').decode(buf))) return [415, { ok: false, erro: 'Este vídeo está em H.265/HEVC e o WhatsApp pode recusar. Grave ou converta em MP4 H.264.' }];
-  const chave = await guardarMidiaMsg_(env, buf, mime, 'out');     // out/ = o único prefixo de mensagens com leitura pública (a Wafly e a Meta abrem o link)
+  const final_ = tipo === 'vídeo' ? mp4Faststart_(buf) : buf;     // 13/12: índice no início (o WhatsApp do cliente recusava o vídeo do celular)
+  const chave = await guardarMidiaMsg_(env, final_, mime, 'out');     // out/ = o único prefixo de mensagens com leitura pública (a Wafly e a Meta abrem o link)
   return [200, { ok: true, anexo: chave, tipo: tipo, mime: mime, bytes: buf.byteLength }];
 }
 /* ---- 8.10.0: transcrição de áudios (Cloudflare Workers AI, Whisper Large v3 Turbo) ----
