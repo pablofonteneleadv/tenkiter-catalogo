@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.16.9 — Cadastrar produto: bola girando, etapas visíveis e todas as fotos no produto
+
+- **Pedido da Karla (13/12):** ao tocar em Cadastrar não aparecia nada claro e parecia "mil anos". Agora o botão trava com a bola girando e mostra o passo ("Preparando fotos 7 de 8…"); a plaquinha de envio mostra "Enviando fotos x de 8…" com barra de progresso real, depois "Salvando produto…" e "✅ Pronto! Produto cadastrado".
+- **Defeito corrigido:** tocando em Cadastrar antes de as fotos ficarem prontas, o produto era salvo só com parte delas (o resto caía no produto seguinte). Agora o cadastro espera e sai sozinho com todas.
+- **Mais rápido:** até 4 fotos sobem ao mesmo tempo; a sessão do servidor de mídia é conferida ao abrir o formulário; as miniaturas saem só depois do cadastro; a foto é aberta direto do arquivo (35% mais rápido nesse passo).
+- **Servidor de mídia:** gravar o contador de uso não derruba mais o envio (as 8 miniaturas com erro de 13/12).
+- Testes: novo `cadastro_feedback_ui.py` (26 ok), `worker_midia_mini.js` 52 ok (4 novos), `midia_r2.py` 12 ok, `pre_envio.py` 21 ok, `cadastro_tipos.py` 17 ok, `envios_retomar.py` 6 ok, `esteira_ui.py` 323 ok.
+
 ## 8.16.8 — Fotos antigas do Instagram, app 2.7.4 (troca de usuário na hora) e medida só do site real
 
 - **Fotos do Instagram:** a cada minuto, até 4 conversas do Instagram sem foto (cliente escrevendo nos últimos 30 dias) buscam a foto pela conversa no Zernio (`participantPicture`), 1 tentativa por dia; desliga com `msg_foto_ig = 0`. Conversas antigas sem o id do Zernio guardado continuam sem foto até a cliente escrever de novo.
