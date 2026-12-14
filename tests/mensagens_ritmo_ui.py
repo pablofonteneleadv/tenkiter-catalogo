@@ -67,7 +67,7 @@ with sync_playwright() as p:
         # Interruptor do aviso de espera (respostas automáticas, Admin total).
         pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
         pg.click('#ms-nav [data-ms=menu-geral]'); pg.wait_for_selector('.ms-mais-item'); pg.click('.ms-mais-item[data-ms=auto-cfg]'); pg.wait_for_selector('#ms-aviso-espera')
-        assert pg.is_checked('#ms-aviso-espera') and 'sem a mensagem' in pg.inner_text('.ms-gaveta-painel')
+        assert pg.is_checked('#ms-aviso-espera') and 'Nunca o texto da conversa' in pg.inner_text('.ms-gaveta-painel')
         pg.uncheck('#ms-aviso-espera'); pg.click('[data-ms=auto-salvar]'); pg.wait_for_function("document.querySelector('#ms-auto-status')?.textContent.startsWith('Salvo')", timeout=5000)
         assert avisos and avisos[-1] == {'ligado': False}, avisos
         pg.screenshot(path=str(OUT / f'aviso-espera-{w}.png'))

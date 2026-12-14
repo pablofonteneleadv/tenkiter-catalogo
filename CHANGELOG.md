@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.16.11 — Aviso de cliente esperando no WhatsApp com link e 🕒 automático depois do bom dia
+
+- **Aviso pelo WhatsApp (pedido do Pablo):** além do push do app, os Admins totais e as encarregadas recebem pelo WhatsApp 1 um resumo das clientes esperando há mais de 30 min: nome, tempo, canal, responsável e um **link que abre a conversa em modo Espiar** (não marca como lida). Uma mensagem por rodada, no máximo 1 a cada 10 min por pessoa, até 8 clientes por mensagem. O eco não vira conversa. Desligado, online fechado ou loja cheia: não avisa.
+- **Link direto:** `admin.html?app=mensagens&conversa=ID&espiar=1` abre a conversa em Espiar depois que o acesso é confirmado (sem sessão, abre depois do login).
+- **🕒 depois do bom dia:** quando o bom dia da abertura sai, o acompanhamento entra sozinho: sem resposta em 2 h sai o lembrete; sem resposta por mais 2 h a conversa é encerrada por falta de resposta. Se a cliente responde, o 🕒 sai.
+- Testes: `worker_ritmo_atendimento.js` 59 ok (16 novos), `worker_expediente.js` 129 ok (10 novos), novo `app_link_espiar_whats.py` 13 ok.
+
 ## 8.16.10 — Cadastro mais rápido, aviso de fotos verdadeiro e bom dia na Passagem de turno
 
 - **Cadastro mais rápido:** a foto enquadrada sai por `canvas.toBlob` (fora da tela) e sobe direto da memória, sem converter de volta do texto; a foto da câmera é aberta fora da tela. Na simulação (celular lento, 8 fotos): preparar as fotos caiu de ~22 s para ~17 s, e o toque em Cadastrar responde em 3–4 s (antes a tela travava até 11–17 s). Envios guardados no aparelho continuam retomando como antes.
