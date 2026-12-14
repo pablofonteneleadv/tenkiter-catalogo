@@ -227,6 +227,8 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   console.log('--- abrir (quinta 8h) ---');
   FIX = L('2026-12-17T08:00:00');
   await DB.prepare("INSERT INTO msg_expediente_aviso (dia, conversa_id, turno_id, enviado_em) VALUES ('2026-12-16', ?, ?, ?)").bind(cG.id, turno1, new DataReal(L('2026-12-16T18:10:00')).toISOString()).run();   // Instagram avisado, mas cliente escreveu há mais de 23 h
+  { const cf = await conv(F), t0 = new DataReal(FIX).toISOString();   // 14/12: F já tem um 🕒 da equipe — o bom dia não cria outro
+    await DB.prepare("INSERT INTO msg_acompanhamento(chave,conversa_id,alvo,entrada_ref,quando,autor,whats,auth_ref,texto_lembrete,criado_em,atualizado_em) VALUES('manual-F',?,?,999999,'2027-01-10T13:00:00.000Z','Gerente','','','Lembrete da equipe',?,?)").bind(cf.id, 'c:' + cf.id, t0, t0).run(); }
   s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
   chk('abrir: bom dia para avisadas (A, K, mesmo quem escreveu depois) e esperando antes das 5h (F, N, U)', s.j.ok && s.j.retomadas === 5 && s.j.expediente.aberto === true, s.j);
   s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado2');
@@ -238,6 +240,15 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   chk('urgente recebe o bom dia do urgente', bd(U).length === 1 && bd(U)[0].message === TEXTO_ABRE_URG, bd(U));
   chk('não recebem: Instagram > 23 h, cortesia, encerrada, respondidas (H, E) e grupo', ret.length === 5 && [G, BC, D, H, E].every((f) => !bd(f).length) && !ret.some((x) => String(x.phone).includes('group')), ret.map((x) => x.phone));
   chk('registro: exp_bomdia_em gravado só em quem recebeu', !!(await conv(K)).exp_bomdia_em && !(await conv(H)).exp_bomdia_em);
+  { // 14/12 (Pablo): o 🕒 entra sozinho depois do bom dia
+    const acomp = async (f) => (await DB.prepare("SELECT a.* FROM msg_acompanhamento a JOIN msg_conversa c ON c.id=a.conversa_id WHERE c.contato=? ORDER BY a.id").bind(f).all()).results;
+    const doisH = new DataReal(FIX + 2 * 3600000).toISOString();
+    const ok5 = [];
+    for (const f of [A, K, N, U]) { const l = await acomp(f), ag = l[0] && await DB.prepare("SELECT tipo,status,quando,auth_ref FROM msg_agenda WHERE acompanhamento=?").bind(l[0].id).all(); ok5.push(l.length === 1 && l[0].status === 'ativo' && l[0].autor === 'Automático' && l[0].quando === doisH && l[0].auth_ref === '' && ag.results.length === 1 && ag.results[0].tipo === 'lembrete' && ag.results[0].status === 'pendente' && ag.results[0].quando === doisH); }
+    chk('bom dia → 🕒 criado sozinho com lembrete em 2 h (automação, sem sessão de pessoa)', ok5.every(Boolean), ok5);
+    const lf = await acomp(F);
+    chk('conversa que já tinha 🕒 da equipe: não duplica', lf.length === 1 && lf[0].chave === 'manual-F' && lf[0].status === 'ativo', lf);
+    chk('quem não recebeu o bom dia não ganha 🕒', !(await acomp(H)).length && !(await acomp(E)).length); }
   { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K);
     chk('depois do bom dia K sai de "Aguardando equipe" (aguarda_resposta 0) mesmo com não lidas', ck && !Number(ck.aguarda_resposta) && Number(ck.nao_lidas) > 0 && ck.exp_prioridade === 0, ck);
     const sr = await B('GET', '/msg/conversas?canal=todos&filtro=sem_resposta', null, 'tk2.atendente');
@@ -248,6 +259,9 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   console.log('--- cliente responde ao bom dia ---');
   FIX = L('2026-12-17T08:03:00');
   await cliente(K, 'Sim, estou! Quero o vestido'); await cliente(U, 'Estou sim');
+  { const st = async (f) => (await DB.prepare("SELECT a.status, (SELECT status FROM msg_agenda WHERE acompanhamento=a.id) AS ag FROM msg_acompanhamento a JOIN msg_conversa c ON c.id=a.conversa_id WHERE c.contato=? AND a.autor='Automático'").bind(f).first());
+    const sk = await st(K), su = await st(U), sa = await st(A);
+    chk('cliente respondeu ao bom dia → 🕒 cancelado (K e U); quem não respondeu segue (A)', sk.status === 'cancelada' && sk.ag === 'cancelada' && su.status === 'cancelada' && sa.status === 'ativo', { sk, su, sa }); }
   { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K), cu = l.j.conversas.find((x) => x.contato === U), ca = l.j.conversas.find((x) => x.contato === A);
     chk('K respondeu: volta a "Aguardando equipe" com prioridade 2 (Respondeu ao bom dia)', ck && Number(ck.aguarda_resposta) === 1 && ck.exp_prioridade === 2, ck);
     chk('urgente que respondeu continua 3 (no topo)', cu && Number(cu.aguarda_resposta) === 1 && cu.exp_prioridade === 3, cu);
@@ -388,7 +402,23 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     s = await B('POST', '/msg/expediente', { acao: 'fechar' }, 'tk2.encarregado'); FIX = L('2026-12-19T08:30:00');
     s = await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
     antes = desde(); for (let i = 0; i < 4; i++) await W.processarExpediente_(env, FIX + i * 60000);
-    chk('reabrir no mesmo dia: quem já recebeu o bom dia e não respondeu não recebe outro', !wafly.slice(antes).some((x) => x.phone === Y(1) || x.phone === Y(2)), wafly.slice(antes).map((x) => x.phone)); }
+    chk('reabrir no mesmo dia: quem já recebeu o bom dia e não respondeu não recebe outro', !wafly.slice(antes).some((x) => x.phone === Y(1) || x.phone === Y(2)), wafly.slice(antes).map((x) => x.phone));
+    // 14/12: 🕒 automático do bom dia — lembrete em 2 h úteis e encerramento por falta de resposta 2 h depois.
+    const ac = async (f) => DB.prepare("SELECT a.* FROM msg_acompanhamento a JOIN msg_conversa c ON c.id=a.conversa_id WHERE c.contato=? AND a.autor='Automático'").bind(f).first();
+    const a1 = await ac(Y(1)), a2 = await ac(Y(2)), reab = (await DB.prepare("SELECT COUNT(*) n FROM msg_acompanhamento a JOIN msg_conversa c ON c.id=a.conversa_id WHERE c.contato IN (?,?)").bind(Y(1), Y(2)).first()).n;
+    chk('sábado: 🕒 de 2 h úteis para Y1 e Y2 (reabrir não cria outro)', a1 && a2 && a1.status === 'ativo' && a2.status === 'ativo' && DataReal.parse(a1.quando) - L('2026-12-19T08:00:00') >= 2 * 3600000 && reab === 2, { a1, a2, reab });
+    FIX = L('2026-12-19T08:40:00'); await cliente(Y(2), 'Oi, estou aqui sim');
+    chk('Y2 respondeu → 🕒 sai', (await ac(Y(2))).status === 'cancelada');
+    FIX = DataReal.parse(a1.quando) + 30000; antes = desde();
+    for (let i = 0; i < 4; i++) await W.processarAgenda_(env, FIX + i * 1000);
+    const lem = paraFone(Y(1)).slice(-1)[0], depois1 = await ac(Y(1));
+    chk('sem resposta em 2 h: sai o lembrete da automação', wafly.slice(antes).some((x) => x.phone === Y(1)) && /passando aqui pra saber se já deu certo/.test(lem.message) && depois1.etapa === 'encerrar' && depois1.status === 'ativo', { lem, depois1 });
+    chk('quem respondeu não recebe lembrete', !wafly.slice(antes).some((x) => x.phone === Y(2)));
+    FIX = DataReal.parse(depois1.quando) + 30000;
+    for (let i = 0; i < 4; i++) await W.processarAgenda_(env, FIX + i * 1000);
+    const cY1 = await conv(Y(1)), fim1 = await ac(Y(1));
+    chk('sem resposta por mais 2 h: conversa encerrada por falta de resposta', !!cY1.encerrada_em && cY1.encerrada_motivo === 'sem_resposta' && fim1.status === 'concluida' && DataReal.parse(depois1.quando) - DataReal.parse(depois1.lembrete_em) >= 2 * 3600000, { c1: [cY1.encerrada_em, cY1.encerrada_motivo], fim1 });
+    chk('Y2 (respondeu) continua aberta', !(await conv(Y(2))).encerrada_em); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);

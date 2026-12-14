@@ -17,11 +17,12 @@ let ok = 0; const chk = (nome, cond, info) => { assert(cond, nome + (info !== un
   const ADMIN = '5588999999999', HELLEN = '5588988887777', JOANA = '5588977776666';
   const permsDe = { [ADMIN]: ['gerir_acessos'], [HELLEN]: ['msg_acessar', 'msg_responder'], [JOANA]: ['msg_acessar', 'msg_responder'] };
   const nomeDe = { [ADMIN]: 'Pablo', [HELLEN]: 'Hellen', [JOANA]: 'Joana' };
-  const pushes = [];
+  const pushes = [], zaps = [];
   global.fetch = async (u, opt) => {
     u = String(u);
     if (u === 'https://backend.test') { const b = JSON.parse(opt.body); const w = String(b.whatsapp || ''); return Response.json(permsDe[w] ? { ok: true, usuario: { nome: nomeDe[w], permissoes: permsDe[w] } } : { ok: false }); }
     if (u === 'https://api.onesignal.com/notifications') { pushes.push(JSON.parse(opt.body)); return Response.json({ id: 'simulado-' + pushes.length }); }
+    if (u.startsWith('https://wafly.com.br')) { const b = JSON.parse(opt.body); zaps.push(b); return Response.json({ messageId: 'WAMESP' + zaps.length }); }   // 14/12: Wafly SIMULADA
     throw new Error('Serviço não simulado: ' + u);
   };
   const CACHE = { async get(k, t) { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; }, async put(k, v) { kv.set(k, String(v)); }, async delete(k) { kv.delete(k); } };
@@ -162,7 +163,8 @@ let ok = 0; const chk = (nome, cond, info) => { assert(cond, nome + (info !== un
   sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em,status,atendente_id) VALUES((SELECT id FROM msg_conversa WHERE contato='5588900000013'),'whatsapp2','r5','saida','',?,'enviada','558888887777')").run(iso('12:42'));
   espera('5588900000014', '09:00'); pushes.length = 0;
   av = await W.avisarEsperas_(env, Date.parse(iso('12:43')));
-  chk('espera de horas: marca sem avisar', pushes.length === 0 && sqlite.prepare("SELECT COUNT(*) n FROM msg_aviso_espera WHERE conversa_id=(SELECT id FROM msg_conversa WHERE contato='5588900000014')").get().n === 2);
+  chk('espera de horas: marca sem avisar', pushes.length === 0 && sqlite.prepare("SELECT COUNT(*) n FROM msg_aviso_espera WHERE conversa_id=(SELECT id FROM msg_conversa WHERE contato='5588900000014')").get().n === 2);
+
   // 13/12: a loja usa só a faixa de 30 min (cfg), com responsável e Admin total juntos
   sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_aviso_espera',?)").run(JSON.stringify({ ligado: true, faixas: [30] }));
   const c30 = espera('5588900000020', '15:00', 'Hellen', '558888887777'); pushes.length = 0;
@@ -181,6 +183,72 @@ let ok = 0; const chk = (nome, cond, info) => { assert(cond, nome + (info !== un
   sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em) VALUES(?,'whatsapp1','g1','entrada','',?)").run(g, iso('12:00'));
   pushes.length = 0; await W.avisarEsperas_(env, Date.parse(iso('12:50')));
   chk('grupo nunca gera aviso', !pushes.some((p) => p.data.conversa === g));
+
+  console.log('14/12 Aviso de espera pelo WhatsApp 1 (Admins totais e encarregadas)');
+  {
+    const KARLA = '5588966665555';
+    sqlite.prepare("UPDATE msg_conversa SET encerrada_em=? WHERE encerrada_em=''").run(iso('15:50'));   // nada esperando antes deste bloco
+    sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_aviso_espera',?)").run(JSON.stringify({ ligado: true, faixas: [30] }));
+    sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('wafly_1',?)").run(JSON.stringify({ instance: 'inst001abc', token: 'token123456', clientToken: 'client123456' }));
+    sqlite.exec("CREATE TABLE IF NOT EXISTS msg_expediente_gestor (whats TEXT PRIMARY KEY, nome TEXT NOT NULL DEFAULT '', visto_em TEXT NOT NULL)");
+    sqlite.prepare('INSERT OR REPLACE INTO msg_expediente_gestor(whats,nome,visto_em) VALUES(?,?,?)').run(KARLA, 'Karla', iso('08:00'));   // encarregada (abre/fecha o online)
+    sqlite.prepare('DELETE FROM msg_aviso_espera_zap').run(); sqlite.prepare("DELETE FROM msg_sistema WHERE tipo='aviso_espera'").run();   // os blocos acima já tentaram (sem Wafly configurada: erro registrado)
+    const cli = (canal, contato, nome, local, dono = '') => { const c = Number(sqlite.prepare("INSERT INTO msg_conversa(canal,contato,nome,grupo,total,ultima_em,ult_entrada_em,ult_dir,encerrada_em,dono) VALUES(?,?,?,0,1,?,?,'entrada','',?)").run(canal, contato, nome, iso(local), iso(local), dono).lastInsertRowid); sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em) VALUES(?,?,?,'entrada','Quero o vestido azul tamanho M',?)").run(c, canal, 'z' + Math.random(), iso(local)); return c; };
+    const responder = (c, local) => sqlite.prepare("INSERT INTO msg_mensagem(conversa_id,canal,ext_id,direcao,texto,enviada_em,status,atendente_id) VALUES(?,(SELECT canal FROM msg_conversa WHERE id=?),?,'saida','',?,'enviada','558888887777')").run(c, c, 'zr' + Math.random(), iso(local));
+    const para = (f, desde) => zaps.slice(desde).filter((x) => x.phone === f);
+    const z1 = cli('whatsapp1', '5588900000031', 'Ana Souza', '16:00'), z2 = cli('whatsapp1', '5588900000032', 'Bia Lima', '16:00'), z3 = cli('instagram', 'ig-0033', 'Carla Dias', '16:00');
+    let antes = zaps.length; pushes.length = 0;
+    let av = await W.avisarEsperas_(env, Date.parse(iso('16:31')));
+    const lote = zaps.slice(antes);
+    chk('WhatsApp agrupado: 1 mensagem por destinatário com as 3 clientes', av.whats === 2 && lote.length === 2 && para(ADMIN, antes).length === 1 && para(KARLA, antes).length === 1, lote);
+    chk('destinatários: Admin total e encarregada; atendente comum não recebe', !lote.some((x) => x.phone === HELLEN || x.phone === JOANA), lote.map((x) => x.phone));
+    const t = lote[0].message;
+    chk('texto do resumo: total, nome, tempo, canal e link de espiar', /^⚠️ TENKiTER: 3 clientes esperando resposta há mais de 30 min\./.test(t) && ['Ana Souza', 'Bia Lima', 'Carla Dias'].every((n) => t.includes(n)) && t.includes('31 min · WhatsApp 1') && t.includes('31 min · Instagram') && [z1, z2, z3].every((id) => t.includes('https://tenkitermodas.com.br/admin.html?app=mensagens&conversa=' + id + '&espiar=1')), t);
+    chk('nunca o texto da conversa', !lote.some((x) => /vestido|tamanho/i.test(x.message)));
+    chk('push do app continua (responsável/escala, como antes)', pushes.length >= 1, pushes.length);
+    // Eco: a mensagem do sistema volta pelo webhook como fromMe e não vira conversa.
+    const sis = sqlite.prepare("SELECT estado, ext_id, whats_mascarado FROM msg_sistema WHERE tipo='aviso_espera'").all();
+    chk('registro em msg_sistema (tipo aviso_espera, enviado, número mascarado)', sis.length === 2 && sis.every((x) => x.estado === 'enviado' && x.ext_id && !x.whats_mascarado.includes('66665555')), sis);
+    await W.default.fetch(new Request('https://worker.test/wh/wafly/1/inicial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), env, {}).catch(() => null);
+    const seg = (sqlite.prepare("SELECT valor FROM cfg WHERE chave='msg_wh_segredo'").get() || {}).valor;
+    const convs0 = sqlite.prepare('SELECT COUNT(*) n FROM msg_conversa').get().n;
+    const eco = await (await W.default.fetch(new Request('https://worker.test/wh/wafly/1/' + seg, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'ReceivedCallback', messageId: sis[0].ext_id, phone: KARLA, fromMe: true, momment: now, text: { message: t } }) }), env, {})).json();
+    chk('eco do aviso não vira conversa', eco.ignorado === 'mensagem do sistema' && sqlite.prepare('SELECT COUNT(*) n FROM msg_conversa').get().n === convs0, eco);
+    // Limite: no máximo 1 a cada 10 min por destinatário; quem cruza no intervalo entra no próximo resumo (total atual).
+    const z4 = cli('whatsapp2', '5588900000034', 'Duda Reis', '16:05');
+    antes = zaps.length;
+    av = await W.avisarEsperas_(env, Date.parse(iso('16:36')));
+    chk('limite de 10 min: nova cliente aos 5 min do último resumo não gera WhatsApp', zaps.length === antes && av.avisos === 1, zaps.slice(antes));
+    chk('fica pendente para o próximo resumo', sqlite.prepare('SELECT COUNT(*) n FROM msg_aviso_espera_zap WHERE pendente=1').get().n === 2);
+    await W.avisarEsperas_(env, Date.parse(iso('16:39')));
+    chk('ainda dentro dos 10 min: nada', zaps.length === antes);
+    av = await W.avisarEsperas_(env, Date.parse(iso('16:41')));
+    const lote2 = zaps.slice(antes);
+    chk('passados 10 min: 1 resumo por destinatário com o total atual (4)', lote2.length === 2 && lote2.every((x) => x.message.startsWith('⚠️ TENKiTER: 4 clientes esperando') && x.message.includes('Duda Reis') && x.message.includes('conversa=' + z4 + '&espiar=1')), lote2);
+    await W.avisarEsperas_(env, Date.parse(iso('16:42')));
+    chk('pendência atendida: não repete no minuto seguinte', zaps.length === antes + 2);
+    // Uma cliente só: texto no singular com a responsável.
+    [z1, z2, z3, z4].forEach((c) => responder(c, '16:50'));
+    const z5 = cli('whatsapp1', '5588900000035', 'Elis Melo', '17:00', 'Karla');
+    antes = zaps.length;
+    await W.avisarEsperas_(env, Date.parse(iso('17:32')));
+    chk('1 cliente: "Nome está esperando… (canal · responsável). Assuma pelo link"', zaps.length === antes + 2 && zaps[antes].message === '⚠️ TENKiTER: Elis Melo está esperando resposta há 32 min (WhatsApp 1 · responsável: Karla). Assuma pelo link: https://tenkitermodas.com.br/admin.html?app=mensagens&conversa=' + z5 + '&espiar=1', zaps.slice(antes));
+    chk('mais de 8 clientes: 8 linhas e "e mais N"', (() => { const l = Array.from({ length: 11 }, (_, i) => ({ id: i + 1, canal: 'whatsapp1', nome: 'C' + i, _min: 40 })); const x = W.textoAvisoEsperaWhats_(env, l, 30); return x.split('\n').filter((y) => y.startsWith('• ')).length === 8 && x.endsWith('e mais 3.'); })());
+    responder(z5, '17:33');
+    // Desligado: nem push nem WhatsApp.
+    sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_aviso_espera',?)").run(JSON.stringify({ ligado: false, faixas: [30] }));
+    const z6 = cli('whatsapp1', '5588900000036', 'Fabi Nunes', '17:00');
+    antes = zaps.length; pushes.length = 0;
+    av = await W.avisarEsperas_(env, Date.parse(iso('17:45')));
+    chk('desligado: não envia WhatsApp nem push', av.ligado === false && zaps.length === antes && pushes.length === 0);
+    // Online fechado: não avisa.
+    sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_aviso_espera',?)").run(JSON.stringify({ ligado: true, faixas: [30] }));
+    sqlite.prepare("INSERT OR REPLACE INTO cfg(chave,valor) VALUES('msg_expediente',?)").run(JSON.stringify({ aberto: false, turnoId: 't-teste' }));
+    av = await W.avisarEsperas_(env, Date.parse(iso('17:46')));
+    chk('atendimento online fechado: não envia WhatsApp nem push', av.fechado === true && zaps.length === antes && pushes.length === 0, av);
+    sqlite.prepare("DELETE FROM cfg WHERE chave IN ('msg_expediente','msg_aviso_espera')").run();
+    responder(z6, '17:47');
+  }
   global.Date = RealDate;
   console.log('\n' + ok + ' ok, 0 falhas');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

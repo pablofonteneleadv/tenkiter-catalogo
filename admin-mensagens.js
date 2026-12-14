@@ -1281,7 +1281,7 @@
    * boas-vindas (msg_sistema), respostas automáticas/IA e as pausas do modo loja cheia (/msg/pausas: 404 = lista vazia).
    * Nunca mostra código. A lista anterior fica na tela enquanto o novo período carrega (sem texto provisório). */
   let autoDias_=1,autoSeq_=0;
-  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online'};
+  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online',aviso_espera:'Aviso de cliente esperando'};
   const AUTO_ESTADO_={enviado:'Enviada',erro:'Falhou',sem_confirmacao:'Sem confirmação do WhatsApp',enviando:'Enviando'};
   const AUTO_CANAL_={whatsapp1:'WhatsApp 1',whatsapp2:'WhatsApp 2',instagram:'Instagram'};
   async function abrirAutomaticos_(){
@@ -2011,7 +2011,7 @@
       const s = el('section', 'ms-auto-sec'), lb = el('label', 'ms-cfg-linha'), c = el('input'); c.type = 'checkbox'; c.id = 'ms-aviso-espera'; c.checked = avisoEspera_;
       c.addEventListener('change', () => { avisoEspera_ = c.checked; });
       lb.append(c, document.createTextNode('Aviso de cliente esperando')); s.appendChild(lb);
-      s.appendChild(el('p', 'ms-auto-exp', 'No horário da loja, avisa no celular quando um cliente espera 30 min sem resposta (responsável da conversa, escala do dia ou quem está no app, e também a gestão). Só o tempo e o canal, sem a mensagem.'));
+      s.appendChild(el('p', 'ms-auto-exp', 'No horário da loja, avisa no celular quando um cliente espera 30 min sem resposta (responsável da conversa, escala do dia ou quem está no app, e também a gestão). Também manda pelo WhatsApp 1 para os Admins totais e as encarregadas: um resumo com o nome, o tempo e o link para espiar a conversa, no máximo a cada 10 min. Nunca o texto da conversa.'));
       w.appendChild(s);
     }
     w.appendChild(el('p', 'ms-auto-exp', 'Nunca vai para grupos, respostas a status sem texto nem mensagens da própria loja. A mensagem automática aparece na conversa com o selo “Automática” e a conversa continua em “Falta responder”.'));

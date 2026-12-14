@@ -319,6 +319,9 @@
     "tests/app_notificacao_espiar_abre.py": [
       "mensagens"
     ],
+    "tests/app_link_espiar_whats.py": [
+      "mensagens"
+    ],
     "tests/app_espiar_tempo.py": [
       "mensagens"
     ],

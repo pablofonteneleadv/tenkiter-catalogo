@@ -6186,6 +6186,7 @@ async function enviarAutoExpediente_(env, conv, tipo, turno) {
     } else {
       await env.DB.prepare('UPDATE msg_expediente_turno SET retomadas=retomadas+1 WHERE turno_id=?').bind(turno).run();
       if (res.ok) await env.DB.prepare('UPDATE msg_conversa SET exp_bomdia_em=?, atualizada_em=? WHERE id=?').bind(agora(), agora(), conv).run();   // sai de "Aguardando equipe" até a cliente responder
+      if (res.ok) await acompanharBomDia_(env, conv, turno, Date.now());   // 14/12: o 🕒 entra sozinho depois do bom dia
     }
   } else await env.DB.prepare('DELETE FROM msg_auto_envio WHERE conversa_id=? AND tipo=? AND periodo=?').bind(conv, tipo, turno).run();
   try { await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo, canal: c.canal || '', ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro })); } catch (e) { /* conforto */ }
@@ -6225,11 +6226,11 @@ async function autoDuranteExpediente_(env, canal, m, ex) {
   return Object.assign({ tipo }, res);
 }
 /** Mensagem do sistema pelo WhatsApp 1 (alerta para a gestão). Fica em msg_sistema: o eco não vira conversa nas Mensagens. Nunca lança. */
-async function enviarAlertaSistema_(env, fone, texto) {
+async function enviarAlertaSistema_(env, fone, texto, tipo = 'expediente_alerta') {
   try {
     await msgSisTabela_(env);
     const eco = await msgSisEcoHash_(env, fone, texto);
-    const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES ('expediente_alerta', ?, 'enviando', ?, ?)").bind(msgSisMascara_(fone), agora(), eco).run();
+    const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), agora(), eco).run();
     const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
     await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro', String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), ins.meta.last_row_id).run();
     return !!r.ok;
@@ -7234,6 +7235,28 @@ async function alterarAcompanhamento_(env,req,d){
   // Uma resposta que entrou entre o snapshot e o INSERT também cancela os passos.
   if(!await conferirAcompanhamento_(env,(await env.DB.prepare('SELECT id FROM msg_acompanhamento WHERE chave=?').bind(chave).first()).id))return {ok:true,acompanhamento:await acompanhamentoDaConversa_(env,id)};
   await notificarNovidade_(env,c.canal);return {ok:true,acompanhamento:await acompanhamentoDaConversa_(env,id)};
+}
+/** 14/12 (Pablo): depois do "bom dia" da abertura o 🕒 entra sozinho. Sem resposta em 2 h úteis sai o lembrete da automação; sem resposta por
+ *  mais 2 h, a conversa é encerrada por falta de resposta (mesmo mecanismo do 🕒 manual: msg_acompanhamento + msg_agenda). Sem sessão de
+ *  pessoa (auth_ref vazio = automação, como as agendadas do sistema). A resposta da cliente cancela, como hoje. Não duplica um 🕒 ativo. Nunca lança. */
+async function acompanharBomDia_(env,conv,turno,ms){
+  try{
+    const c=await contextoAcompanhamento_(env,conv);
+    if(!c||Number(c.grupo)||c.encerrada_em)return null;
+    const atual=await acompanhamentoDaConversa_(env,conv);if(atual?.status==='ativo')return null;
+    const config=await msgAuto_(env),quando=somarMinutosUteis_(ms,120,config.expediente,config.feriados);
+    if(c.canal==='instagram'&&c.ult_entrada_em&&Date.parse(quando)>=Date.parse(c.ult_entrada_em)+IG_JANELA_HUMANO_MS_)return null;
+    const em=new Date(ms).toISOString(),chave='bomdia:'+conv+':'+turno,autor='Automático';
+    const lembrete=config.acompanhamento.textoLembrete,final=config.acompanhamento.mensagemFinal?config.acompanhamento.textoFinal:'';
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO msg_acompanhamento(chave,conversa_id,alvo,entrada_ref,quando,autor,whats,auth_ref,texto_lembrete,texto_final,criado_em,atualizado_em) VALUES(?,?,?,?,?,?,'','',?,?,?,?)").bind(chave,conv,c.alvo,c.entradaRef,quando,autor,lembrete,final,em,em),
+      env.DB.prepare("INSERT INTO msg_agenda(conversa_id,texto,quando,autor,whats,criado_em,tipo,acompanhamento,auth_ref) SELECT conversa_id,texto_lembrete,quando,autor,'',criado_em,'lembrete',id,'' FROM msg_acompanhamento a WHERE chave=? AND status='ativo' AND NOT EXISTS(SELECT 1 FROM msg_agenda g WHERE g.acompanhamento=a.id)").bind(chave),
+      env.DB.prepare('UPDATE msg_conversa SET atualizada_em=? WHERE id=?').bind(em,conv)
+    ]);
+    const novo=await env.DB.prepare("SELECT id FROM msg_acompanhamento WHERE chave=? AND status='ativo'").bind(chave).first();
+    if(novo)await conferirAcompanhamento_(env,novo.id);   // resposta que entrou durante o envio cancela na hora
+    return novo?novo.id:null;
+  }catch(e){return null;}
 }
 async function conferirAcompanhamento_(env,id){
   const a=await env.DB.prepare("SELECT id,conversa_id,entrada_ref,status FROM msg_acompanhamento WHERE id=?").bind(id).first();
@@ -8455,6 +8478,7 @@ async function ritmoTabelas_(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_presenca_min(usuario TEXT NOT NULL,nome TEXT NOT NULL DEFAULT '',minuto TEXT NOT NULL,ativo INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(usuario,minuto))"),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_presenca_min_minuto ON msg_presenca_min(minuto)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS msg_aviso_espera(conversa_id INTEGER NOT NULL,rodada TEXT NOT NULL,faixa INTEGER NOT NULL,em TEXT NOT NULL,destinos INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(conversa_id,rodada,faixa))'),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_aviso_espera_zap(whats TEXT PRIMARY KEY,ultimo_em TEXT NOT NULL DEFAULT '',pendente INTEGER NOT NULL DEFAULT 0)"),   // 14/12: limite do WhatsApp por destinatário
   ]);
   ritmoTabelasFeitas_.add(env.DB);
 }
@@ -8633,11 +8657,12 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
     .bind(new Date(agoraMs - DIA_MS_).toISOString()).all()).results || [];   // 13/12: depois do bom dia da abertura a espera conta da resposta da cliente; revisão 12/12: só quem tem a última palavra do cliente (sem varrer todas as conversas) e do último dia
   const tempo = calendarioGestor_(agoraMs - 4 * DIA_MS_, agoraMs, auto.expediente, auto.feriados), cacheAcesso = new Map(), em = new Date(agoraMs).toISOString();
   let escala = null, presentes = null, admins = null, avisos = 0;
-  const canalNome = { whatsapp1: 'WhatsApp 1', whatsapp2: 'WhatsApp 2', instagram: 'Instagram' };
+  const canalNome = AVISO_CANAL_NOME_, esperando = [];
+  for (const c of rows) { const ini = Date.parse(c.desde || ''); c._min = Number.isFinite(ini) ? tempo(ini, agoraMs) : -1; if (c._min >= cfgAviso.faixas[0]) esperando.push(c); }   // 14/12: total atual para o resumo do WhatsApp
   for (const c of rows) {
     if (avisos >= 10) break;                                                   // teto por rodada do cron: nunca uma enxurrada
-    const ini = Date.parse(c.desde || ''); if (!Number.isFinite(ini)) continue;
-    const min = tempo(ini, agoraMs), novas = [];
+    if (c._min < 0) continue;
+    const min = c._min, novas = [];
     for (const f of cfgAviso.faixas) {
       if (min < f) continue;
       const r = await env.DB.prepare('INSERT OR IGNORE INTO msg_aviso_espera(conversa_id,rodada,faixa,em) VALUES(?,?,?,?)').bind(c.id, c.desde, f, em).run();
@@ -8662,7 +8687,48 @@ export async function avisarEsperas_(env, agoraMs = Date.now()) {
     await env.DB.prepare('UPDATE msg_aviso_espera SET destinos=? WHERE conversa_id=? AND rodada=? AND faixa=?').bind(n, c.id, c.desde, faixa).run();
     avisos++;
   }
-  return { ok: true, avisos };
+  let whats = 0; try { whats = await avisoEsperaWhats_(env, agoraMs, esperando, avisos > 0, cfgAviso.faixas[0]); } catch (e) { whats = 0; }   // 14/12: WhatsApp 1 para Admins totais e encarregadas
+  return { ok: true, avisos, whats };
+}
+const AVISO_CANAL_NOME_ = { whatsapp1: 'WhatsApp 1', whatsapp2: 'WhatsApp 2', instagram: 'Instagram' };
+const AVISO_ZAP_INTERVALO_MS_ = 10 * 60000, AVISO_ZAP_LINHAS_ = 8;
+/** Link que abre a conversa nas Mensagens em modo espiar (não marca como lida). Só abre para quem entrar com acesso às Mensagens. */
+export function linkEspiarConversa_(env, id) { return 'https://tenkitermodas.com.br/admin.html?app=mensagens&conversa=' + Number(id) + '&espiar=1'; }
+/** Texto do resumo pelo WhatsApp (pedido do Pablo, 14/12): nome da cliente, tempo, canal e o link de espiar. Nunca o texto da conversa. */
+export function textoAvisoEsperaWhats_(env, lista, faixa) {
+  const nome = (c) => String(c.nome || '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Cliente';
+  const canal = (c) => AVISO_CANAL_NOME_[c.canal] || 'Mensagens', min = (c) => Math.floor(c._min);
+  if (lista.length === 1) { const c = lista[0]; return '⚠️ TENKiTER: ' + nome(c) + ' está esperando resposta há ' + min(c) + ' min (' + canal(c) + (c.dono ? ' · responsável: ' + String(c.dono).slice(0, 40) : '') + '). Assuma pelo link: ' + linkEspiarConversa_(env, c.id); }
+  const linhas = lista.slice(0, AVISO_ZAP_LINHAS_).map((c) => '• ' + nome(c) + ' · ' + min(c) + ' min · ' + canal(c) + ' · ' + linkEspiarConversa_(env, c.id));
+  if (lista.length > AVISO_ZAP_LINHAS_) linhas.push('e mais ' + (lista.length - AVISO_ZAP_LINHAS_) + '.');
+  return '⚠️ TENKiTER: ' + lista.length + ' clientes esperando resposta há mais de ' + faixa + ' min. Assuma pelo link:\n' + linhas.join('\n');
+}
+/** 14/12 (Pablo): o aviso de espera também vai pelo WhatsApp 1 para quem abre/fecha o online e os Admins totais (os mesmos do alerta do expediente).
+ *  Uma mensagem por destinatário por rodada, agrupando todas as conversas esperando; no máximo 1 a cada 10 min por destinatário
+ *  (quem cruzar a faixa nesse intervalo entra no próximo resumo, com o total atual). O eco fica em msg_sistema e não vira conversa. */
+async function avisoEsperaWhats_(env, ms, esperando, novas, faixa) {
+  const limite = new Date(ms - AVISO_ZAP_INTERVALO_MS_).toISOString(), em = new Date(ms).toISOString();
+  const estado = new Map((((await env.DB.prepare('SELECT whats,ultimo_em,pendente FROM msg_aviso_espera_zap').all()).results) || []).map((x) => [x.whats, x]));
+  if (!novas && ![...estado.values()].some((x) => Number(x.pendente) && x.ultimo_em <= limite)) return 0;   // nada novo nem atrasado: sem consulta extra
+  if (!esperando.length) { await env.DB.prepare('UPDATE msg_aviso_espera_zap SET pendente=0 WHERE pendente=1').run(); return 0; }   // ninguém mais esperando
+  const gestores = await gestoresExpediente_(env, ms);
+  const lista = esperando.slice().sort((a, b) => b._min - a._min);
+  try {
+    const ids = lista.slice(0, AVISO_ZAP_LINHAS_).map((c) => c.id);
+    const nomes = new Map((((await env.DB.prepare('SELECT id,' + MSG_NOME_SQL_ + ' AS nome FROM msg_conversa WHERE id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids).all()).results) || []).map((x) => [x.id, x.nome]));
+    for (const c of lista) if (nomes.has(c.id)) c.nome = nomes.get(c.id);
+  } catch (e) { /* sem nome: "Cliente" */ }
+  const texto = textoAvisoEsperaWhats_(env, lista, faixa);
+  let enviados = 0;
+  for (const f of gestores) {
+    const e = estado.get(f);
+    if (!novas && !(e && Number(e.pendente))) continue;
+    if (e && e.ultimo_em > limite) { if (!Number(e.pendente)) await env.DB.prepare('UPDATE msg_aviso_espera_zap SET pendente=1 WHERE whats=?').bind(f).run(); continue; }   // dentro dos 10 min: entra no próximo resumo
+    const r = await env.DB.prepare('INSERT INTO msg_aviso_espera_zap(whats,ultimo_em,pendente) VALUES(?,?,0) ON CONFLICT(whats) DO UPDATE SET ultimo_em=excluded.ultimo_em,pendente=0 WHERE msg_aviso_espera_zap.ultimo_em<=?').bind(f, em, limite).run();
+    if (!r.meta || r.meta.changes !== 1) continue;                                // outra rodada já levou este destinatário
+    if (await enviarAlertaSistema_(env, f, texto, 'aviso_espera')) enviados++;
+  }
+  return enviados;
 }
 
 async function equipeAtendimento_(env, url) {
