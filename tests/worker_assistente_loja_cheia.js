@@ -96,7 +96,7 @@ const FATOS = ['7h30 às 18h', 'segunda a sábado', 'Domingo', 'Pix, cartão e d
   await cliente(A, 'Aceita Pix?');
   chk('desligada: nada responde e a IA não é chamada', paraFone(A).length === 1 && aiCalls.length === 0);
   let s = await B('GET', '/msg/sistema?dias=1');
-  chk('Automáticos mostram "desligada", modelo e limites', s.j.ok && s.j.assistente && s.j.assistente.ligada === false && s.j.assistente.maxPorPausa === 3 && /llama-3\.1-8b/.test(s.j.assistente.modelo) && s.j.assistente.respostas.length === 0, s.j.assistente);
+  chk('Automáticos mostram "desligada", modelo e limites', s.j.ok && s.j.assistente && s.j.assistente.ligada === false && s.j.assistente.maxPorPausa === 3 && /llama-3\.3-70b/.test(s.j.assistente.modelo) && s.j.assistente.respostas.length === 0, s.j.assistente);
 
   console.log('--- ensaio: só Admin total, não envia nada, funciona desligada ---');
   const antesEnsaio = wafly.length;
@@ -114,7 +114,7 @@ const FATOS = ['7h30 às 18h', 'segunda a sábado', 'Domingo', 'Pix, cartão e d
   const sis0 = aiCalls[0].inp.messages[0].content;
   chk('prompt traz todos os fatos confirmados e as regras', FATOS.every((f) => sis0.includes(f)) && /Nunca fale de preço/.test(sis0) && /Nunca peça CPF/.test(sis0) && /assistente virtual/.test(sis0), FATOS.filter((f) => !sis0.includes(f)));
   chk('ensaio parte do aviso da pausa já enviado (como na vida real)', aiCalls[1].inp.messages[1].role === 'assistant' && aiCalls[1].inp.messages[1].content === TEXTO_PAUSA);
-  chk('modelo de texto gratuito e resposta curta (max_tokens 160)', /^@cf\/meta\/llama-3\.1-8b-instruct-fp8-fast$/.test(aiCalls[0].modelo) && aiCalls[0].inp.max_tokens === 160);
+  chk('modelo de texto gratuito e resposta curta (max_tokens 160)', /^@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast$/.test(aiCalls[0].modelo) && aiCalls[0].inp.max_tokens === 160);
   const usoEns = await DB.prepare('SELECT neurons, ensaio FROM msg_assist_uso').first();
   chk('ensaio conta neurons no teto próprio do ensaio (não no do atendimento)', usoEns && usoEns.ensaio > 0 && usoEns.neurons === 0 && s.j.neurons === usoEns.ensaio, usoEns);
   aiCalls = [];
