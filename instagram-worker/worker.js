@@ -5873,7 +5873,9 @@ async function ligarDisjuntor_(env, req, perms, d) {
   if (!await disjuntorTrocar_(env, raw, { ligado: true, por, nome, desde, pausaId, fone })) return { ok: false, cod: 409, erro: 'Outra pessoa mudou a pausa agora. Confira e tente de novo.' };
   await env.DB.prepare('INSERT OR IGNORE INTO msg_pausa (id, por, nome, inicio, texto) VALUES (?,?,?,?,?)').bind(pausaId, por, nome, desde, texto).run();
   const limite = new Date(Date.now() - DIA_MS_).toISOString();
-  const ids = ((await env.DB.prepare("SELECT id FROM msg_conversa WHERE grupo=0 AND COALESCE(encerrada_em,'')='' AND ult_dir='entrada' AND ult_entrada_em>=? AND total>0 AND canal IN ('whatsapp1','whatsapp2','instagram') ORDER BY ult_entrada_em, id LIMIT 500").bind(limite).all()).results || []).map((r) => r.id);
+  // 14/12: só quem escreveu HOJE (Fortaleza) e não está só com o bom dia da abertura sem responder
+  const limiteHoje = new Date(Math.max(Date.parse(limite), Date.parse(new Date(Date.now() - FUSO_MS_).toISOString().slice(0, 10) + 'T00:00:00-03:00'))).toISOString();
+  const ids = ((await env.DB.prepare("SELECT id FROM msg_conversa WHERE grupo=0 AND COALESCE(encerrada_em,'')='' AND ult_dir='entrada' AND ult_entrada_em>=? AND NOT (COALESCE(exp_bomdia_em,'')<>'' AND exp_bomdia_em>=ult_entrada_em) AND total>0 AND canal IN ('whatsapp1','whatsapp2','instagram') ORDER BY ult_entrada_em, id LIMIT 500").bind(limiteHoje).all()).results || []).map((r) => r.id);
   for (let i = 0; i < ids.length; i += 40) await env.DB.batch(ids.slice(i, i + 40).map((id) => env.DB.prepare('INSERT OR IGNORE INTO msg_pausa_conversa (pausa_id, conversa_id) VALUES (?,?)').bind(pausaId, id)));
   const enfileirados = await enfileirarDisjuntor_(env, 'disjuntor', pausaId, ids);
   try { await notificarNovidade_(env); } catch (e) { /* a consulta periódica avisa */ }

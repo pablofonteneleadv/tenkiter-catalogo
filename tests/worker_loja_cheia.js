@@ -102,6 +102,12 @@ const ERRO_423 = 'Atendimento online pausado pelo encarregado. Volte quando ele 
   const cAntiga = await conv('5588922000010'), cEnc = await conv('5588922000011'), cResp = await conv('5588922000012');
   await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=? WHERE id=?').bind(new DataReal(FIX - 25 * 3600000).toISOString(), cAntiga.id).run();
   await DB.prepare('UPDATE msg_conversa SET encerrada_em=? WHERE id=?').bind(new DataReal(FIX).toISOString(), cEnc.id).run();
+  // 14/12 (caso real, Lucia): escreveu ontem 18h05 (menos de 24 h) e hoje só recebeu o bom dia automático — não pode receber o aviso da loja cheia
+  await cliente('5588922000020', 'Ontem à noite'); await cliente('5588922000021', 'Madrugada');
+  const cOntem = await conv('5588922000020'), cBd = await conv('5588922000021');
+  await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=? WHERE id=?').bind(new DataReal(DataReal.parse('2026-12-15T21:05:00Z')).toISOString(), cOntem.id).run();
+  try { await DB.prepare("ALTER TABLE msg_conversa ADD COLUMN exp_bomdia_em TEXT NOT NULL DEFAULT ''").run(); } catch (e) {}
+  await DB.prepare('UPDATE msg_conversa SET ult_entrada_em=?, exp_bomdia_em=? WHERE id=?').bind(new DataReal(DataReal.parse('2026-12-16T09:30:00Z')).toISOString(), new DataReal(DataReal.parse('2026-12-16T10:45:00Z')).toISOString(), cBd.id).run();
   const env0 = await B('POST', '/msg/enviar', { conversa: cResp.id, texto: 'Já te respondo!', idLocal: 'resp0000001' }, 'tk2.atendente');
   chk('antes da pausa a atendente envia normalmente', env0.r.status === 200 && env0.j.ok, env0.j);
   const ag = await B('POST', '/msg/agendar', { conversa: cResp.id, texto: 'Lembrete agendado', quando: new DataReal(FIX + 2 * 60000).toISOString(), idLocal: 'agenda000001' }, 'tk2.atendente');
@@ -157,6 +163,7 @@ const ERRO_423 = 'Atendimento online pausado pelo encarregado. Volte quando ele 
   FIX += 60000; await W.processarDisjuntor_(env, FIX);
   const avisos = wafly.slice(enviadosAntes);
   chk('cada conversa aguardando recebeu exatamente 1 aviso com o texto padrão', AG.every((f) => avisos.filter((x) => x.phone === f).length === 1) && avisos.every((x) => x.message === TEXTO_PAUSA), avisos.map((x) => x.phone));
+  chk('14/12: quem escreveu ontem ou só recebeu o bom dia não recebe o aviso da loja cheia', !paraFone('5588922000020').concat(paraFone('5588922000021')).some((x) => /loja está cheia/.test(x.message)), [paraFone('5588922000020'), paraFone('5588922000021')]);
   chk('grupo, encerrada, antiga e respondida não receberam aviso', !avisos.some((x) => ['5588922000010', '5588922000011', '5588922000012'].includes(x.phone) || /@g\.us|group/.test(x.phone)));
   const c1b = await conv(AG[0]);
   chk('aviso automático não marca a conversa como respondida', c1b.ult_dir === 'entrada' && !c1b.dono, c1b);

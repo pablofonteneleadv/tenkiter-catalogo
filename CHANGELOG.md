@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.16.13 — Aviso da loja cheia só para quem está esperando de verdade
+
+- **Loja cheia:** o aviso agora vai só para quem escreveu HOJE e está esperando resposta. Quem escreveu ontem e hoje só recebeu o bom dia automático (sem responder) não recebe mais o aviso (caso da cliente que recebeu o aviso sem ter perguntado nada).
+- Teste novo em `tests/worker_loja_cheia.js` cobre os dois casos.
+
 ## 8.16.12 — Assistente virtual da loja cheia (DESLIGADA) e ensaio de 30 perguntas
 
 - **Assistente virtual (desligada até o Pablo aprovar):** com a loja cheia, depois do aviso da pausa, responde a cliente com a IA gratuita da Cloudflare (Llama 3.1 8B), só com os fatos confirmados da loja (horário, pagamento, mototáxi R$ 5, trocas, endereço, site). Nunca fala de preço, desconto, parcelamento, estoque, tamanho, reserva ou prazo; uma rede de proteção troca qualquer resposta arriscada por uma frase segura. Até 3 respostas por conversa por pausa, com teto diário de uso da IA.
