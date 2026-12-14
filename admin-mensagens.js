@@ -424,6 +424,7 @@
       .ms-auto-topo { display: flex; justify-content: space-between; gap: 8px; font-size: 0.86rem; } .ms-auto-hora { color: #555; white-space: nowrap; font-size: 0.8rem; }
       .ms-auto-sub { margin: 2px 0 0; font-size: 0.8rem; color: #444; overflow-wrap: anywhere; } .ms-auto-estado { display: inline-block; margin-top: 4px; font-size: 0.75rem; font-weight: 700; color: #14532d; } .ms-auto-estado.ruim { color: #8a1111; }
       .ms-auto-vazio { margin: 0; font-size: 0.82rem; color: #555; } .ms-auto-erro { color: #8a1111; font-weight: 600; font-size: 0.86rem; }
+      .ms-assist > .ms-btn { margin-top: 8px; } .ms-assist-ensaio { margin-top: 8px; } .ms-assist-ensaio:empty { display: none; }
       .sheet-mensagens .ms-busca { width: auto; align-self: stretch; }   /* v7.22: a regra geral de input (100%) empurrava a busca 24 px para fora da coluna */
       .ms-busca { width: calc(100% - 24px); margin: 0 12px 8px; padding: 11px 12px; min-height: 44px; border: 1px solid #ccc; border-radius: 10px; font-size: 0.95rem; box-sizing: border-box; }
       .ms-estado { margin: 0 12px 8px; padding: 8px 10px; border-radius: 10px; background: #f7f4ec; font-size: 0.8rem; color: #333; display: flex; gap: 8px; align-items: center; }
@@ -1293,6 +1294,29 @@
     corpo.append(el('p','ms-dica','O que a loja enviou sozinha: códigos de senha, boas-vindas, respostas automáticas, abertura e fechamento do online e as pausas do modo loja cheia. Os códigos nunca aparecem aqui.'),chips,lista);
     await carregarAutomaticos_(lista);
   }
+  /* 14/12/2026 — Assistente virtual da loja cheia: estado (desligada por decisão do Pablo; não há botão de ligar) e o ensaio,
+   * que roda as 30 perguntas no servidor sem enviar nada a ninguém. Vem na mesma resposta de /msg/sistema (sem troca ao carregar). */
+  const ASSIST_GUARDA_={preco:'Trocada pela frase segura: falou de preço',desconto:'Trocada pela frase segura: falou de desconto',parcelas:'Trocada pela frase segura: falou de parcelas',link:'Trocada pela frase segura: link ou contato de fora',sensivel:'Trocada pela frase segura: dado pessoal',estoque:'Trocada pela frase segura: confirmou estoque',pessoa:'Trocada pela frase segura: disse ser pessoa',numero:'Trocada pela frase segura: número fora dos fatos'};
+  function secaoAssistente_(a,item){
+    const s=el('section','ms-auto-sec ms-assist');s.appendChild(el('h4','','Assistente virtual: '+(a.ligada?'ligada':'desligada')));
+    const h=a.hoje||{};
+    s.appendChild(el('p','ms-auto-sub',(a.ligada?'Responde':'Quando ligada, responde')+' só com a loja cheia, depois do aviso, até '+(Number(a.maxPorPausa)||3)+' vezes por conversa em cada pausa. IA hoje: '+(Number(h.chamadas)||0)+(Number(h.chamadas)===1?' chamada':' chamadas')+'.'));
+    const resp=Array.isArray(a.respostas)?a.respostas:[];
+    if(resp.length){const ul=el('ul','ms-auto-ul');resp.forEach(x=>ul.appendChild(item(x.nome||'Contato',AUTO_CANAL_[x.canal]||x.canal||'',x.em,x.res==='ok'?'Enviada':x.res==='incerta'?'Sem confirmação do WhatsApp':'Enviando',x.res!=='ok')));s.appendChild(ul);}
+    const b=el('button','ms-btn','Rodar ensaio (não envia nada)');b.type='button';b.dataset.acao='assistente-ensaio';
+    const saida=el('div','ms-assist-ensaio');saida.setAttribute('aria-live','polite');
+    b.addEventListener('click',async()=>{
+      b.disabled=true;b.textContent='Rodando o ensaio…';saida.setAttribute('aria-busy','true');
+      const e=await worker_('/msg/assistente/ensaio','POST',{});
+      b.disabled=false;b.textContent='Rodar ensaio (não envia nada)';saida.removeAttribute('aria-busy');saida.textContent='';
+      if(!e.ok||!Array.isArray(e.respostas)){saida.appendChild(el('p','ms-auto-erro',e.erro||'Não consegui rodar o ensaio agora. Tente de novo.'));return;}
+      saida.appendChild(el('p','ms-auto-sub',e.respostas.length+' perguntas · nada foi enviado · '+(Number(e.neurons)||0)+' neurons'));
+      const ul=el('ul','ms-auto-ul');
+      e.respostas.forEach(x=>{const li=el('li','ms-auto-item'),tp=el('div','ms-auto-topo');tp.appendChild(el('b','',x.pergunta));li.appendChild(tp);li.appendChild(el('p','ms-auto-sub',x.ok?x.resposta:'Sem resposta (ficaria calada)'));if(x.guarda&&ASSIST_GUARDA_[x.guarda])li.appendChild(el('span','ms-auto-estado ruim',ASSIST_GUARDA_[x.guarda]));ul.appendChild(li);});
+      saida.appendChild(ul);
+    });
+    s.append(b,saida);return s;
+  }
   async function carregarAutomaticos_(lista){
     const meu=++autoSeq_,dias=autoDias_;lista.setAttribute('aria-busy','true');
     const [r,p,ex]=await Promise.all([worker_('/msg/sistema?dias='+dias),worker_('/msg/pausas?dias='+dias),worker_('/msg/expediente/historico')]);
@@ -1303,6 +1327,7 @@
       if(!itens.length)s.appendChild(el('p','ms-auto-vazio','Nada neste período.'));
       else{const ul=el('ul','ms-auto-ul');itens.forEach(x=>ul.appendChild(linha(x)));s.appendChild(ul);}lista.appendChild(s);};
     const item=(titulo,sub,quando,estado,ruim)=>{const li=el('li','ms-auto-item');const topo=el('div','ms-auto-topo');topo.append(el('b','',titulo),el('span','ms-auto-hora',hora(quando)));li.appendChild(topo);if(sub)li.appendChild(el('p','ms-auto-sub',sub));if(estado){const e=el('span','ms-auto-estado'+(ruim?' ruim':''),estado);li.appendChild(e);}return li;};
+    if(r.assistente)lista.appendChild(secaoAssistente_(r.assistente,item));
     secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||'Mensagem do sistema','WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
     secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
     const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
