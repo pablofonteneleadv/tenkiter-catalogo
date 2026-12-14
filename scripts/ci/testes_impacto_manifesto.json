@@ -701,6 +701,13 @@
     "tests/worker_loja_cheia.js": [
       "mensagens"
     ],
+    "tests/worker_assistente_loja_cheia.js": [
+      "mensagens"
+    ],
+    "tests/assistente_ensaio_ui.py": [
+      "mensagens",
+      "catalogo"
+    ],
     "tests/troca_conta_ui.py": [
       "mensagens",
       "catalogo"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.12 — Assistente virtual da loja cheia (DESLIGADA) e ensaio de 30 perguntas
+
+- **Assistente virtual (desligada até o Pablo aprovar):** com a loja cheia, depois do aviso da pausa, responde a cliente com a IA gratuita da Cloudflare (Llama 3.1 8B), só com os fatos confirmados da loja (horário, pagamento, mototáxi R$ 5, trocas, endereço, site). Nunca fala de preço, desconto, parcelamento, estoque, tamanho, reserva ou prazo; uma rede de proteção troca qualquer resposta arriscada por uma frase segura. Até 3 respostas por conversa por pausa, com teto diário de uso da IA.
+- **Ensaio (Admin total, Mensagens → Mais → Automáticos):** "Rodar ensaio (não envia nada)" mostra as respostas para 30 perguntas típicas.
+- Testes: novos `worker_assistente_loja_cheia.js` (57 ok) e `assistente_ensaio_ui.py` (28 ok); vizinhos sem mudança.
+
 ## 8.16.11 — Aviso de cliente esperando no WhatsApp com link e 🕒 automático depois do bom dia
 
 - **Aviso pelo WhatsApp (pedido do Pablo):** além do push do app, os Admins totais e as encarregadas recebem pelo WhatsApp 1 um resumo das clientes esperando há mais de 30 min: nome, tempo, canal, responsável e um **link que abre a conversa em modo Espiar** (não marca como lida). Uma mensagem por rodada, no máximo 1 a cada 10 min por pessoa, até 8 clientes por mensagem. O eco não vira conversa. Desligado, online fechado ou loja cheia: não avisa.
