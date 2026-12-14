@@ -92,6 +92,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("opcoes_lista.py", lambda o: "0 falhas" in o),        # v4.18: tamanhos e cores do servidor, Admin total cria e vale para todos
     ("cadastro_plano_mestre.py", lambda o: "P-38/39/41/42: PASS" in o),
     ("pre_envio.py", lambda o: "FALHAS=0" in o),          # v4.20: pré-envio das mídias, opId, keepalive ao minimizar, retomada sem perguntar
+    ("cadastro_feedback_ui.py", lambda o: "FALHAS=0" in o),   # v8.17: Cadastrar com 8 fotos e servidor lento: bola girando, "Enviando fotos x de y" → "Pronto!", sem fotos vazando
     ("consultar_valor.py", lambda o: "FALHAS=0" in o),    # v4.21: "Consultar valor" (catálogo, sacola, cadastro, lote, Postagens)
     ("admin_busca_status.py", lambda o: "FALHAS=0" in o), # v4.21: busca do admin respeita o filtro de status + emojis dos botões
     ("postagens_toque.py", lambda o: "FALHAS=0" in o),     # v4.22: Postagens: foto travada/girar, textos escolhidos por toque (2 dedos)

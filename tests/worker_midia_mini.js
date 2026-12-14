@@ -125,6 +125,23 @@ const b64u = (b) => Buffer.from(b).toString('base64url');
   const antes = objs.size; await ge('acao=lote', bom); chk('o gerador nunca apaga nada', objs.size === antes && objs.has(chaves[1]));
   r = await w.fetch(pedido('GET', '/uso', 'tk2.cadastra'), env); j = await r.json(); chk('gravar pelo gerador entra no uso', j.arquivos === 2 && j.bytes === mini.length + mini240.length, j);
 
+  // 13/12/2026: várias cópias ao mesmo tempo estouravam o limite do KV (1 gravação/s na mesma chave) e o envio voltava HTTP 500 com o arquivo já guardado.
+  console.log('== Contador de uso à prova de falha (KV recusa a gravação) ==');
+  const putReal = KV.put; let recusar = true, recusadas = 0;
+  KV.put = async function (k, v, o) { if (recusar && (k === 'uso' || /^env_/.test(k))) { recusadas++; throw new Error('KV put() limit exceeded for key'); } return putReal.call(this, k, v, o); };
+  const usoAntes = JSON.parse(mem.get('uso'));
+  const fotoN = jpgDe(120 * 1024, 3);
+  r = await up('/u', fotoN); j = await r.json(); const chN = j.chave;
+  chk('foto nova é aceita mesmo com o KV recusando o contador (sem HTTP 500)', r.status === 200 && j.ok && objs.has(chN), { status: r.status, j });
+  r = await up('/u?mini=' + chN, mini); j = await r.json();
+  chk('cópia reduzida é aceita mesmo com o KV recusando o contador', r.status === 200 && j.ok && objs.has(chN.replace('.jpg', '@480.jpg')), { status: r.status, j });
+  chk('o KV recusou mesmo (o teste exercitou a falha)', recusadas >= 2, recusadas);
+  recusar = false;
+  r = await up('/u?mini=' + chN + '&w=240', mini240); j = await r.json();
+  const usoDepois = JSON.parse(mem.get('uso'));
+  chk('na próxima gravação que dá certo o que ficou pendente entra no uso', r.status === 200 && usoDepois.arquivos === usoAntes.arquivos + 3 && usoDepois.bytes === usoAntes.bytes + fotoN.length + mini.length + mini240.length, { usoAntes, usoDepois });
+  KV.put = putReal;
+
   console.log('\nOK=' + ok + ' FALHAS=' + falhas.length, falhas);
   process.exit(falhas.length ? 1 : 0);
 })();

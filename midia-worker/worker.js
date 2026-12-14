@@ -100,7 +100,23 @@ async function lerUso(env) {
   const v = await env.CACHE.get('uso', 'json');
   return v && typeof v.bytes === 'number' ? v : { bytes: 0, arquivos: 0 };
 }
-async function gravarUso(env, uso) { await env.CACHE.put('uso', JSON.stringify(uso)); }
+// O contador `uso` é só uma trava de segurança APROXIMADA (não cobrar além do grátis). O KV aceita 1 gravação por segundo na mesma chave:
+// com várias fotos/cópias chegando juntas, a gravação lançava erro e o envio inteiro voltava HTTP 500 (13/12/2026, 8 cópias reduzidas),
+// mesmo com o arquivo já guardado. Agora gravar o contador nunca derruba o envio: o que não entrou fica guardado nesta instância
+// e entra na próxima gravação que der certo. `delta` = o que esta operação somou (bytes, arquivos).
+let usoPendente_ = { bytes: 0, arquivos: 0 };
+async function gravarUso(env, uso, delta) {
+  const d = delta || { bytes: 0, arquivos: 0 }, p = usoPendente_;
+  const final = { bytes: Math.max(0, uso.bytes + p.bytes), arquivos: Math.max(0, uso.arquivos + p.arquivos) };
+  try {
+    await env.CACHE.put('uso', JSON.stringify(final));
+    usoPendente_ = { bytes: usoPendente_.bytes - p.bytes, arquivos: usoPendente_.arquivos - p.arquivos };
+    return true;
+  } catch (e) {
+    usoPendente_ = { bytes: usoPendente_.bytes + d.bytes, arquivos: usoPendente_.arquivos + d.arquivos };
+    return false;
+  }
+}
 function limite(env) { const n = Number(env.LIMITE_BYTES); return n > 0 ? n : LIMITE_PADRAO; }
 
 /** Chave da cópia reduzida de uma foto: 202610/abc….jpg -> 202610/abc…@480.jpg ou @240.jpg (vazio se não for foto de vitrine ou largura desconhecida). */
@@ -122,7 +138,7 @@ async function guardarMini(env, chaveOrig, buf, larg) {
   if (uso.bytes + buf.byteLength > limite(env)) return { status: 507, corpo: { ok: false, erro: 'Armazenamento cheio (limite de segurança para não gerar cobrança). Apague arquivos antigos.' } };
   await env.MIDIA.put(cm, buf, { httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' } });
   uso.bytes += buf.byteLength; uso.arquivos += 1;
-  await gravarUso(env, uso);
+  await gravarUso(env, uso, { bytes: buf.byteLength, arquivos: 1 });
   return { status: 200, corpo: { ok: true, chave: cm, bytes: buf.byteLength } };
 }
 
@@ -290,8 +306,8 @@ export default {
       const chave = chaveFixa || (pref + dia().slice(0, 7).replace('-', '') + '/' + aleatorio + '.' + tipo.ext);
       await env.MIDIA.put(chave, buf, { httpMetadata: { contentType: tipo.mime, cacheControl: 'public, max-age=31536000, immutable' } });
       uso.bytes += buf.byteLength; uso.arquivos += 1;
-      await gravarUso(env, uso);
-      await env.CACHE.put(hoje, String(feitos + 1), { expirationTtl: 172800 });
+      await gravarUso(env, uso, { bytes: buf.byteLength, arquivos: 1 });
+      try { await env.CACHE.put(hoje, String(feitos + 1), { expirationTtl: 172800 }); } catch (e) { /* contador do dia é aproximado: o arquivo já foi guardado */ }
       return resp({ ok: true, chave: chave, url: url.origin + '/m/' + chave, tipo: tipo.video ? 'video' : 'foto', codecVideo, requerConversao: codecVideo === 'hevc', bytes: buf.byteLength }, 200, H());
     }
 
@@ -312,7 +328,7 @@ export default {
       }
       const uso = await lerUso(env);
       uso.bytes = Math.max(0, uso.bytes - tirou); uso.arquivos = Math.max(0, uso.arquivos - arqs);
-      await gravarUso(env, uso);
+      await gravarUso(env, uso, { bytes: -tirou, arquivos: -arqs });
       return resp({ ok: true }, 200, H());
     }
 

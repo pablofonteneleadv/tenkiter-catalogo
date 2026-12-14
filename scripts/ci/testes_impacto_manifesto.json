@@ -437,6 +437,10 @@
     "tests/video_upload_feedback.py": [
       "midia"
     ],
+    "tests/cadastro_feedback_ui.py": [
+      "catalogo",
+      "midia"
+    ],
     "tests/video_validacao.py": [
       "midia"
     ],
@@ -758,6 +762,7 @@
     ]
   },
   "evidencias": {
+    "tests/cadastro_feedback_ui.py": "tests/saida/cadastro-feedback",
     "tests/mensagens_citacao_ui.py": "tests/saida/reparos/citacao",
     "tests/mensagens_equipe_inicio_ui.py": "tests/saida/reparos/equipe",
     "tests/mensagens_ritmo_ui.py": "tests/saida/ritmo",

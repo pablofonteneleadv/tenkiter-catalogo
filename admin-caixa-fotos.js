@@ -142,6 +142,7 @@
     (function olha() {
       var n = qtdEnvios();
       if (n === null || n > antes) return cb(true);
+      if (window.tkCadastroAguardando && window.tkCadastroAguardando()) t0 = Date.now();   // v8.17: o cadastro espera as fotos ficarem prontas no aparelho
       if (Date.now() - t0 > 2500) return cb(false);
       setTimeout(olha, 100);
     })();
