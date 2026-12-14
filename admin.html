@@ -430,12 +430,21 @@ try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token
   .env-botoes { display: flex; gap: 8px; }
   .env-item button { border: none; border-radius: 8px; padding: 7px 10px; font-weight: 700; font-size: 0.75rem; cursor: pointer; background: #333; color: #fff; flex: 1; }
   .env-spin { display: inline-block; animation: env-gira 1s linear infinite; }
+  /* v8.17 (13/12/2026, pedido da Karla: "coloca a bola"): bola girando de "estou trabalhando" no botão Cadastrar, na plaquinha, na fila e ao preparar fotos.
+     Usa a cor do texto em volta (currentColor): serve sobre o laranja do botão e sobre o preto da plaquinha. */
+  .env-bola { flex: 0 0 auto; display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 3px solid currentColor; border-top-color: transparent; vertical-align: -3px; animation: env-gira .8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .env-bola { animation-duration: 2.4s; } }
+  #form-produto #btn-salvar[aria-busy="true"] { display: flex; align-items: center; justify-content: center; gap: 10px; opacity: 1; cursor: wait; }
+  .fotos-lendo { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-weight: 700; font-size: .9rem; }
+  .fotos-lendo[hidden] { display: none; }
+  .env-etapa { font-weight: 700; }
   /* v4.18: plaquinha fixa do envio em segundo plano (acima da barra inferior, abaixo das janelas) */
   .envios-flut { position: fixed; left: 12px; right: 12px; bottom: 86px; z-index: 85; width: auto; max-width: 520px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; text-align: left; background: #0d0d0d; color: #fff; border: 2px solid var(--laranja); border-radius: 14px; padding: 10px 14px; font-size: .9rem; line-height: 1.25; box-shadow: 0 6px 18px rgba(0,0,0,.35); cursor: pointer; }
   .envios-flut[hidden] { display: none; }
   .envios-flut small { flex-basis: 100%; font-size: .74rem; color: #d6d6d6; font-weight: 500; }
   .envios-flut .barra { flex-basis: 100%; display: block; height: 5px; border-radius: 3px; background: #444; overflow: hidden; }
   .envios-flut .barra u { display: block; height: 100%; background: var(--laranja); text-decoration: none; transition: width .3s; }
+  .envios-flut .env-bola { width: 16px; height: 16px; color: var(--laranja); }
   .envios-flut.erro { border-color: #ff6b6b; background: #4a0f0f; }
   .envios-flut.aviso { border-color: #f5c542; }
   .envios-flut.ok { border-color: #4caf50; }
@@ -1333,6 +1342,7 @@ body.edicao-rapida-atendimento #btn-salvar:disabled { opacity:.75; cursor:wait; 
           <label class="btn-foto" for="galeria-input"><span class="ic" data-ico="camera">📷</span> Tirar foto ou escolher da galeria</label>
           <input type="file" id="galeria-input" accept="image/*" multiple class="input-oculto">
           <div id="galeria-grid" class="galeria-grid"></div>
+          <p id="fotos-lendo" class="fotos-lendo" role="status" aria-live="polite" hidden></p>
           <details class="dica-midia dica-midia-expansivel"><summary>★ A primeira foto é a capa · Dicas de enquadramento</summary><p>A foto com <b>★ CAPA</b> aparece primeiro no catálogo. Cada foto entra <b>inteira</b> no quadro do site, sem nada cortado (as sobras ficam com o fundo da própria foto). Para dar zoom, cortar, girar ou posicionar, use <b>✂ Enquadrar</b>: lá dá para ver como fica no site, no Feed, no Carrossel e no Story. Toque numa foto para vê-la grande (e escolher a capa), ‹ › muda a ordem e ✕ tira.</p></details>
         </div>
         <div class="passo-msg">Coloque pelo menos 1 foto do produto.</div>
@@ -2149,6 +2159,9 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   const MAX_GALERIA = 20, MAX_VIDEO_MB = 20;
   // fotosItens: { url } já salva  |  { b64, prev } nova -- uma delas tem .capa = true (a foto principal).
   let fotosItens = [];
+  // v8.17: fotos escolhidas que o aparelho ainda está preparando (reduzir + encaixar no 4:5). Ao tocar em Cadastrar antes de terminar, o cadastro
+  // espera elas (antes saía só com as que já estavam prontas e o resto ia parar no formulário do produto seguinte). A geração muda ao limpar o formulário.
+  let lendoFotos_ = null, geracaoFotos_ = 0, salvarOcupado_ = false;
   // v4.18: até 3 vídeos por peça (backend 4.17+ com a bandeira videosMultiplos; sem ela, 1 só como sempre foi).
   // videosItens: { url } já salvo  |  { file, mime, prev } novo. O 1º da lista é o PRINCIPAL.
   const MAX_VIDEOS = 3;
@@ -2531,6 +2544,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   }
 
   function zerarMidia(p) {
+    geracaoFotos_++; lendoFotos_ = null; pintarLendo_();   // fotos ainda sendo preparadas NÃO entram no formulário limpo
     videosItens.forEach(v => { if (v.prev) URL.revokeObjectURL(v.prev); });
     if (p) {
       const capa = String(p.Foto_URL || '').trim();
@@ -2555,24 +2569,26 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
       return { b64: url.split(',')[1], prev: url, orig: foto, enquadramento: ajuste, auto: true };
     } catch (e) { return foto; }          // se não der para encaixar, fica a foto como veio (o site corta como sempre)
   }
+  // v8.17: a foto é aberta direto do arquivo (endereço blob:), sem antes virar texto base64 inteira (a foto da câmera tem 3–12 MB:
+  // converter tudo em texto só para abrir era o passo mais lento no celular). O <img> continua respeitando a orientação da foto; o resultado é o mesmo.
   function lerFotoReduzida(file) {
     return new Promise((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onerror = () => reject(new Error('leitura'));
-      fr.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('imagem'));
-        img.onload = () => {
+      let src = '';
+      try { src = URL.createObjectURL(file); } catch (e) { reject(new Error('leitura')); return; }
+      const img = new Image();
+      img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('imagem')); };
+      img.onload = () => {
+        try {
           const lado = 1200, esc = Math.min(1, lado / Math.max(img.width, img.height));
           const c = document.createElement('canvas');
           c.width = Math.max(1, Math.round(img.width * esc)); c.height = Math.max(1, Math.round(img.height * esc));
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(src);
           const url = c.toDataURL('image/jpeg', 0.85);
           resolve({ b64: url.split(',')[1], prev: url, w: c.width, h: c.height });
-        };
-        img.src = fr.result;
+        } catch (e) { URL.revokeObjectURL(src); reject(e); }
       };
-      fr.readAsDataURL(file);
+      img.src = src;
     });
   }
 
@@ -2588,7 +2604,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 
   // ---- v4.20: PRÉ-ENVIO. Cada foto/vídeo começa a subir (R2; Cloudinary se o R2 recusar) no instante em que é escolhido, enquanto a pessoa preenche os dados.
   // Ao tocar em Salvar o que já subiu só entra como endereço; o envio final fica pequeno e rápido. Falhou? O selo vira "⚠ reenviar" só naquela mídia.
-  const PRE_MAX_ = 3, preFila_ = []; let preAtivos_ = 0;
+  const PRE_MAX_ = 4, preFila_ = []; let preAtivos_ = 0;   // v8.17: 4 por vez (era 3), o mesmo limite do envio normal
   function preAgendar_(item, tipo) {
     item.up = { estado: 'espera', frac: 0, url: '', tipo: tipo, el: item.up ? item.up.el : null };   // reenvio: o mesmo selo continua valendo
     item.up.promessa = new Promise((res) => { item.up.fim = res; });
@@ -2599,12 +2615,19 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   }
   async function preRodar_(item) {
     const u = item.up; u.estado = 'subindo'; u.frac = 0; pintarPre_(item);
-    const ctx = {}, ap = (f) => { u.frac = f; pintarPre_(item); };
+    const ctx = {}, ap = (f) => { u.frac = f; pintarPre_(item); envioPreMudou_(false); };
     try {
       u.url = u.tipo === 'video' ? await subirVideoDireto_(item.file, ctx, ap) : await subirFotoDireta_(item.b64, ctx, ap);
       u.estado = 'ok';
     } catch (e) { u.estado = 'erro'; window.logDebug_('pré-envio falhou: ' + ((e && e.message) || e)); }
-    finally { const fim = u.fim; u.promessa = new Promise((res) => { u.fim = res; }); fim(); pintarPre_(item); }
+    finally { const fim = u.fim; u.promessa = new Promise((res) => { u.fim = res; }); fim(); pintarPre_(item); envioPreMudou_(true); }
+  }
+  // v8.17: com um cadastro já na fila esperando o pré-envio, cada foto que avança/termina atualiza "Enviando fotos x de y" (sem esperar o fim de todas)
+  let envioPreT_ = 0;
+  function envioPreMudou_(forcar) {
+    try { if (!envios.some(e => e.estado === 'enviando' && e.pre)) return; } catch (e) { return; }
+    const agora = Date.now(); if (!forcar && agora - envioPreT_ < 300) return;
+    envioPreT_ = agora; desenharEnvios();
   }
   function criarSeloPre_(item, extra) {
     const b = document.createElement('button'); b.type = 'button'; item.up.el = b;
@@ -2644,12 +2667,39 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     const varias = modoFormulario === 'varias';
     const vagas = varias ? arquivos.length : MAX_GALERIA - fotosItens.length;
     if (!varias && arquivos.length > vagas) TKAviso.aviso('Cabem só mais ' + tkPlural(vagas, 'foto', 'fotos') + ' (máximo ' + MAX_GALERIA + '). As primeiras ' + vagas + ' foram aproveitadas.');
-    for (const f of arquivos.slice(0, Math.max(vagas, 0))) {
-      if (!/^image\//.test(f.type)) continue;
-      try { const novaFoto = await encaixarPadrao_(await lerFotoReduzida(f)); fotosItens.push(novaFoto); preAgendar_(novaFoto, 'foto'); } catch (err) { TKAviso.erro('Não consegui ler a foto "' + f.name + '".'); }
-    }
-    desenharFotos();
+    const lista = arquivos.slice(0, Math.max(vagas, 0)).filter(f => /^image\//.test(f.type));
+    if (!lista.length) { desenharFotos(); return; }
+    // v8.17: cada foto aparece na grade (e começa a subir) assim que fica pronta, com "Preparando fotos 3 de 8…" girando embaixo.
+    // Antes a grade só aparecia quando TODAS terminavam: no celular, 20–30 s sem nada na tela.
+    const ger = geracaoFotos_, anterior = lendoFotos_ ? lendoFotos_.promessa : Promise.resolve();
+    const L = lendoFotos_ || (lendoFotos_ = { feitas: 0, total: 0, promessa: null });
+    L.total += lista.length;
+    const minha = anterior.then(async () => {
+      for (const f of lista) {
+        if (ger !== geracaoFotos_) return;
+        if (!varias && fotosItens.length >= MAX_GALERIA) { L.feitas = L.total; break; }
+        try {
+          const novaFoto = await encaixarPadrao_(await lerFotoReduzida(f));
+          if (ger !== geracaoFotos_) return;
+          fotosItens.push(novaFoto); preAgendar_(novaFoto, 'foto'); desenharFotos();
+        } catch (err) { TKAviso.erro('Não consegui ler a foto "' + f.name + '".'); }
+        L.feitas++; pintarLendo_();
+      }
+    });
+    L.promessa = minha; pintarLendo_();
+    try { await minha; } finally { if (lendoFotos_ === L && L.promessa === minha) { lendoFotos_ = null; pintarLendo_(); } }
+    if (ger === geracaoFotos_) desenharFotos();
   });
+  function pintarLendo_() {
+    const el = document.getElementById('fotos-lendo');
+    const L = lendoFotos_, txt = L ? 'Preparando fotos ' + Math.min(L.feitas + 1, L.total) + ' de ' + L.total + '…' : '';
+    if (el) {
+      el.hidden = !L;
+      if (!L) el.replaceChildren();
+      else if (el.textContent !== txt) { const b = document.createElement('i'); b.className = 'env-bola'; b.setAttribute('aria-hidden', 'true'); const t = document.createElement('span'); t.textContent = txt; el.replaceChildren(b, t); }
+    }
+    if (salvarOcupado_ && L) pintarBotaoOcupado_(txt);
+  }
 
   document.getElementById('video-input').addEventListener('change', async (e) => {
     const arquivos = Array.from(e.target.files || []); e.target.value = '';
@@ -3900,26 +3950,57 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     // A fila ainda não confirmou a gravação: a rolagem só ocorre depois do sucesso.
     atualizarFlut_();
   }
+  // v8.17 (Karla, 13/12/2026: "aperta pra cadastrar e mil anos... coloca a bola"): cada envio diz em que passo está, com números de verdade:
+  // "Enviando fotos 3 de 8…" → "Salvando produto…" → "Pronto! Produto cadastrado". As fotos que subiram no pré-envio (ao escolher) contam junto.
+  function midiasDoEnvio_(it) {
+    copiarPre_(it);   // o que o pré-envio já terminou vira endereço (o mesmo que acontece no começo do envio)
+    const s = it.subiu || { capa: '', gal: {}, vid: {} }, nFotos = (it.capaNovaB64 ? 1 : 0) + (it.galeriaNovaB64 || []).length, nVid = arquivosDeVideo_(it).length;
+    const total = nFotos + nVid;
+    let feitas = (it.capaNovaB64 && s.capa ? 1 : 0);
+    for (let i = 0; i < (it.galeriaNovaB64 || []).length; i++) if (s.gal && s.gal[i]) feitas++;
+    for (let i = 0; i < nVid; i++) if (s.vid && s.vid[i]) feitas++;
+    feitas = Math.min(feitas, total);
+    let parcial = 0;
+    const p = it.pre; if (p) [p.capa].concat(p.gal || [], p.vid || []).forEach((r) => { if (r && r.up && r.up.estado === 'subindo') parcial += r.up.frac || 0; });
+    const fracao = typeof it.progresso === 'number' ? it.progresso : (total ? Math.min(1, (feitas + Math.min(parcial, total - feitas)) / total) : 1);
+    return { total: total, feitas: feitas, fracao: fracao, fotos: nFotos, videos: nVid };
+  }
+  function etapaEnvio_(it) {
+    if (it.estado === 'fila') return 'Na fila…';
+    if (it.estado === 'ok') return it.ehEdicao ? 'Pronto! Alterações salvas' : 'Pronto! Produto cadastrado';
+    if (it.estado !== 'enviando') return '';
+    const m = midiasDoEnvio_(it);
+    if (it.etapa === 'salvando' || !m.total || m.feitas >= m.total) return it.ehEdicao ? 'Salvando alterações…' : 'Salvando produto…';
+    const oque = !m.videos ? (m.total === 1 ? 'foto' : 'fotos') : !m.fotos ? (m.total === 1 ? 'vídeo' : 'vídeos') : 'fotos e vídeo';
+    return 'Enviando ' + oque + ' ' + Math.min(m.feitas + 1, m.total) + ' de ' + m.total + '…';
+  }
   function atualizarFlut_() {
     const el = document.getElementById('envios-flut'); if (!el) return;
     const pend = envios.filter(e => e.estado === 'fila' || e.estado === 'enviando');
-    const erros = envios.filter(e => e.estado === 'erro').length, avisos = envios.filter(e => e.estado === 'aviso').length, oks = envios.filter(e => e.estado === 'ok').length;
+    const erros = envios.filter(e => e.estado === 'erro').length, avisos = envios.filter(e => e.estado === 'aviso').length, okL = envios.filter(e => e.estado === 'ok'), oks = okL.length;
     const cardAberto = document.getElementById('card-form').open;
-    let html = '', cls = 'envios-flut';
+    let html = '', cls = 'envios-flut', pct = null;
     if (pend.length) {
       const ativo = envios.find(e => e.estado === 'enviando');
-      const pct = ativo && typeof ativo.progresso === 'number' ? Math.round(Math.min(1, ativo.progresso) * 100) : null;
-      html = '<span class="env-spin">⏳</span> <b>Enviando ' + (pend.length === 1 ? '1 produto' : pend.length + ' produtos') + '</b>' + (pct != null ? ' · ' + pct + '%' : '') + '<small>Pode mexer no painel. Se fechar o app, o que falta retoma quando voltar.</small>' + (pct != null ? '<i class="barra"><u style="width:' + pct + '%"></u></i>' : '');
+      const etapa = ativo ? etapaEnvio_(ativo) : 'Na fila…';
+      if (ativo) { const m = midiasDoEnvio_(ativo); pct = ativo.etapa === 'salvando' || !m.total ? null : Math.round(Math.min(1, m.fracao) * 100); }
+      html = '<i class="env-bola" aria-hidden="true"></i> <b>' + escaparHtml(etapa) + '</b>' + (pend.length > 1 ? ' · ' + pend.length + ' produtos' : '') + '<small>Pode mexer no painel. Se fechar o app, o que falta retoma quando voltar.</small>' + (pct != null ? '<i class="barra"><u></u></i>' : '');
       cls += ' enviando';
     } else if (erros) { html = '❌ <b>' + (erros === 1 ? '1 produto com problema' : erros + ' produtos com problema') + '</b><small>Toque para ver e tentar de novo.</small>'; cls += ' erro'; }
     else if (avisos) { html = '⚠️ <b>' + (avisos === 1 ? '1 aviso' : avisos + ' avisos') + ' no envio</b><small>Toque para ver.</small>'; cls += ' aviso'; }
-    else if (oks) { html = '✅ <b>' + (oks === 1 ? '1 produto salvo' : oks + ' produtos salvos') + '</b>'; cls += ' ok'; }
-    el.className = cls; el.innerHTML = html; el.hidden = !html || cardAberto;
+    else if (oks) {
+      const txt = oks === 1 ? etapaEnvio_(okL[0]) : okL.every(e => !e.ehEdicao) ? 'Pronto! ' + oks + ' produtos cadastrados' : 'Pronto! ' + oks + ' produtos salvos';
+      html = '✅ <b>' + escaparHtml(txt) + '</b>'; cls += ' ok';
+    }
+    // só reescreve quando o texto muda: o leitor de tela anuncia a etapa nova, não cada pedacinho da barra
+    if (el.dataset.html !== html || el.className !== cls) { el.className = cls; el.innerHTML = html; el.dataset.html = html; }
+    const u = el.querySelector('.barra u'); if (u) u.style.width = (pct || 0) + '%';
+    el.hidden = !html || cardAberto;
   }
   (function () {
     const el = document.getElementById('envios-flut');
     el.addEventListener('click', () => { const f = document.getElementById('cad-envios'); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.focus({ preventScroll: true }); });
-    document.getElementById('card-form').addEventListener('toggle', atualizarFlut_);
+    document.getElementById('card-form').addEventListener('toggle', () => { atualizarFlut_(); if (document.getElementById('card-form').open) aquecerMidia_(); });
   })();
 
   // ---- v4.1: a fila fica guardada NO APARELHO (IndexedDB). Se o app for minimizado, fechado ou o celular reiniciar no meio do envio,
@@ -4014,8 +4095,8 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   function textoEnvio(it) {
     const o = it.ehEdicao ? 'Alterações de ' : 'Cadastro de ';
     if (it.estado === 'fila') return '⏳ ' + o + '"' + it.titulo + '" na fila…';
-    if (it.estado === 'enviando') return '<span class="env-spin">⏳</span> Enviando ' + (it.temVideo ? 'com vídeo (pode levar minutos) ' : '') + '"' + it.titulo + '"…' + (it.tentativa > 1 ? ' (tentativa ' + it.tentativa + ' de ' + it.maxTentativas + ')' : '');
-    if (it.estado === 'ok') return '✅ "' + it.titulo + '" salvo!';
+    if (it.estado === 'enviando') return '<i class="env-bola" aria-hidden="true"></i> "' + it.titulo + '": <span class="env-etapa">' + escaparHtml(etapaEnvio_(it)) + '</span>' + (it.temVideo && it.etapa !== 'salvando' ? ' (com vídeo pode levar minutos)' : '') + (it.tentativa > 1 ? ' (tentativa ' + it.tentativa + ' de ' + it.maxTentativas + ')' : '');
+    if (it.estado === 'ok') return '✅ "' + it.titulo + '": ' + escaparHtml(etapaEnvio_(it)) + '.';
     if (it.estado === 'aviso') return '⚠️ "' + it.titulo + '": ' + it.msg;
     if (it.estado === 'offline') return '📥 "' + it.titulo + '": sem conexão. Guardado no aparelho; envie com "Sincronizar".';
     return '❌ "' + it.titulo + '": ' + it.msg;
@@ -4357,6 +4438,33 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     if (window.TK_MIDIA_R2 === false || !sessaoR2_()) return false;
     return file.size > 0 && file.size <= (tipoRecurso === 'image' ? R2_FOTO_MAX : R2_VIDEO_MAX);
   }
+  // v8.17: as cópias reduzidas (mini-foto.js) saem UMA de cada vez e só depois que as fotos e o cadastro terminam. Antes saíam todas juntas no meio
+  // do envio: disputavam a internet do celular com as fotos e com o "Salvar produto" e, no servidor, várias gravações ao mesmo tempo davam erro 500.
+  // Se o app fechar antes, nada se perde de importante: a vitrine usa a foto original e o gerador das fotos antigas (fotos-mini.yml) cria a cópia depois.
+  const filaMini_ = []; let miniRodando_ = false;
+  function envioOcupado_() {
+    try { return preAtivos_ > 0 || preFila_.length > 0 || envios.some(e => e.estado === 'enviando' || e.estado === 'fila'); } catch (e) { return false; }
+  }
+  function agendarMini_(file, url) { filaMini_.push([file, url]); if (!miniRodando_) rodarMinis_(); }
+  async function rodarMinis_() {
+    miniRodando_ = true;
+    try {
+      while (filaMini_.length) {
+        const t0 = Date.now();
+        while (envioOcupado_() && Date.now() - t0 < 180000) await new Promise((r) => setTimeout(r, 700));
+        const [f, u] = filaMini_.shift();
+        try { await window.TKMiniFoto.enviar(f, u); } catch (e) {}
+      }
+    } finally { miniRodando_ = false; }
+  }
+  // v8.17: ao abrir o formulário, uma consulta leve ao Worker de mídia (/uso) já confere a sessão no Apps Script e o Worker guarda o resultado por 2 min.
+  // Sem isso, as 3–4 primeiras fotos esperavam ~5 s cada só por essa conferência (registros de 13/12). Não grava nada; falhar não muda nada.
+  let midiaAquecidaEm_ = 0;
+  function aquecerMidia_() {
+    const s = sessaoR2_(); if (!s || window.TK_MIDIA_R2 === false || Date.now() - midiaAquecidaEm_ < 90000) return;
+    midiaAquecidaEm_ = Date.now();
+    try { fetch(MIDIA_URL + '/uso', { headers: { 'X-TK-Whats': s.whatsapp, 'X-TK-Sessao': s.sessao } }).catch(() => {}); } catch (e) {}
+  }
   function subirParaR2_(file, aoProgredir, rotulo) {
     return new Promise((resolve, reject) => {
       const s = sessaoR2_();
@@ -4385,7 +4493,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     if (podeR2_(file, tipoRecurso)) {
       try {
         const urlR2 = await comTentativas_(it, () => subirParaR2_(file, aoProgredir, rotulo), rotulo + '→R2');
-        if (tipoRecurso === 'image' && window.TKMiniFoto) window.TKMiniFoto.enviar(file, urlR2);   // cópia de 480 px ao lado da foto (a vitrine baixa ~8x menos); falhar aqui não atrapalha o envio
+        if (tipoRecurso === 'image' && window.TKMiniFoto) agendarMini_(file, urlR2);   // cópias de 480/240 px ao lado da foto (a vitrine baixa ~8x menos); falhar aqui não atrapalha o envio
         return urlR2;
       }
       catch (e) { window.logDebug_('R2 não serviu (' + ((e && e.message) || e) + ') -- usando o Cloudinary'); it.progresso = null; it.etaSegundos = null; }
@@ -4652,8 +4760,28 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
       : 'Se você sair agora, o que não terminou SE PERDE e precisa ser cadastrado de novo.\n\nOK = sair mesmo assim · Cancelar = ficar e deixar terminar.');
   };
 
-  document.getElementById('form-produto').addEventListener('submit', (e) => {
+  // v8.17: tocar em Cadastrar enquanto o aparelho ainda prepara as fotos: o botão gira com "Preparando fotos 3 de 8…" e o cadastro sai sozinho
+  // quando a última fica pronta (com TODAS as fotos). Sem fotos sendo preparadas, nada muda: o cadastro sai na hora, como sempre.
+  function pintarBotaoOcupado_(txt) {
+    const b = document.getElementById('btn-salvar'); if (!b) return;
+    const bola = document.createElement('i'); bola.className = 'env-bola'; bola.setAttribute('aria-hidden', 'true');
+    const t = document.createElement('span'); t.textContent = txt;
+    b.replaceChildren(bola, t);
+  }
+  window.tkCadastroAguardando = () => salvarOcupado_;   // admin-caixa-fotos.js: "Salvar e cadastrar o próximo" espera junto
+  document.getElementById('form-produto').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (salvarOcupado_) return;
+    if (lendoFotos_) {
+      const b = document.getElementById('btn-salvar'), rotulo = b.textContent, st = document.getElementById('status');
+      salvarOcupado_ = true; b.disabled = true; b.setAttribute('aria-busy', 'true'); pintarLendo_();
+      st.textContent = 'Preparando as fotos no aparelho. O cadastro sai sozinho em seguida.';
+      try { while (lendoFotos_) await lendoFotos_.promessa; } catch (_) {}
+      finally { salvarOcupado_ = false; b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = rotulo; st.textContent = ''; }
+    }
+    cadastrarAgora_();
+  });
+  function cadastrarAgora_() {
     const faltas = faltasDoForm_();
     if (faltas.length) { mostrarFaltas_(faltas); return; } // sem foto/nome/preço/gênero/categoria o produto não é salvo
     const famNova = (modoFormulario === 'duplicando' || (modoFormulario !== 'editando' && modoFormulario !== 'varias' && window.__familiaNova)) && window.tkFamiliaAoSalvar ? window.tkFamiliaAoSalvar() : null;   // v7.44.0/v7.47.0: "+ Nova variação desta família"; v7.89.0: família copiada
@@ -4776,7 +4904,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
       sairDoCadastro_();
     }
     desenharEnvios(); processarEnvios();
-  });
+  }
 
   function avisoCache_(txt) { const el = document.getElementById('aviso-cache'); el.textContent = txt || ''; el.style.display = txt ? 'block' : 'none'; }
   function esqueletoLista_() {
@@ -6746,7 +6874,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 <script src="mensagens-fila.js?v=8.7.1"></script>
 <script src="admin-mensagens.js?v=8.16.7"></script>
 <script src="admin-instagram.js?v=7.96.15"></script>
-<script src="admin-caixa-fotos.js?v=7.96.15"></script>
+<script src="admin-caixa-fotos.js?v=8.16.9"></script>
 <link rel="stylesheet" href="pedir-fotos.css?v=7.61.0">
 <script src="pedir-fotos.js?v=7.58.1"></script>
 <script src="video-validation.js?v=7.58.1"></script>
