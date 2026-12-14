@@ -10029,7 +10029,22 @@ async function estTriagem_(env, ag, porId) {
   return { fotos, conferencias };
 }
 /* 8.12.0 (AUD-0012): passagem de turno SÓ DE LEITURA (Admin total). Só contagens das filas que já existem; não copia texto de conversa. */
-async function estTurno_(env, ag) {
+/** 14/12/2026 (Pablo): na passagem de turno, o bom dia da abertura de HOJE (Fortaleza): quantos saíram (msg_expediente_turno.retomadas),
+ *  quantas clientes escreveram depois do bom dia (mensagem de entrada mais nova que o bom dia dela, ou que a abertura) e quantas ainda não.
+ *  Só para quem abre/fecha o online (msg_disjuntor ou Admin total) e com o expediente liberado. Sem abertura hoje: null. Só contagens. */
+async function estTurnoBomDia_(env, ag, perms) {
+  if (!disjuntorPode_(perms) || !await expedienteAtivo_(env)) return null;
+  try {
+    await expedienteEsquema_(env);
+    const inicioHoje = new Date(expDia_(ag) * DIA_MS_ + FUSO_MS_).toISOString();
+    const t = await env.DB.prepare("SELECT turno_id, abriu_em, retomadas FROM msg_expediente_turno WHERE abriu_em<>'' AND abriu_em>=? ORDER BY abriu_em DESC LIMIT 1").bind(inicioHoje).first();
+    if (!t) return null;
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_auto_envio a JOIN msg_conversa c ON c.id=a.conversa_id WHERE a.tipo='expediente_abre' AND a.periodo=? AND a.res IN ('ok','incerta') AND EXISTS (SELECT 1 FROM msg_mensagem m WHERE m.conversa_id=c.id AND m.direcao='entrada' AND m.enviada_em>MAX(?, COALESCE(c.exp_bomdia_em,'')))").bind(t.turno_id, t.abriu_em).first();
+    const enviados = Number(t.retomadas) || 0, responderam = Math.min(enviados, Number(r && r.n) || 0);
+    return { abriuEm: t.abriu_em, enviados, responderam, semResposta: enviados - responderam };
+  } catch (e) { return null; }
+}
+async function estTurno_(env, ag, perms) {
   const um = (sql, ...b) => env.DB.prepare(sql).bind(...b).first().then((r) => (r && r.n != null ? Number(r.n) : 0)).catch(() => null);
   const [conv, retornos, incertas, fotosVelhas, naoAchou] = await Promise.all([
     env.DB.prepare("SELECT canal, COUNT(*) AS n, SUM(CASE WHEN dono IS NULL OR dono='' THEN 1 ELSE 0 END) AS sem FROM msg_conversa WHERE grupo=0 AND encerrada_em='' AND ult_dir='entrada' AND " + EXP_BOMDIA_FORA_('') + " GROUP BY canal").all().then((r) => r.results || []).catch(() => null),
@@ -10039,7 +10054,9 @@ async function estTurno_(env, ag) {
     um("SELECT COUNT(*) AS n FROM est_conf c JOIN (SELECT produto, MAX(id) AS mid FROM est_conf WHERE data>=? GROUP BY produto) u ON u.mid=c.id WHERE c.achou=0", estHoje_(ag - 30 * 864e5)),
   ]);
   const esperando = conv ? conv.reduce((a, r) => a + (Number(r.n) || 0), 0) : null, semDono = conv ? conv.reduce((a, r) => a + (Number(r.sem) || 0), 0) : null;
-  return { ok: true, em: new Date(ag).toISOString(), esperando, semDono, retornos, incertas, fotosVelhas, naoAchou };
+  const out = { ok: true, em: new Date(ag).toISOString(), esperando, semDono, retornos, incertas, fotosVelhas, naoAchou };
+  if (disjuntorPode_(perms)) out.bomDia = await estTurnoBomDia_(env, ag, perms);   // só aparece para quem abre/fecha o online
+  return out;
 }
 const estDiaSemana_ = (data) => new Date(data + 'T12:00:00Z').getUTCDay();
 const estDias_ = (iso, agoraMs) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? Math.max(0, ((agoraMs || Date.now()) - t) / 864e5) : null; };
@@ -11504,7 +11521,7 @@ async function rotasEsteira_(env, req, url, J, perms, medir = (_, executar) => e
   }
   // ---- daqui para baixo: só Admin total ----
   if (!admin) return J({ ok: false, erro: p.startsWith('/esteira/fornecedores') ? 'Só o administrador total cuida do cadastro de fornecedores.' : 'Só o administrador total acessa esta parte da Esteira.' }, 403);
-  if (p === '/esteira/turno' && req.method === 'GET') return J(await estTurno_(env, Date.now()));
+  if (p === '/esteira/turno' && req.method === 'GET') return J(await estTurno_(env, Date.now(), perms));
   // ---- v7.48.0: cadastro de fornecedores (mesma permissão de quem monta os pedidos: Admin total) ----
   if (p === '/esteira/fornecedores' && req.method === 'GET') {
     const rows = (await env.DB.prepare('SELECT f.*, (SELECT COUNT(*) FROM est_pedido p WHERE p.fornecedor_id=f.id) AS pedidos FROM est_fornecedor f WHERE f.ativo=1 ORDER BY f.nome COLLATE NOCASE').all()).results || [];

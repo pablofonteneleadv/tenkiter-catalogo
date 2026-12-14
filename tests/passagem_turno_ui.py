@@ -27,7 +27,9 @@ def chk(n, c, e=''):
     (OK if c else BAD).append(n); print(('  ✔ ' if c else '  ✘ ') + n + ((' — ' + str(e)) if (e and not c) else ''), flush=True)
 
 
-TURNO = {'ok': True, 'em': '2026-12-10T12:00:00Z', 'esperando': 11, 'semDono': 8, 'retornos': 5, 'incertas': 1, 'fotosVelhas': 129, 'naoAchou': 70}
+TURNO = {'ok': True, 'em': '2026-12-10T12:00:00Z', 'esperando': 11, 'semDono': 8, 'retornos': 5, 'incertas': 1, 'fotosVelhas': 129, 'naoAchou': 70,
+         'bomDia': {'abriuEm': '2026-12-10T11:02:00Z', 'enviados': 5, 'responderam': 2, 'semResposta': 3}}   # 14/12: bom dia da abertura de hoje
+BOMDIA = '5 enviados · 2 responderam · 3 ainda não'
 
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -49,11 +51,18 @@ with sync_playwright() as p:
         chk(f'{largura}: Admin total vê a passagem de turno com as contagens', all(x in t for x in ['Passagem de turno', '11', '8 sem dono', '129', '70']), t[:300])
         chk(f'{largura}: pedido ao servidor leva a conta (sessão no cabeçalho, nunca no endereço)', len(pedidos) >= 1 and pedidos[0])
         alvos = pg.evaluate("[...document.querySelectorAll('#passagem-turno .pt-bt')].map(b=>b.getBoundingClientRect().height)")
+        bd = pg.locator('#passagem-turno .pt-bomdia')
+        chk(f'{largura}: linha do bom dia de hoje (enviados, responderam, ainda não) numa linha só', bd.count() == 1 and 'Bom dia de hoje' in bd.inner_text() and BOMDIA in bd.inner_text(), bd.all_inner_texts())
+        if bd.count():
+            caixa_bd = bd.bounding_box()
+            chk(f'{largura}: linha do bom dia com 44 px, sem cor nova (borda e texto do cartão)', caixa_bd and caixa_bd['height'] >= 43.5 and caixa_bd['height'] <= 64 and pg.evaluate("getComputedStyle(document.querySelector('#passagem-turno .pt-bomdia')).backgroundColor") in ('rgba(0, 0, 0, 0)', 'transparent'), caixa_bd)
+            pg.screenshot(path=str(ROOT / 'tests' / 'saida' / f'passagem-turno-bomdia-{largura}.png'))
         chk(f'{largura}: botões do cartão com pelo menos 44 px e sem rolagem lateral', alvos and all(x >= 43.5 for x in alvos) and pg.evaluate('document.documentElement.scrollWidth <= innerWidth'), alvos)
         # segunda abertura com o servidor "lento": o guardado aparece na hora
         segurar['on'] = True
         pg.reload(); pg.wait_for_selector('#passagem-turno:not([hidden])', timeout=20000)
         chk(f'{largura}: segunda abertura mostra o último resultado guardado sem esperar o servidor', '129' in pg.inner_text('#passagem-turno') and len(segurar['pend']) >= 1)
+        chk(f'{largura}: o bom dia guardado também aparece desde o primeiro instante', BOMDIA in pg.inner_text('#passagem-turno'))
         for r in segurar['pend']:
             try: r.fulfill(json=TURNO)
             except Exception: pass

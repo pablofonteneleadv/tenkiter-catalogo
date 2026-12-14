@@ -5,7 +5,9 @@
  * sem nada guardado, o cartão fica escondido até a resposta chegar.
  * 10/12/2026 (T9): "Loja cheia" — botão para pausar/retomar o atendimento online (o mesmo fluxo das Mensagens, via window.TKLojaCheia;
  * quem pode é decidido no servidor). O estado vem do último guardado das Mensagens neste aparelho e é confirmado em /msg/disjuntor.
- * 13/12/2026: "Atendimento online: Aberto / Fechado" — mesmo jeito, via window.TKExpediente, confirmado em /msg/expediente. */
+ * 13/12/2026: "Atendimento online: Aberto / Fechado" — mesmo jeito, via window.TKExpediente, confirmado em /msg/expediente.
+ * 14/12/2026: linha do bom dia da abertura de hoje (quantos saíram, quantas responderam, quantas ainda não). Vem em /esteira/turno
+ *   (campo bomDia) só para quem abre/fecha o online, decidido no servidor; guardada no aparelho junto com os outros números. */
 (function () {
   'use strict';
   var CHAVE = 'tk_turno_v1:';
@@ -25,6 +27,15 @@
     return '<div class="pt-disj"><button type="button" class="pt-bt" data-pt="exp-fechar">Fechar atendimento online</button></div>';
   }
 
+  function plural(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+  function linhaBomDia(b) {
+    if (!b || typeof b.enviados !== 'number') return '';
+    var h = horaCurta(b.abriuEm), ab = 'Bom dia de hoje' + (h ? ' (' + esc(h) + ')' : '') + ': ';
+    if (!b.enviados) return '<p class="pt-bomdia">' + ab + 'nenhum precisou sair.</p>';
+    return '<p class="pt-bomdia">' + ab + esc(plural(b.enviados, 'enviado', 'enviados')) + ' · ' +
+      esc(plural(b.responderam, 'respondeu', 'responderam')) + ' · ' + esc(b.semResposta + ' ainda não') + '</p>';
+  }
+
   function usuario() { try { return (typeof usuarioAdmin !== 'undefined') ? usuarioAdmin : null; } catch (e) { return null; } }
   function ehAdminTotal(u) { return !!(u && typeof temPermissao === 'function' && temPermissao(u, 'gerir_acessos')); }
   function dono() { var s = (typeof getSessao === 'function' && getSessao()) || null; return s && s.whatsapp ? String(s.whatsapp).replace(/\D/g, '') : ''; }
@@ -34,7 +45,7 @@
   function desenhar(d) {
     var c = caixa(); if (!c || !d) return;
     ultimoDados = d; var lc = lojaCheia(), ex = expediente();
-    var assinatura = JSON.stringify([d.esperando, d.semDono, d.retornos, d.incertas, d.fotosVelhas, d.naoAchou, lc && lc.podeAlternar, lc && lc.ligado, lc && lc.desde, lc && lc.nome, ex && ex.podeAlternar, ex && ex.aberto, ex && ex.desde, ex && ex.nome]);
+    var assinatura = JSON.stringify([d.esperando, d.semDono, d.retornos, d.incertas, d.fotosVelhas, d.naoAchou, lc && lc.podeAlternar, lc && lc.ligado, lc && lc.desde, lc && lc.nome, ex && ex.podeAlternar, ex && ex.aberto, ex && ex.desde, ex && ex.nome, d.bomDia || null]);
     if (assinatura === ultimo && !c.hidden) return;   // nada mudou: não redesenha
     ultimo = assinatura;
     var met = function (n, txt, quente) {
@@ -51,6 +62,7 @@
         met(d.naoAchou, 'produtos "não achei" para conferir') +
       '</div>' +
       linhaExpediente(ex) +
+      linhaBomDia(d.bomDia) +
       linhaLojaCheia(lc) +
       '<div class="pt-acoes"><button type="button" class="pt-bt pri" data-pt="mensagens">Abrir Mensagens</button><a class="pt-bt" href="esteira.html">Abrir Esteira</a></div>';
     c.hidden = false;

@@ -8,8 +8,11 @@
  * com zoom, mover e girar. "Usar esta foto" devolve um JPEG 4:5 pronto (aoAplicar) — o admin troca a foto da peça por ele
  * e a original continua guardada na peça até salvar ("↩ Voltar à original"). Nada é gravado aqui: quem chama decide.
  *
- * API: TKEnquadrar.abrir({ src, podeVoltar, aoAplicar(dataUrlJpeg), aoVoltar() })
- *   src = endereço https:// (precisa de CORS) ou data:/blob: da foto original.
+ * API: TKEnquadrar.abrir({ src, podeVoltar, aoAplicar(dataUrlJpeg, ajuste, blobJpeg), aoVoltar() })
+ *   src = endereço https:// (precisa de CORS), data:/blob: ou o próprio Blob/File da foto original.
+ * 14/12/2026: o JPEG sai por canvas.toBlob (o navegador codifica sem travar a tela) e vira data: pelo FileReader, também fora da tela.
+ *   Antes era canvas.toDataURL, que codificava e convertia em texto parado na tela (~0,8 s por foto no celular). Mesmo JPEG, mesma qualidade.
+ *   TKEnquadrar.jpeg(canvas, qualidade) e TKEnquadrar.renderizarJpeg(src, ajuste) devolvem { url, blob } (blob pode faltar no navegador antigo).
  */
 (function () {
   'use strict';
@@ -107,6 +110,7 @@
     return createImageBitmap(b, { imageOrientation: 'from-image' }).catch(function () { return createImageBitmap(b); })
       .then(function (bmp) { bmp.naturalWidth = bmp.width; bmp.naturalHeight = bmp.height; return bmp; });
   }
+  function ehBlob(x) { return !!x && typeof x === 'object' && typeof x.size === 'number' && typeof x.type === 'string' && typeof Blob !== 'undefined' && x instanceof Blob; }
   function carregar(src) {
     return new Promise(function (resolve, reject) {
       function img(u, rev) {
@@ -115,6 +119,11 @@
         i.onerror = function () { if (rev) URL.revokeObjectURL(u); reject(new Error('imagem')); }; i.src = u;
       }
       var temBitmap = typeof createImageBitmap === 'function';
+      if (ehBlob(src)) {   // 14/12: a foto já está na memória (Blob): decodifica direto, sem passar por texto base64
+        var u0 = URL.createObjectURL(src);
+        if (!temBitmap) return img(u0, true);
+        return bitmap(src).then(function (b) { URL.revokeObjectURL(u0); resolve(b); }, function () { img(u0, true); });
+      }
       if (/^(data|blob):/.test(src)) {
         if (!temBitmap) return img(src, false);
         return fetch(src).then(function (r) { return r.blob(); }).then(bitmap).then(resolve, function () { img(src, false); });
@@ -244,23 +253,49 @@
     else if (a === 'aplicar') return aplicar();
     agendar();
   }
+  /* 14/12/2026: JPEG do canvas sem travar a tela. toBlob codifica fora da tela; o FileReader faz o data: (o mesmo texto que o toDataURL daria)
+   * também fora da tela. Sem toBlob, ou se ele falhar, cai no toDataURL como sempre foi. */
+  function jpeg(c, q) {
+    return new Promise(function (resolve, reject) {
+      function sinc() { try { resolve({ url: c.toDataURL('image/jpeg', q), blob: null }); } catch (e) { reject(e); } }
+      if (typeof c.toBlob !== 'function' || typeof FileReader === 'undefined') return sinc();
+      try {
+        c.toBlob(function (b) {
+          if (!b || !b.size) return sinc();
+          var fr = new FileReader();
+          fr.onload = function () { var u = String(fr.result || ''); if (u.indexOf('data:image/jpeg;base64,') === 0) resolve({ url: u, blob: b }); else sinc(); };
+          fr.onerror = sinc;
+          fr.readAsDataURL(b);
+        }, 'image/jpeg', q);
+      } catch (e) { sinc(); }
+    });
+  }
   function aplicar() {
-    var st = estado; if (!st || !st.img) return;
-    var c = document.createElement('canvas'); c.width = FW; c.height = FH;
-    try {
-      pintarQuadro(c.getContext('2d'), FW, FH, st);
-      var url = c.toDataURL('image/jpeg', 0.88), f = st.aoAplicar, a = ajuste(st);
-      fechar(true); if (f) f(url, a);
-    } catch (e) { aviso('Não consegui montar a foto enquadrada. Tente de novo ou use a foto como está.'); }
+    var st = estado; if (!st || !st.img || st.aplicando) return;
+    var c = document.createElement('canvas'), a = ajuste(st), ok = $('#enq-ok'); c.width = FW; c.height = FH;
+    try { pintarQuadro(c.getContext('2d'), FW, FH, st); }
+    catch (e) { aviso('Não consegui montar a foto enquadrada. Tente de novo ou use a foto como está.'); return; }
+    st.aplicando = true; if (ok) ok.disabled = true;   // toque repetido em "Usar" enquanto o JPEG sai não aplica duas vezes
+    jpeg(c, 0.88).then(function (r) {
+      if (estado !== st) return;
+      var f = st.aoAplicar;
+      fechar(true); if (f) f(r.url, a, r.blob);
+    }, function () {
+      if (estado !== st) return;
+      st.aplicando = false; if (ok) ok.disabled = false;
+      aviso('Não consegui montar a foto enquadrada. Tente de novo ou use a foto como está.');
+    });
   }
 
-  async function renderizar(src, a) {
+  async function renderizarJpeg(src, a) {
     var img = await carregar(src), st = Object.assign({ img: img, modo: 'encaixar', z: 1, x: 0, y: 0, r: 0 }, a || {});
     ajustarZoom(st);
     var c = document.createElement('canvas'); c.width = FW; c.height = FH;
     pintarQuadro(c.getContext('2d'), FW, FH, st);
-    return c.toDataURL('image/jpeg', 0.88);
+    if (img && typeof img.close === 'function') { try { img.close(); } catch (e) { /* ok */ } }   // ImageBitmap: solta a memória da foto já desenhada
+    return jpeg(c, 0.88);
   }
+  async function renderizar(src, a) { return (await renderizarJpeg(src, a)).url; }
   async function aplicarTodas() {
     var st = estado;
     if (!st || !st.img || !st.aoAplicarTodas || st.ocupado) return;
@@ -366,5 +401,5 @@
   // monta a janela (escondida) quando o navegador está livre: o primeiro toque em "Enquadrar" não paga a montagem
   (window.requestIdleCallback || function (f) { return setTimeout(f, 1500); })(function () { try { montar(); } catch (e) { /* abre normal no toque */ } }, { timeout: 4000 });
 
-  window.TKEnquadrar = { renderizar: renderizar, abrir: abrir, preparar: preparar, fechar: fechar, _estado: function () { return estado; } };
+  window.TKEnquadrar = { renderizar: renderizar, renderizarJpeg: renderizarJpeg, jpeg: jpeg, abrir: abrir, preparar: preparar, fechar: fechar, _estado: function () { return estado; } };
 })();
