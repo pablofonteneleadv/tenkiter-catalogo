@@ -137,7 +137,8 @@ const DB = { prepare(sql) { let args = []; const st = { bind(...x) { args = x; r
   assert.equal(filtrado.j.totais.length, 0, 'Filtro por pessoa funciona');
   // Presença antiga não conta como online.
   sqlite.prepare('UPDATE msg_presenca SET em=? WHERE usuario=?').run(new Date(Date.now() - 10 * 60000).toISOString(), dono);
-  const velha = await chamar('/msg/equipe?de=' + hoje + '&ate=' + hoje);
+  const ontem = new Date(Date.now() - 3 * 3600000 - 86400000).toISOString().slice(0, 10);   // 14/12: logo depois da meia-noite, 10 min atrás ainda é ontem
+  const velha = await chamar('/msg/equipe?de=' + ontem + '&ate=' + hoje);
   assert.equal(velha.j.presencas.find(p => p.usuario === dono).online, false, 'Presença vence em 2 minutos');
 
   // ---- acesso ----
