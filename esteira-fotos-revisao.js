@@ -101,8 +101,8 @@
           if (!api.enquadrar) return;
           api.enquadrar({
             src: i.url, podeVoltar: false,
-            aoAplicar: async function (dataUrl) {
-              try { var b = await (await fetch(dataUrl)).blob(); soltar(i); i.blob = b; i.base = b; i.rot = 0; i.url = URL.createObjectURL(b); i.enq = true; }
+            aoAplicar: async function (dataUrl, ajuste, blobPronto) {   // 14/12: o JPEG já vem pronto (Blob); o data: só no navegador antigo
+              try { var b = blobPronto || await (await fetch(dataUrl)).blob(); soltar(i); i.blob = b; i.base = b; i.rot = 0; i.url = URL.createObjectURL(b); i.enq = true; }
               catch (e) { dizer('Não consegui aplicar o enquadramento. A foto continua como estava.'); }
               pintar();
             }

@@ -707,7 +707,8 @@
       "catalogo"
     ],
     "tests/worker_expediente.js": [
-      "mensagens"
+      "mensagens",
+      "esteira"
     ],
     "tests/expediente_ui.py": [
       "mensagens",

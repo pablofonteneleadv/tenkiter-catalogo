@@ -49,7 +49,7 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     u = String(u);
     if (u.startsWith('https://wafly.com.br')) { const b = JSON.parse(init.body); wafly.push(b); return new Response(JSON.stringify({ messageId: 'WAMID' + wafly.length + '-' + Math.random().toString(36).slice(2, 8) }), { status: 200 }); }
     if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); const s = SESS[b.sessao]; if (s) return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s) })); return new Response(JSON.stringify({ ok: false })); }
-    if (u.startsWith('https://rh.fake')) { const b = JSON.parse(init.body || '{}'); const s = SESS[b.sessao]; if (!s) return new Response(JSON.stringify({ ok: false })); const perms = b.sessao === 'tk2.rhdisj' ? s.permissoes.concat(['msg_disjuntor']) : s.permissoes; return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s, { permissoes: perms, acessosConfiguraveis: true }) })); }
+    if (u.startsWith('https://rh.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'esteira_equipe') return new Response(JSON.stringify({ ok: true, fonte: 'acessos', equipe: [] })); /* 14/12: /esteira/turno confere a equipe */ const s = SESS[b.sessao]; if (!s) return new Response(JSON.stringify({ ok: false })); const perms = b.sessao === 'tk2.rhdisj' ? s.permissoes.concat(['msg_disjuntor']) : s.permissoes; return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s, { permissoes: perms, acessosConfiguraveis: true }) })); }
     if (u.startsWith('https://onesignal.com') || u.startsWith('https://api.onesignal.com')) throw new Error('push real proibido no teste');
     throw new Error('fetch inesperado: ' + u);
   };
@@ -107,7 +107,11 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   chk('sem liberar (msg_expediente_ativo): encarregada não vê o botão', s.j.ok && s.j.expediente.aberto === true && s.j.expediente.podeAlternar === false, s.j);
   s = await B('POST', '/msg/expediente', { acao: 'fechar' }, 'tk2.admin');
   chk('sem liberar: nem o Admin total fecha (403)', s.r.status === 403 && /liberado/.test(s.j.erro), s.j);
+  { const tu = await B('GET', '/esteira/turno', null, 'tk2.admin');
+    chk('passagem de turno: sem expediente liberado, sem a linha do bom dia', tu.j && tu.j.ok && tu.j.bomDia == null, tu.j); }
   await cfg('msg_expediente_ativo', '1');
+  { const tu = await B('GET', '/esteira/turno', null, 'tk2.admin');
+    chk('passagem de turno: sem abertura hoje, bomDia = null', tu.j && tu.j.ok && 'bomDia' in tu.j && tu.j.bomDia === null, tu.j); }
   console.log('--- quem pode abrir/fechar ---');
   s = await B('GET', '/msg/expediente', null, 'tk2.atendente');
   chk('sem registro = ABERTO; atendente lê o estado sem poder alternar', s.r.status === 200 && s.j.expediente.aberto === true && s.j.expediente.podeAlternar === false && !('textoFecha' in s.j.expediente), s.j);
@@ -248,6 +252,14 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     chk('K respondeu: volta a "Aguardando equipe" com prioridade 2 (Respondeu ao bom dia)', ck && Number(ck.aguarda_resposta) === 1 && ck.exp_prioridade === 2, ck);
     chk('urgente que respondeu continua 3 (no topo)', cu && Number(cu.aguarda_resposta) === 1 && cu.exp_prioridade === 3, cu);
     chk('A (sem resposta ao bom dia) segue fora de "Aguardando equipe"', ca && !Number(ca.aguarda_resposta), ca); }
+  { // 14/12/2026: passagem de turno mostra o bom dia da abertura de hoje (5 saíram; K e U responderam; A, F e N ainda não)
+    const tu = await B('GET', '/esteira/turno', null, 'tk2.admin'), bdia = tu.j && tu.j.bomDia;
+    chk('passagem de turno (Admin total): bom dia de hoje = 5 enviados, 2 responderam, 3 ainda não', bdia && bdia.enviados === 5 && bdia.responderam === 2 && bdia.semResposta === 3 && /^2026-12-17T11:00/.test(bdia.abriuEm), tu.j);
+    chk('passagem de turno: só contagens (sem telefone nem texto de conversa)', !/5588922|Quero|bom dia!/i.test(JSON.stringify(tu.j)), tu.j);
+    chk('passagem de turno: encarregada e atendente continuam sem acesso (403 no servidor)', (await B('GET', '/esteira/turno', null, 'tk2.encarregado')).r.status === 403 && (await B('GET', '/esteira/turno', null, 'tk2.atendente')).r.status === 403);
+    await cliente(K, 'Pode mandar as fotos');   // segunda mensagem da mesma cliente não conta 2 vezes
+    const tu2 = await B('GET', '/esteira/turno', null, 'tk2.admin');
+    chk('passagem de turno: cliente que escreveu 2 vezes conta 1', tu2.j.bomDia && tu2.j.bomDia.responderam === 2, tu2.j.bomDia); }
   s = await B('POST', '/msg/enviar', { conversa: (await conv(K)).id, texto: 'Que ótimo! Te mando as fotos', idLocal: 'bomdia00001' }, 'tk2.atendente');
   { const l = await B('GET', '/msg/conversas?canal=todos', null, 'tk2.atendente'), ck = l.j.conversas.find((x) => x.contato === K);
     chk('primeira resposta humana limpa o destaque do bom dia', s.j.ok && ck && ck.exp_prioridade === 0 && !Number(ck.aguarda_resposta), ck); }

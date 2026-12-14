@@ -74,6 +74,7 @@ try{(function(){var u=new URL(location.href),t=false;['sessao','whatsapp','token
   .passagem-turno .pt-bt.pri { background: var(--laranja); border-color: var(--laranja); }
   .passagem-turno .pt-bt:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   /* 10/12/2026: Loja cheia (pausar/retomar o atendimento online; admin-turno.js) */
+  .passagem-turno .pt-bomdia { display: flex; align-items: center; min-height: 44px; margin: 8px 0 0; padding: 4px 10px; border: 1px solid #eee; border-radius: 10px; font-size: 0.8rem; color: #333; line-height: 1.3; }
   .passagem-turno .pt-disj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
   .passagem-turno .pt-disj.ligado { padding: 6px 6px 6px 10px; border-radius: 10px; background: #fff6d6; border: 1px solid #e0c56e; font-size: 0.8rem; color: #3b2a00; }
   .passagem-turno .pt-disj span { flex: 1 1 200px; min-width: 0; }
@@ -2220,15 +2221,15 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
         const originais = fotosItens.slice(), novos = [];
         for (const foto of originais) {
           const origem = foto.orig || foto;
-          const url = await TKEnquadrar.renderizar(origem.url || origem.prev, ajuste);
-          novos.push({ b64: url.split(',')[1], prev: url, capa: !!foto.capa, grupo: foto.grupo || 0, orig: origem, padrao: foto.auto ? foto : foto.padrao, enquadramento: Object.assign({}, ajuste) });
+          const r = await renderizarJpeg_(origem.blob || origem.url || origem.prev, ajuste), url = r.url;
+          novos.push(comBlob_({ b64: url.split(',')[1], prev: url, capa: !!foto.capa, grupo: foto.grupo || 0, orig: origem, padrao: foto.auto ? foto : foto.padrao, enquadramento: Object.assign({}, ajuste) }, r.blob));
         }
         if (!vigente() || originais.length !== fotosItens.length || originais.some((foto, k) => fotosItens[k] !== foto)) return false;
         fotosItens = novos; novos.forEach(foto => preAgendar_(foto, 'foto')); desenharFotos();
         return true;
       } : null,
-      aoAplicar: (dataUrl, ajuste) => {
-        const novo = { b64: dataUrl.split(',')[1], prev: dataUrl, capa: !!it.capa, grupo: it.grupo || 0, orig: base, padrao: it.auto ? it : it.padrao, enquadramento: ajuste };   // v7.26: "voltar" leva à foto encaixada padrão (já enviada)
+      aoAplicar: (dataUrl, ajuste, blob) => {
+        const novo = comBlob_({ b64: dataUrl.split(',')[1], prev: dataUrl, capa: !!it.capa, grupo: it.grupo || 0, orig: base, padrao: it.auto ? it : it.padrao, enquadramento: ajuste }, blob);   // v7.26: "voltar" leva à foto encaixada padrão (já enviada)
         const k = fotosItens.indexOf(it); if (k < 0) return;
         fotosItens[k] = novo; preAgendar_(novo, 'foto'); desenharFotos();
       },
@@ -2565,31 +2566,68 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   async function encaixarPadrao_(foto) {
     if (!foto || !foto.w || !foto.h || !window.TKEnquadrar || Math.abs(foto.w / foto.h - 0.8) <= 0.02) return foto;   // já está em 4:5
     try {
-      const ajuste = { modo: 'encaixar', z: 1, x: 0, y: 0, r: 0 }, url = await TKEnquadrar.renderizar(foto.prev, ajuste);
-      return { b64: url.split(',')[1], prev: url, orig: foto, enquadramento: ajuste, auto: true };
+      const ajuste = { modo: 'encaixar', z: 1, x: 0, y: 0, r: 0 }, r = await renderizarJpeg_(foto.blob || foto.prev, ajuste), url = r.url;
+      return comBlob_({ b64: url.split(',')[1], prev: url, orig: foto, enquadramento: ajuste, auto: true }, r.blob);
     } catch (e) { return foto; }          // se não der para encaixar, fica a foto como veio (o site corta como sempre)
   }
   // v8.17: a foto é aberta direto do arquivo (endereço blob:), sem antes virar texto base64 inteira (a foto da câmera tem 3–12 MB:
   // converter tudo em texto só para abrir era o passo mais lento no celular). O <img> continua respeitando a orientação da foto; o resultado é o mesmo.
-  function lerFotoReduzida(file) {
+  // 14/12/2026: o JPEG reduzido sai por canvas.toBlob (TKEnquadrar.jpeg), sem travar a tela; o resultado é o mesmo (JPEG 0,85, lado de até 1200 px).
+  // A foto da câmera é decodificada fora da tela (createImageBitmap, respeitando a orientação): nos testes com CPU 4x lenta e 8 fotos,
+  // ~3–4 s a menos. Mesmo JPEG byte a byte na foto comum; na foto girada pelo EXIF, no máximo 1 nível de cor de diferença (invisível).
+  // Sem createImageBitmap (navegador antigo) ou se ele recusar o arquivo, segue pelo <img> como antes.
+  async function lerFotoReduzida(file) {
+    let bmp = null;
+    if (typeof createImageBitmap === 'function') { try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = null; } }
+    if (!bmp) return lerFotoReduzidaImg_(file);
+    try {
+      const lado = 1200, esc = Math.min(1, lado / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * esc)); c.height = Math.max(1, Math.round(bmp.height * esc));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const r = await jpegDoCanvas_(c, 0.85);
+      return comBlob_({ b64: r.url.split(',')[1], prev: r.url, w: c.width, h: c.height }, r.blob);
+    } finally { try { bmp.close(); } catch (e) { /* ok */ } }
+  }
+  function lerFotoReduzidaImg_(file) {
     return new Promise((resolve, reject) => {
       let src = '';
       try { src = URL.createObjectURL(file); } catch (e) { reject(new Error('leitura')); return; }
       const img = new Image();
       img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('imagem')); };
-      img.onload = () => {
+      // img.decode(): mesmo no caminho antigo, a decodificação sai da tela antes do desenho
+      img.onload = () => { if (typeof img.decode === 'function') img.decode().then(desenhar, desenhar); else desenhar(); };
+      const desenhar = () => {
         try {
           const lado = 1200, esc = Math.min(1, lado / Math.max(img.width, img.height));
           const c = document.createElement('canvas');
           c.width = Math.max(1, Math.round(img.width * esc)); c.height = Math.max(1, Math.round(img.height * esc));
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
           URL.revokeObjectURL(src);
-          const url = c.toDataURL('image/jpeg', 0.85);
-          resolve({ b64: url.split(',')[1], prev: url, w: c.width, h: c.height });
+          jpegDoCanvas_(c, 0.85).then((r) => resolve(comBlob_({ b64: r.url.split(',')[1], prev: r.url, w: c.width, h: c.height }, r.blob)), reject);
         } catch (e) { URL.revokeObjectURL(src); reject(e); }
       };
       img.src = src;
     });
+  }
+  // 14/12/2026: JPEG do canvas pelo dono (admin-enquadrar.js). Se a página ainda tiver o arquivo antigo em cache, faz como antes (toDataURL).
+  function jpegDoCanvas_(c, q) {
+    if (window.TKEnquadrar && typeof TKEnquadrar.jpeg === 'function') return TKEnquadrar.jpeg(c, q);
+    return new Promise((res, rej) => { try { res({ url: c.toDataURL('image/jpeg', q), blob: null }); } catch (e) { rej(e); } });
+  }
+  async function renderizarJpeg_(src, ajuste) {
+    if (typeof TKEnquadrar.renderizarJpeg === 'function') return TKEnquadrar.renderizarJpeg(src, ajuste);
+    return { url: await TKEnquadrar.renderizar(typeof src === 'string' ? src : URL.createObjectURL(src), ajuste), blob: null };
+  }
+  // O JPEG pronto (Blob) fica lembrado pela própria base64 da foto: a subida usa ele direto, sem converter o texto de volta (atob byte a byte).
+  // Envio guardado no aparelho e retomado depois só tem a base64: cai no base64ParaBlob_ como sempre. Guarda só as últimas fotos (memória).
+  const blobsFoto_ = new Map(), BLOBS_MAX_ = 40;
+  function comBlob_(foto, blob) {
+    if (blob && foto && foto.b64) {
+      foto.blob = blob; blobsFoto_.delete(foto.b64); blobsFoto_.set(foto.b64, blob);
+      while (blobsFoto_.size > BLOBS_MAX_) blobsFoto_.delete(blobsFoto_.keys().next().value);
+    }
+    return foto;
   }
 
   // Converte a base64 "pura" (sem o prefixo "data:...;base64,") que lerFotoReduzida guarda em
@@ -2699,6 +2737,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
       else if (el.textContent !== txt) { const b = document.createElement('i'); b.className = 'env-bola'; b.setAttribute('aria-hidden', 'true'); const t = document.createElement('span'); t.textContent = txt; el.replaceChildren(b, t); }
     }
     if (salvarOcupado_ && L) pintarBotaoOcupado_(txt);
+    pintarCadFalta_();
   }
 
   document.getElementById('video-input').addEventListener('change', async (e) => {
@@ -3258,13 +3297,24 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
     });
     const el = document.getElementById('cad-falta');
     if (!el) return;
-    el.classList.toggle('pronto', !falta.length);
     const st = document.getElementById('status'); if (!falta.length && /^Falta preencher/.test(st.textContent)) st.textContent = '';
-    el.textContent = falta.length ? 'Falta: ' + falta.map(x => x[1]).join(', ') + '.' : 'Tudo certo! Pode salvar.';
+    pintarCadFalta_(falta);
     const consultar = sincConsulta_(), p = precoDigitado_();
     { const r = precoTerminacao(p);   // v4.25: o à vista do site sempre termina em ,99 ou ,49 (o valor digitado é ajustado)
       document.getElementById('dica-avista').textContent = consultar ? 'No catálogo vai aparecer “Consulte valor”.' : (r.valido ? (r.mudou ? 'Vai ficar ' + formatarReal(r.cheio) + ' · à vista ' + formatarReal(r.avista) + ' (o site sempre termina em ,99 ou ,49).' : 'À vista ('+(window.TKPadrao?TKPadrao.descontoTxt():'10%')+' de desconto): ' + formatarReal(r.avista)) : ''); }
     sincRapidos_();
+  }
+  // 14/12/2026 (Pablo): "Tudo certo! Pode salvar." só quando está tudo pronto de verdade. Com fotos ainda sendo preparadas, diz isso
+  // (com a contagem) e que o cadastro sai quando elas terminarem; foto a caminho não aparece como "Falta: foto".
+  function pintarCadFalta_(falta) {
+    const el = document.getElementById('cad-falta'); if (!el) return;
+    if (!falta) { try { falta = faltasDoForm_(); } catch (e) { return; } }   // formulário ainda montando: atualizarFaltas_ pinta depois
+    const L = lendoFotos_, mostrar = L ? falta.filter(x => x[0] !== 'fotos') : falta;
+    const txt = mostrar.length ? 'Falta: ' + mostrar.map(x => x[1]).join(', ') + '.'
+      : L ? 'Preparando fotos ' + Math.min(L.feitas + 1, L.total) + ' de ' + L.total + '… ' + (salvarOcupado_ ? 'O cadastro sai sozinho quando terminar.' : 'Pode salvar: o cadastro sai quando elas ficarem prontas.')
+      : 'Tudo certo! Pode salvar.';
+    el.classList.toggle('pronto', !falta.length && !L);
+    if (el.textContent !== txt) el.textContent = txt;
   }
   function mostrarFaltas_(falta) {
     falta.forEach(x => { const s = document.querySelector('#form-produto .passo[data-passo="' + x[0] + '"]'); if (s) s.classList.add('erro'); });
@@ -4422,8 +4472,8 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   // POST grande (foto em base64 pesa ~33% mais que o arquivo original) que vinha dando "falha de
   // conexão" (xhr.status=0, readyState=4) de forma consistente e sem relação real com o sinal.
   function subirFotoDireta_(b64, it, aoProgredir) {
-    const blob = base64ParaBlob_(b64, 'image/jpeg');
-    return subirMidia_(blob, it, aoProgredir, 'image', 'foto');
+    const blob = blobsFoto_.get(b64) || base64ParaBlob_(b64, 'image/jpeg');   // 14/12: o JPEG da própria foto, quando ainda está na memória
+    return subirMidia_(blob, it, aoProgredir, 'image', 'foto').then((u) => { blobsFoto_.delete(b64); return u; });
   }
 
   // ---- R2 (Cloudflare): onde ficam as fotos e vídeos NOVOS ----
@@ -6859,7 +6909,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
   })();
 </script>
 <script src="admin-gestao.js?v=8.11.0"></script>
-<script src="admin-turno.js?v=8.16.0"></script>
+<script src="admin-turno.js?v=8.16.10"></script>
 <script src="admin-push.js?v=7.58.1"></script>
 <script src="admin-conexoes.js?v=7.63.0"></script>
 <script src="mensagens-acessos.js?v=8.4.0"></script>
@@ -6882,7 +6932,7 @@ document.querySelectorAll('[data-ico]').forEach(function (el) { var s = window.T
 <script src="fotos-novas.js?v=7.49.0"></script>
 <script src="admin-postagens.js?v=8.5.1"></script>
 <script src="admin-fotoia.js?v=7.57.0"></script>
-<script src="admin-enquadrar.js?v=7.83.1"></script>
+<script src="admin-enquadrar.js?v=8.16.10"></script>
 <script src="admin-capa-video.js"></script>
 <script src="nav.js?v=8.9.1" data-ativo="gestao"></script>
 <script>

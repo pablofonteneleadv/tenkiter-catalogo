@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.16.10 — Cadastro mais rápido, aviso de fotos verdadeiro e bom dia na Passagem de turno
+
+- **Cadastro mais rápido:** a foto enquadrada sai por `canvas.toBlob` (fora da tela) e sobe direto da memória, sem converter de volta do texto; a foto da câmera é aberta fora da tela. Na simulação (celular lento, 8 fotos): preparar as fotos caiu de ~22 s para ~17 s, e o toque em Cadastrar responde em 3–4 s (antes a tela travava até 11–17 s). Envios guardados no aparelho continuam retomando como antes.
+- **Aviso verdadeiro:** "Tudo certo! Pode salvar." só aparece com as fotos prontas; antes disso, "Preparando fotos 2 de 8… Pode salvar: o cadastro sai quando elas ficarem prontas."
+- **Passagem de turno (Admin total):** "Bom dia de hoje (8h00): 5 enviados · 2 responderam · 3 ainda não".
+- Testes: `worker_expediente.js` 119 ok, `cadastro_feedback_ui.py` 28 ok, `passagem_turno_ui.py` 22 ok, `enquadrar_cadastro.py` 67 ok, `pre_envio.py` 21 ok, `envios_retomar.py` 6 ok, `esteira_fotos_revisao_ui.py` 31 ok.
+
 ## 8.16.9 — Cadastrar produto: bola girando, etapas visíveis e todas as fotos no produto
 
 - **Pedido da Karla (13/12):** ao tocar em Cadastrar não aparecia nada claro e parecia "mil anos". Agora o botão trava com a bola girando e mostra o passo ("Preparando fotos 7 de 8…"); a plaquinha de envio mostra "Enviando fotos x de 8…" com barra de progresso real, depois "Salvando produto…" e "✅ Pronto! Produto cadastrado".

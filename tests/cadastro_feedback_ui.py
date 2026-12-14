@@ -122,6 +122,8 @@ def rodar(p, perfil):
         while time.time() - t_esc < 120 and not pg.evaluate("document.querySelectorAll('#galeria-grid .galeria-item').length >= %d && !(document.getElementById('fotos-lendo') && !document.getElementById('fotos-lendo').hidden)" % N_FOTOS): esperar(200)
     else: esperar(TOQUE_APOS * 1000)
     fotos_no_toque = pg.locator("#galeria-grid .galeria-item").count()
+    # 14/12/2026 (Pablo): enquanto as fotos são preparadas o aviso do formulário não pode dizer "Tudo certo! Pode salvar."
+    aviso_toque = pg.evaluate("({lendo: !!(document.getElementById('fotos-lendo') && !document.getElementById('fotos-lendo').hidden), falta: document.getElementById('cad-falta').textContent, pronto: document.getElementById('cad-falta').classList.contains('pronto')})")
     pg.locator("#btn-salvar").scroll_into_view_if_needed()
     pg.screenshot(path=os.path.join(SAIDA, "%s-%s%s-antes-do-toque.png" % (ROTULO, MODO == "paciente" and "paciente-" or "", perfil)))
     pg.locator("#btn-salvar").tap(); t0 = time.time()
@@ -150,7 +152,7 @@ def rodar(p, perfil):
     nfotos = [(1 if x.get("fotoUrlExistente") else 0) + len([g for g in str(x.get("fotosGaleriaExistentes", "")).split(",") if g]) for x in cr]
     mini_em = cont.get("mini_em", [])
     print("  subidas /u=%d  consulta /uso=%d  miniaturas=%d (500: %d; 1ª aos %s s do toque)  creates=%d com fotos=%s" % (cont["u"], cont.get("uso", 0), cont["mini"], cont["mini500"], ("%.1f" % (mini_em[0] - t0)) if mini_em else "-", len(cr), nfotos))
-    res = {"linha": linha, "pronto": t_pronto, "creates": cr, "errs": errs, "ups": cont["u"], "vazou": vazou, "escolha": t_pronto + t0 - t_esc if t_pronto is not None else None,
+    res = {"aviso": aviso_toque, "linha": linha, "pronto": t_pronto, "creates": cr, "errs": errs, "ups": cont["u"], "vazou": vazou, "escolha": t_pronto + t0 - t_esc if t_pronto is not None else None,
            "resp": (cont["create_resp"] - t0) if "create_resp" in cont else None, "minis": [m - t0 for m in mini_em]}
     b.close()
     return res
@@ -166,6 +168,9 @@ with sync_playwright() as p:
         na_plaquinha = prim["flutVis"] and re.search(ETAPA, prim["flut"])
         chk("%s: logo ao tocar aparece o que está acontecendo (botão ocupado ou plaquinha com a etapa)" % perfil, no_botao or na_plaquinha, prim)
         chk("%s: bola girando visível logo ao tocar" % perfil, prim["giro"], prim)
+        av = r["aviso"]
+        if av["lendo"]: chk("%s: com fotos sendo preparadas o aviso diz isso (nada de \"Tudo certo\")" % perfil, "Tudo certo" not in av["falta"] and re.search(r"Preparando fotos \d+ de %d" % N_FOTOS, av["falta"]) and not av["pronto"], av)
+        else: chk("%s: fotos prontas: \"Tudo certo! Pode salvar.\"" % perfil, av["falta"] == "Tudo certo! Pode salvar." and av["pronto"], av)
         if MODO == "apressada": chk("%s: conta as fotos (\"fotos x de %d\")" % (perfil, N_FOTOS), any(re.search(r"fotos? \d+ de %d" % N_FOTOS, e["btn"] + e["flut"]) for e in r["linha"]), [(e["btn"], e["flut"][:40]) for e in r["linha"]])
         chk("%s: passa por \"Salvando produto\"" % perfil, any("Salvando produto" in e["btn"] + e["flut"] for e in r["linha"]), [(e["btn"], e["flut"][:40]) for e in r["linha"]])
         chk("%s: a bola gira o tempo todo até ficar pronto" % perfil, all(e["giro"] for e in r["linha"] if r["pronto"] is not None and e["t"] < r["pronto"] - 0.05), [e for e in r["linha"] if not e["giro"] and r["pronto"] and e["t"] < r["pronto"] - 0.05][:2])
