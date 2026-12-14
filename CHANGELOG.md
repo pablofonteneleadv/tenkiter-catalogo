@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.16.14 — Assistente virtual: provador, roupa infantil e modelo maior (continua DESLIGADA)
+
+- Fatos novos confirmados pelo Pablo: a loja tem provador (a assistente convida a cliente para vir experimentar) e vende roupa infantil.
+- Modelo padrão passa a ser o Llama 3.3 70B: no ensaio de 30 perguntas o 8B inventou fatos e o 70B não (~29 neurons por resposta, dentro do teto diário).
+
 ## 8.16.13 — Aviso da loja cheia só para quem está esperando de verdade
 
 - **Loja cheia:** o aviso agora vai só para quem escreveu HOJE e está esperando resposta. Quem escreveu ontem e hoje só recebeu o bom dia automático (sem responder) não recebe mais o aviso (caso da cliente que recebeu o aviso sem ter perguntado nada).

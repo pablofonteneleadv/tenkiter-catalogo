@@ -5951,7 +5951,7 @@ const ASSIST_MODELOS_ = {
   '@cf/google/gemma-3-12b-it': { ent: 31371, sai: 50560 },
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast': { ent: 26668, sai: 204805 },
 };
-const ASSIST_MODELO_PADRAO_ = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+const ASSIST_MODELO_PADRAO_ = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';   // 14/12: no ensaio o 8B inventou fatos; o 70B (~29 neurons por resposta) não
 const ASSIST_MAX_TOKENS_ = 160, ASSIST_MAX_POR_PAUSA_ = 3, ASSIST_TETO_DIA_ = 1500, ASSIST_TETO_ENSAIO_ = 2000, ASSIST_MAX_FRASES_ = 3, ASSIST_MAX_CHARS_ = 420;
 export const ASSIST_FATOS_ = [
   'Horário da loja e do atendimento online: de segunda a sábado, das 7h30 às 18h. Domingo a loja fica fechada.',
@@ -5960,6 +5960,8 @@ export const ASSIST_FATOS_ = [
   'Trocas: em até 7 dias, com a etiqueta presa, o produto nas mesmas condições e com o cupom fiscal.',
   'Endereço: Rua Dr. Moreira da Rocha, 759 – Crateús/CE.',
   'Site com as novidades e os produtos: tenkitermodas.com.br',
+  'A loja tem provador: convide a cliente para vir experimentar as peças na loja.',
+  'A loja vende roupa infantil (além da roupa adulta).',
 ];
 const ASSIST_SISTEMA_ = 'Você é a assistente virtual da TENKiTER Modas, loja de roupas em Crateús (Ceará). A loja está cheia agora e a equipe está atendendo no balcão; você conversa com a cliente pelo WhatsApp ou Instagram só até a equipe liberar.\n'
   + 'FATOS CONFIRMADOS (são os ÚNICOS que você conhece; não existe nenhum outro):\n- ' + ASSIST_FATOS_.join('\n- ') + '\n'
