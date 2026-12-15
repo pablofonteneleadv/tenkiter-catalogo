@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.15 — Mensagens: botões do topo numa linha e WhatsApp das clientes do Instagram
+
+- **Topo das Mensagens:** "Fechar atendimento online" e "Loja cheia: pausar o online" ficam lado a lado numa linha só. Quando um deles vira aviso (loja cheia ou online fechado), o aviso ocupa a linha inteira, como antes.
+- **Ficha do cliente (Instagram):** campo "WhatsApp do cliente" logo abaixo do nome (formato 88 9 88888888). Ao salvar, a conversa do Instagram fica vinculada a esse WhatsApp, pelo mesmo vínculo de canais que já existia.
+- **Conversa do Instagram:** embaixo do nome aparece "Incluir WhatsApp" em destaque, que abre a ficha. Depois de salvo, aparece o número. Também deixou de mostrar o código interno do Instagram como se fosse telefone.
+
 ## 8.16.14 — Assistente virtual: provador, roupa infantil e modelo maior (continua DESLIGADA)
 
 - Fatos novos confirmados pelo Pablo: a loja tem provador (a assistente convida a cliente para vir experimentar) e vende roupa infantil.

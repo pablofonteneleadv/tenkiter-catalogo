@@ -512,6 +512,8 @@
       .ms-onl { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; }
       .ms-onl.fechado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fdecea; border: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; }
       .ms-onl>div { flex: 1; min-width: 0; } .ms-onl b, .ms-onl span { display: block; } .ms-onl .ms-btn { min-height: 44px; flex: none; }
+      .ms-faixas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 12px 6px; } .ms-faixas:not(:has(>:not([hidden]))) { display: none; } .ms-faixas>.ms-onl, .ms-faixas>.ms-disj { margin: 0; flex: 1 1 0; min-width: 0; } .ms-faixas>.ligado, .ms-faixas>.fechado { flex-basis: 100%; } .ms-faixas>.ms-onl:not(.fechado) .ms-btn, .ms-faixas>.ms-disj:not(.ligado) .ms-btn { flex: 1; width: 100%; white-space: normal; line-height: 1.15; font-size: .82rem; padding: 6px 8px; }   /* 15/12: Fechar e Loja cheia numa linha */
+      .ms-quem .ms-ig-whats { color: var(--laranja-txt); font-weight: 700; text-decoration: underline; }
       .ms-onl-conv { flex: 0 0 auto; padding: 8px 12px; background: #fdecea; border-bottom: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; font-weight: 600; }
       .ms-onl-texto { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f5f1e8; white-space: pre-wrap; font-size: 0.9rem; }
       .ms-onl-previa { margin: 8px 0 0; font-weight: 700; }
@@ -1055,7 +1057,8 @@
     const intro=el('div','ms-intro');intro.id='ms-intro';const resultados=el('span');resultados.id='ms-resultados';intro.append(resultados,botao('','Selecionar','selecionar'));
     const disjEl = el('div', 'ms-disj'); disjEl.id = 'ms-disjuntor'; disjEl.hidden = true;   // 10/12: Loja cheia
     const expEl = el('div', 'ms-onl'); expEl.id = 'ms-expediente'; expEl.hidden = true;   // 13/12: Atendimento online Aberto/Fechado
-    lat.append(topo, expEl, disjEl, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
+    const faixas = el('div', 'ms-faixas'); faixas.append(expEl, disjEl);   // 15/12 (Pablo): os dois botões numa linha
+    lat.append(topo, faixas, saudeEl, abas, tiposEl, pesquisa, buscaEscopo, filtros, estado, intro, wrap, selbar, nav,pendAviso);
     // v7.22: segurar o dedo numa conversa começa a seleção (como no WhatsApp)
     ul.addEventListener('pointerdown', (ev) => { const b = ev.target.closest('.ms-conv'); if (!b || selecao) return; clearTimeout(timerToque); toqueLongo = false; timerToque = setTimeout(() => { toqueLongo = true; iniciarSelecao_(Number(b.dataset.id)); if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { /* sem vibração */ } }, 550); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => ul.addEventListener(t, () => clearTimeout(timerToque)));
@@ -2796,6 +2799,7 @@
     const sec=(titulo,id)=>{const s=el('section','ms-ficha-sec'),h=el('h4','ms-ficha-rot',titulo);h.id=id;s.setAttribute('aria-labelledby',id);s.appendChild(h);w.appendChild(s);return s};
     const quem=el('p','ms-ficha-quem'),nc=(r.canais||[]).length;quem.append(el('b','',rotuloContato(conv)),document.createTextNode(nc>1?' · vale para os '+nc+' canais desta pessoa':''));w.appendChild(quem);
     const sn=el('section','ms-ficha-sec'),ln=el('label','ms-ficha-rot','Nome do cliente'),inn=el('input','ms-copia');ln.htmlFor='ms-fi-nome';inn.id='ms-fi-nome';inn.type='text';inn.maxLength=120;inn.value=r.nome||rotuloContato(conv);inn.autocomplete='off';sn.append(ln,inn);w.appendChild(sn);
+    if(conv.canal==='instagram'){const zap=(r.canais||[]).find(c=>c.canal!=='instagram'&&/^\d{10,15}$/.test(String(c.contato||''))),atual=foneIg_(zap?zap.contato:conv.pessoa),lw=el('label','ms-ficha-rot','WhatsApp do cliente'),iw=el('input','ms-copia');lw.htmlFor='ms-fi-whats';iw.id='ms-fi-whats';iw.type='tel';iw.inputMode='tel';iw.maxLength=20;iw.placeholder='88 9 88888888';iw.autocomplete='off';iw.value=atual;iw.dataset.orig=atual;sn.append(lw,iw,el('small','ms-ficha-dica','Ao salvar, a conversa do Instagram fica vinculada a este WhatsApp.'));}   // 15/12 (Pablo)
     const loc=sec('Cidade e localização','ms-fi-h-loc');
     const field=(parent,label,id,value)=>{const l=el('label','ms-ficha-rot',label),i=el('input','ms-copia');l.htmlFor=id;i.id=id;i.value=value||'';i.maxLength=100;i.autocomplete='off';parent.append(l,i);return i;};
     const select=(parent,label,id,items,value)=>{const lb=el('label','ms-ficha-rot',label),sel=el('select','ms-copia');lb.htmlFor=id;sel.id=id;items.forEach(([v,t])=>{const op=el('option','',t);op.value=v;sel.appendChild(op)});sel.value=value;parent.append(lb,sel);return sel;};
@@ -2832,7 +2836,9 @@
     fichaOrig_=JSON.stringify(capturarFicha_());
   }
   function sairFicha_(){return !fichaMudou_()||confirm('Você mudou a ficha e ainda não salvou. Sair sem salvar?')}
-  async function salvarFicha_(b){if(!aberta||!$('ms-fi-nome'))return;const gen=$('ms-gaveta')?.dataset.gen,conv=aberta.id,perfil=capturarFicha_(),corpo={conversa:conv,nome:perfil.nome,cidade:perfil.cidade,preferencias:perfil.preferencias.texto,perfil};corpo.tamanhos=perfil.preferencias.tamanhos.join(' · ').slice(0,60);b.disabled=true;const r=await worker_('/msg/ficha','POST',corpo);b.disabled=false;if(!r.ok){aviso_(r.erro||'Não foi possível salvar a ficha agora. Tente de novo.');b.focus();return}if(!aberta||aberta.id!==conv||$('ms-gaveta')?.dataset.gen!==gen)return;aberta.tamanhos=r.ficha.tamanhos||'';if(r.nome){aberta.nome=r.nome;const q=$('ms-conversa').querySelector('.ms-quem b');if(q)q.textContent=r.nome;await carregarLista(true)}const fx=$('ms-etq-faixa');if(fx)fx.replaceWith(faixaEtq_(aberta));fichaOrig_=null;fecharGaveta_();aviso_('Ficha salva.');const q=document.querySelector('#ms-conversa .ms-quem');if(q)q.focus()}
+  async function salvarFicha_(b){if(!aberta||!$('ms-fi-nome'))return;const gen=$('ms-gaveta')?.dataset.gen,conv=aberta.id,perfil=capturarFicha_(),corpo={conversa:conv,nome:perfil.nome,cidade:perfil.cidade,preferencias:perfil.preferencias.texto,perfil};corpo.tamanhos=perfil.preferencias.tamanhos.join(' · ').slice(0,60);b.disabled=true;const iw=$('ms-fi-whats'),zap=iw?iw.value.trim():'';if(zap&&zap!==iw.dataset.orig&&!foneIg_(zap)){b.disabled=false;aviso_('Confira o WhatsApp: DDD e número, como 88 9 88888888.');iw.focus();return}
+    const r=await worker_('/msg/ficha','POST',corpo);b.disabled=false;if(!r.ok){aviso_(r.erro||'Não foi possível salvar a ficha agora. Tente de novo.');b.focus();return}if(!aberta||aberta.id!==conv||$('ms-gaveta')?.dataset.gen!==gen)return;if(zap&&zap!==iw.dataset.orig){b.disabled=true;const pz=await worker_('/msg/pessoa','POST',{conversa:conv,nome:r.nome||perfil.nome||rotuloContato(aberta),whatsapp:zap});b.disabled=false;if(!pz.ok){aviso_(pz.erro||'A ficha foi salva, mas não consegui vincular o WhatsApp. Tente de novo.');return}if(!aberta||aberta.id!==conv)return;if(pz.conversa)aberta.pessoa=pz.conversa.pessoa;const sub=$('ms-conversa')?.querySelector('.ms-sub-ig');if(sub)sub.replaceWith(subIg_(aberta));}
+    aberta.tamanhos=r.ficha.tamanhos||'';if(r.nome){aberta.nome=r.nome;const q=$('ms-conversa').querySelector('.ms-quem b');if(q)q.textContent=r.nome;await carregarLista(true)}const fx=$('ms-etq-faixa');if(fx)fx.replaceWith(faixaEtq_(aberta));fichaOrig_=null;fecharGaveta_();aviso_('Ficha salva.');const q=document.querySelector('#ms-conversa .ms-quem');if(q)q.focus()}
 
   const solicitacoesRascunhos_=new Map(),solicitacoesEdicoes_=new Map();
   const SOL_STATUS_={pendente:'Pendente',em_atendimento:'Em atendimento',aguardando_cliente:'Aguardando cliente',atendida:'Atendida'};
@@ -3025,11 +3031,14 @@
     const av = el('span', 'ms-av', iniciais(c)); av.style.background = corAvatar(c); av.setAttribute('aria-hidden', 'true'); fotoNoAvatar_(av, c);
     if (!c.grupo) { av.dataset.ms = 'ficha'; av.style.cursor = 'pointer'; }   // v7.40.14: nome/avatar abrem a ficha do cliente (o teclado usa o botão do nome)
     const q = botao('ms-quem', '', c.grupo ? 'pessoa' : 'ficha');q.setAttribute('aria-label',c.grupo?'Grupo '+rotuloContato(c):'Abrir a ficha do cliente '+rotuloContato(c));q.style.textAlign='left';q.style.background='transparent';q.appendChild(el('b', '', rotuloContato(c)));
-    q.appendChild(el('span', '', NOME_CANAL[c.canal] + (c.grupo ? ' · grupo' : (/^\d{10,15}$/.test(c.contato) ? ' · ' + foneBonito_(c.contato) : ''))));
+    if (c.canal === 'instagram' && !c.grupo) q.appendChild(subIg_(c)); else q.appendChild(el('span', '', NOME_CANAL[c.canal] + (c.grupo ? ' · grupo' : (/^\d{10,15}$/.test(c.contato) ? ' · ' + foneBonito_(c.contato) : ''))));
     if (c.assistente && !c.grupo) q.appendChild(el('span', 'ms-assistente-tag', 'Avisado: loja cheia'));   // 10/12: Loja cheia
     const mais = botao('ms-ico', '⋯', 'menu-conversa'); mais.id = 'ms-mais-conv'; mais.setAttribute('aria-label', 'Opções da conversa'); mais.setAttribute('aria-haspopup', 'dialog');
     cab.append(v,av,q);if(!c.grupo){const h=botao('ms-relacionamento-abrir',rotuloRelacionamento_(c.relacionamento),'relacionamento',{id:String(c.id)});h.setAttribute('aria-label','Ver histórico de relacionamento de '+rotuloContato(c));h.setAttribute('aria-haspopup','dialog');cab.appendChild(h);}cab.appendChild(mais);return cab;
   }
+  /** 15/12 (Pablo): conversa do Instagram mostra o WhatsApp vinculado (88 9 88888888) ou o convite "Incluir WhatsApp", que abre a ficha. */
+  function foneIg_(v){let d=String(v||'').replace(/\D/g,'');if(/^55\d{10,11}$/.test(d))d=d.slice(2);if(d.length===10&&/^[6-9]/.test(d.slice(2)))d=d.slice(0,2)+'9'+d.slice(2);return d.length===11?d.slice(0,2)+' '+d[2]+' '+d.slice(3):'';}
+  function subIg_(c){const s=el('span','ms-sub-ig'),f=foneIg_(c.pessoa);s.append(document.createTextNode(NOME_CANAL[c.canal]+' · '));s.appendChild(f?document.createTextNode('WhatsApp '+f):el('span','ms-ig-whats','Incluir WhatsApp'));return s;}
   function rotuloRelacionamento_(r){return r&&Number.isInteger(r.pontos)?'Hist. '+r.pontos:'Histórico';}
   async function abrirRelacionamento_(id){
     const anterior=$('ms-conversa')?.querySelector('.ms-relacionamento-abrir')||document.activeElement,corpo=gaveta_('Histórico de relacionamento');if(!corpo)return;propostaGaveta_('relacionamento',anterior);
