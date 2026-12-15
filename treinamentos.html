@@ -3238,7 +3238,8 @@ function acessosCard(p){
   var grupos = [], porGrupo = {};
   a.permissoes.filter(function(x){return !servidorModelos || x.chave.indexOf('msg_')!==0;}).forEach(function(x){ if (!porGrupo[x.grupo]){ porGrupo[x.grupo] = []; grupos.push(x.grupo); } porGrupo[x.grupo].push(x); });
   var permsHtml = aberto ? ('<div class="ac-perms">' + grupos.map(function(g){
-    return '<div class="ac-grupo"><div class="ac-grupo-t">' + esc(g) + '</div>' + porGrupo[g].map(function(x){
+    return '<div class="ac-grupo"><div class="ac-grupo-t">' + esc(g === 'ERP' ? 'ERP · loja' : g) + '</div>' +
+      (g === 'ERP' ? '<p class="ac-sub">Permissões para o novo sistema de vendas. O acesso só vale após o vínculo da pessoa estar concluído.</p>' : '') + porGrupo[g].map(function(x){
       var muda = base && (!!mine[x.chave] !== !!base[x.chave]);
       return '<label class="ac-perm' + (muda ? ' ac-diff' : '') + '"><input type="checkbox" data-chave="' + esc(x.chave) + '"' + (mine[x.chave] ? ' checked' : '') + '> ' + esc(x.rotulo) + (muda ? ' <span class="ac-star" title="Diferente do padrão do perfil">✱</span>' : '') + '</label>';
     }).join('') + '</div>';
@@ -3248,7 +3249,8 @@ function acessosCard(p){
       '<div class="ac-foto-col">' + acFotoHtml(p) + '</div>' +
       '<div class="ac-id"><strong>' + esc(p.nome || '(sem nome)') + '</strong>' + (p.whatsapp === a.eu ? ' <span class="ac-you">você</span>' : '') +
         '<div class="ac-sub">' + esc(p.whatsapp) + ' · <span class="' + (ativo ? 'badge-ativo' : 'badge-inativo') + '">' + (ativo ? 'Ativo' : 'Inativo') + '</span></div>' +
-        '<div class="ac-sub">Cadastro: ' + (p.cadastro ? esc(acDataBr(p.cadastro)) : '<em>sem data (conta antiga)</em>') + (p.curriculo === 'enviado' ? ' · <span style="color:#198754;font-weight:700">📄 currículo feito</span>' : (p.curriculo === 'andamento' ? ' · 📄 currículo em andamento' : (p.curriculo === 'menor' ? ' · 📄 menor de 18' : ''))) + '</div></div>' +
+        '<div class="ac-sub">Cadastro: ' + (p.cadastro ? esc(acDataBr(p.cadastro)) : '<em>sem data (conta antiga)</em>') + (p.curriculo === 'enviado' ? ' · <span style="color:#198754;font-weight:700">📄 currículo feito</span>' : (p.curriculo === 'andamento' ? ' · 📄 currículo em andamento' : (p.curriculo === 'menor' ? ' · 📄 menor de 18' : ''))) + '</div>' +
+        (p.erpVinculo ? '<div class="ac-sub" title="' + esc(p.erpId || 'Sem ID ERP') + '">Vínculo ERP: <strong>' + esc(p.erpVinculo === 'vinculado' ? 'vinculado' : p.erpVinculo === 'conflito' ? 'conflito de IDs — revisar' : 'pendente') + '</strong></div>' : '') + '</div>' +
       '<div class="ac-actions">' +
         '<details class="ac-perfis-detalhes"' + (a.perfisAbertos[p.whatsapp]?' open':'') + '><summary>Acessos: ' + esc(meus.join(', ') || 'Cliente') + '</summary><div class="ac-perfis" role="group" aria-label="Perfis de ' + esc(p.nome || 'esta pessoa') + '">' + chips + '</div></details>' + semPerfilConhecido +
         '<button type="button" class="admin-mini-btn ac-abrir">' + (aberto ? '▾' : '▸') + ' Ajustes individuais (' + qtd + ')' + (diffs ? ' ✱' + diffs : '') + '</button>' +
