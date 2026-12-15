@@ -513,7 +513,7 @@
       .ms-onl.fechado { padding: 6px 6px 6px 12px; border-radius: 8px; background: #fdecea; border: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; }
       .ms-onl>div { flex: 1; min-width: 0; } .ms-onl b, .ms-onl span { display: block; } .ms-onl .ms-btn { min-height: 44px; flex: none; }
       .ms-faixas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 12px 6px; } .ms-faixas:not(:has(>:not([hidden]))) { display: none; } .ms-faixas>.ms-onl, .ms-faixas>.ms-disj { margin: 0; flex: 1 1 0; min-width: 0; } .ms-faixas>.ligado, .ms-faixas>.fechado { flex-basis: 100%; } .ms-faixas>.ms-onl:not(.fechado) .ms-btn, .ms-faixas>.ms-disj:not(.ligado) .ms-btn { flex: 1; width: 100%; white-space: normal; line-height: 1.15; font-size: .82rem; padding: 6px 8px; }   /* 15/12: Fechar e Loja cheia numa linha */
-      .ms-quem .ms-ig-whats { color: #b5520a; font-weight: 700; text-decoration: underline; }
+      .ms-quem .ms-ig-whats { color: var(--laranja-txt); font-weight: 700; text-decoration: underline; }
       .ms-onl-conv { flex: 0 0 auto; padding: 8px 12px; background: #fdecea; border-bottom: 1px solid #f3c7c7; color: #5c1a14; font-size: 0.85rem; font-weight: 600; }
       .ms-onl-texto { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: #f5f1e8; white-space: pre-wrap; font-size: 0.9rem; }
       .ms-onl-previa { margin: 8px 0 0; font-weight: 700; }
