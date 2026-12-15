@@ -27,7 +27,7 @@ with sync_playwright() as playwright:
                       'permissoes': [{'chave': key, 'rotulo': key, 'grupo': 'ERP'} for key in erp],
                       'pessoas': [{'whatsapp': '88999999999', 'nome': 'Ana Lojista', 'perfil': 'Admin total',
                                    'status': 'Ativo', 'permissoes': dict.fromkeys(erp, True),
-                                   'erpVinculo': 'vinculado', 'erpId': 'test-person-000001',
+                                   'erpVinculo': 'id_preparado', 'erpId': 'test-person-000001',
                                    'cadastro': '2026-10-01', 'curriculo': ''}]}
             route.fulfill(status=200, content_type='application/json', body=json.dumps(answer))
         context.route('**/*', rh_response)
@@ -38,6 +38,7 @@ with sync_playwright() as playwright:
         owner = page.locator('.ac-card').first
         owner.locator('.ac-abrir').click()
         assert owner.get_by_text('Vínculo ERP:').count() == 1
+        assert owner.get_by_text('ID preparado · ERP ainda não confirmado').count() == 1
         assert owner.get_by_text('ERP · loja').count() == 1
         assert owner.locator('input[data-chave^="erp_"]').count() == 9
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
