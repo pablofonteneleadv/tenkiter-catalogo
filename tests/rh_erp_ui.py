@@ -23,13 +23,22 @@ with sync_playwright() as playwright:
                 return route.fallback()
             erp = ['erp_acessar', 'erp_vender', 'erp_desconto', 'erp_caixa', 'erp_troca',
                    'erp_estoque', 'erp_compras', 'erp_relatorios', 'erp_equipe']
+            owner_permissions = dict.fromkeys(erp + ['gerir_acessos'], True)
+            staff_permissions = dict.fromkeys(erp, False)
             answer = {'ok': True, 'eu': '88999999999', 'truncado': False, 'totalClientes': 0,
-                      'perfis': [{'nome': 'Admin total', 'desc': '', 'permissoes': dict.fromkeys(erp, True)}],
-                      'permissoes': [{'chave': key, 'rotulo': key, 'grupo': 'ERP'} for key in erp],
+                      'perfis': [{'nome': 'Admin total', 'desc': '', 'permissoes': owner_permissions},
+                                 {'nome': 'Funcionário', 'desc': '', 'permissoes': staff_permissions}],
+                      'permissoes': [{'chave': key, 'rotulo': key, 'grupo': 'ERP'} for key in erp] +
+                                    [{'chave': 'gerir_acessos', 'rotulo': 'Admin total', 'grupo': 'RH'},
+                                     {'chave': 'rh_gerir_acessos', 'rotulo': 'Gerir equipe', 'grupo': 'RH'}],
                       'pessoas': [{'whatsapp': '88999999999', 'nome': 'Ana Lojista', 'perfil': 'Admin total',
-                                   'status': 'Ativo', 'permissoes': dict.fromkeys(erp, True),
+                                   'status': 'Ativo', 'permissoes': owner_permissions,
                                    'erpVinculo': 'id_preparado', 'erpId': 'test-person-000001',
-                                   'cadastro': '2026-10-01', 'curriculo': ''}]}
+                                   'cadastro': '2026-10-01', 'curriculo': ''},
+                                  {'whatsapp': '88988887777', 'nome': 'Bia Operadora', 'perfil': 'Funcionário',
+                                   'status': 'Ativo', 'permissoes': staff_permissions,
+                                   'erpVinculo': 'pendente', 'erpId': '',
+                                   'cadastro': '2026-10-02', 'curriculo': ''}]}
             route.fulfill(status=200, content_type='application/json', body=json.dumps(answer))
         context.route('**/*', rh_response)
         page = context.new_page()
@@ -46,6 +55,16 @@ with sync_playwright() as playwright:
             assert page.locator('.admin-tab[data-tab="permissoes"]').count() == 0
             assert owner.locator('.ac-reset, .ac-excluir, .ac-status').count() == 0
             assert owner.locator('input[data-chave="gerir_acessos"]').is_disabled()
+            assert owner.locator('input[data-chave="rh_gerir_acessos"]').is_disabled()
+            assert owner.locator('input[data-chave="erp_vender"]').is_disabled()
+            assert owner.locator('input[data-perfil-set="Admin total"]').is_disabled()
+            page.locator('#ac-nova').click()
+            assert page.locator('#ac-n-perfil option[value="Admin total"]').count() == 0
+            staff = page.locator('.ac-card[data-whats="88988887777"]')
+            assert staff.locator('.ac-status').count() == 1
+            assert staff.locator('.ac-reset, .ac-excluir').count() == 0
+            staff.locator('.ac-abrir').click()
+            assert staff.locator('input[data-chave="erp_vender"]').is_enabled()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if os.environ.get('TK_RH_SCREENSHOT'):
             page.screenshot(path=os.environ['TK_RH_SCREENSHOT'].format(width=width), full_page=True)
