@@ -643,7 +643,7 @@ function podeManual(id){
   var n = Math.min(3, Math.max(1, manualNivelMinimo(id)));
   return temPerm('portal') && temPerm('manual_' + n);
 }
-function temGestao(){ return temPerm('equipe_relatorio') || temPerm('gerir_manuais') || (servidorAcessos && temPerm('gerir_acessos')); }
+function temGestao(){ return temPerm('equipe_relatorio') || temPerm('gerir_manuais') || (servidorAcessos && (temPerm('gerir_acessos') || temPerm('rh_gerir_acessos'))); }
 
 /**
  * Lista dos campos "interessantes" de perfil que contam pra barra de 100%.
@@ -2400,7 +2400,8 @@ async function fetchAdminData(){
 
 function renderAdminPanel(){
   var tabs = [];
-  if (servidorAcessos && temPerm('gerir_acessos')) { tabs.push({ id:'acessos', label:'Acessos' }); tabs.push({ id:'permissoes', label:'Permissões' }); }
+  if (servidorAcessos && (temPerm('gerir_acessos') || temPerm('rh_gerir_acessos'))) tabs.push({ id:'acessos', label:'Acessos' });
+  if (servidorAcessos && temPerm('gerir_acessos')) tabs.push({ id:'permissoes', label:'Permissões' });
   if (!servidorAcessos && temPerm('equipe_relatorio')) tabs.push({ id:'equipe', label:'Equipe & Permissões' });
   if (temPerm('equipe_relatorio')) tabs.push({ id:'desempenho', label:'Raio-X de Desempenho' });
   if (temPerm('gerir_manuais')) tabs.push({ id:'conteudo', label:'Conteúdo & Provas' });
@@ -3232,7 +3233,8 @@ function acessosCard(p){
   var aberto = !!a.abertos[p.whatsapp];
   var chips = a.perfis.map(function(x){
     var cli = String(x.nome).toLowerCase() === 'cliente';
-    return '<label class="ac-chip' + (cli ? ' ac-chip-fixo' : '') + '" title="' + esc(x.desc || '') + '"><input type="checkbox" data-perfil-set="' + esc(x.nome) + '"' + ((cli || meus.indexOf(x.nome) !== -1) ? ' checked' : '') + (cli ? ' disabled' : '') + '> ' + esc(x.nome) + '</label>';
+    var protegido = cli || (!temPerm('gerir_acessos') && (x.permissoes || {}).gerir_acessos);
+    return '<label class="ac-chip' + (protegido ? ' ac-chip-fixo' : '') + '" title="' + esc(x.desc || '') + '"><input type="checkbox" data-perfil-set="' + esc(x.nome) + '"' + ((cli || meus.indexOf(x.nome) !== -1) ? ' checked' : '') + (protegido ? ' disabled' : '') + '> ' + esc(x.nome) + '</label>';
   }).join('');
   var semPerfilConhecido = meus.length && !conhecidos.length ? '<div class="ac-sub">Perfil antigo: ' + esc(p.perfil) + '</div>' : '';
   var grupos = [], porGrupo = {};
@@ -3241,7 +3243,8 @@ function acessosCard(p){
     return '<div class="ac-grupo"><div class="ac-grupo-t">' + esc(g === 'ERP' ? 'ERP · loja' : g) + '</div>' +
       (g === 'ERP' ? '<p class="ac-sub">Permissões para o novo sistema de vendas. O acesso só vale após o vínculo da pessoa estar concluído.</p>' : '') + porGrupo[g].map(function(x){
       var muda = base && (!!mine[x.chave] !== !!base[x.chave]);
-      return '<label class="ac-perm' + (muda ? ' ac-diff' : '') + '"><input type="checkbox" data-chave="' + esc(x.chave) + '"' + (mine[x.chave] ? ' checked' : '') + '> ' + esc(x.rotulo) + (muda ? ' <span class="ac-star" title="Diferente do padrão do perfil">✱</span>' : '') + '</label>';
+      var protegido = !temPerm('gerir_acessos') && (mine.gerir_acessos || ['gerir_acessos','rh_gerir_acessos'].indexOf(x.chave) !== -1);
+      return '<label class="ac-perm' + (muda ? ' ac-diff' : '') + '"><input type="checkbox" data-chave="' + esc(x.chave) + '"' + (mine[x.chave] ? ' checked' : '') + (protegido ? ' disabled' : '') + '> ' + esc(x.rotulo) + (muda ? ' <span class="ac-star" title="Diferente do padrão do perfil">✱</span>' : '') + '</label>';
     }).join('') + '</div>';
   }).join('') + msgAcessosHtml_(p) + '</div>') : '';
   return '<div class="ac-card' + (ativo ? '' : ' ac-off') + '" data-whats="' + esc(p.whatsapp) + '">' +
@@ -3258,10 +3261,10 @@ function acessosCard(p){
         (p.curriculo === 'andamento' || p.curriculo === '' ? '<a class="admin-mini-btn" target="_blank" rel="noopener" href="' + esc(cvLinkCobranca(p)) + '">Cobrar currículo</a>' : '') +
         (p.curriculoAntigo ? '<button type="button" class="admin-mini-btn ac-vercvantigo">📄 Currículo antigo</button>' : '') +
         (p.fotoCorpoUrl ? '<button type="button" class="admin-mini-btn ac-corpo">🧍 Foto de corpo inteiro</button>' : '') +
-        '<button type="button" class="admin-mini-btn ac-status" data-ativo="' + (ativo ? '1' : '0') + '">' + (ativo ? 'Desativar' : 'Reativar') + '</button>' +
-        '<button type="button" class="admin-mini-btn ac-reset">Resetar senha</button>' +
+        (temPerm('gerir_acessos') || !mine.gerir_acessos ? '<button type="button" class="admin-mini-btn ac-status" data-ativo="' + (ativo ? '1' : '0') + '">' + (ativo ? 'Desativar' : 'Reativar') + '</button>' : '') +
+        (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-reset">Resetar senha</button>' : '') +
         (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-zerar">Zerar leitura/provas</button>' : '') +
-        '<button type="button" class="admin-mini-btn ac-excluir" style="color:var(--danger)">Excluir</button>' +
+        (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-excluir" style="color:var(--danger)">Excluir</button>' : '') +
       '</div>' +
     '</div>' + permsHtml + '</div>';
 }
@@ -3518,7 +3521,7 @@ function wireTabAcessos(){
 }
 
 /* ---------------- barra inferior (nav.js) ---------------- */
-var CHAVES_NAV = ['portal','catalogo_admin','equipe_relatorio','gerir_manuais','gerir_acessos','dados_pessoais'];
+var CHAVES_NAV = ['portal','catalogo_admin','equipe_relatorio','gerir_manuais','gerir_acessos','rh_gerir_acessos','dados_pessoais'];
 function sincNav(){
   if (!window.TenkiterNav) return;
   TenkiterNav.setPerms(state.user ? CHAVES_NAV.filter(temPerm) : []);

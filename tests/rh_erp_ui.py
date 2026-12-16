@@ -9,10 +9,11 @@ from mock import SESSION, install, PERMS_ALL
 base = os.environ.get('TK_BASE', 'http://localhost:8765/')
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
-    for width, height in ((390, 844), (1440, 900)):
+    for width, height, user_perms in ((390, 844, PERMS_ALL), (1440, 900, PERMS_ALL),
+                                      (390, 844, ['portal', 'dados_pessoais', 'rh_gerir_acessos'])):
         context = browser.new_context(viewport={'width': width, 'height': height}, service_workers='block')
         context.add_init_script(SESSION)
-        install(context, perms=PERMS_ALL, versao='3.46')
+        install(context, perms=user_perms, versao='3.48')
         def rh_response(route):
             try:
                 request = json.loads(route.request.post_data or '{}')
@@ -41,6 +42,10 @@ with sync_playwright() as playwright:
         assert owner.get_by_text('ID preparado · ERP ainda não confirmado').count() == 1
         assert owner.get_by_text('ERP · loja').count() == 1
         assert owner.locator('input[data-chave^="erp_"]').count() == 9
+        if 'gerir_acessos' not in user_perms:
+            assert page.locator('.admin-tab[data-tab="permissoes"]').count() == 0
+            assert owner.locator('.ac-reset, .ac-excluir, .ac-status').count() == 0
+            assert owner.locator('input[data-chave="gerir_acessos"]').is_disabled()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if os.environ.get('TK_RH_SCREENSHOT'):
             page.screenshot(path=os.environ['TK_RH_SCREENSHOT'].format(width=width), full_page=True)
