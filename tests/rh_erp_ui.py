@@ -2,11 +2,18 @@
 import os
 import sys
 import json
+import hashlib
+import urllib.request
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from mock import SESSION, install, PERMS_ALL
 
 base = os.environ.get('TK_BASE', 'http://localhost:8765/')
+local_html = Path(__file__).resolve().parent.parent / 'treinamentos.html'
+served_html = urllib.request.urlopen(base + 'treinamentos.html', timeout=5).read()
+assert hashlib.sha256(served_html).digest() == hashlib.sha256(local_html.read_bytes()).digest(), (
+    'TK_BASE entrega outro checkout de treinamentos.html; use uma porta livre para este worktree.')
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     for width, height, user_perms in ((390, 844, PERMS_ALL), (1440, 900, PERMS_ALL),
@@ -46,6 +53,7 @@ with sync_playwright() as playwright:
         page.locator('.admin-tab[data-tab="acessos"]').click()
         page.locator('.ac-card').first.wait_for()
         owner = page.locator('.ac-card').first
+        owner.get_by_text('ID preparado · ERP ainda não confirmado').wait_for(timeout=10000)
         owner.locator('.ac-abrir').click()
         assert owner.get_by_text('Vínculo ERP:').count() == 1
         assert owner.get_by_text('ID preparado · ERP ainda não confirmado').count() == 1
