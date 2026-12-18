@@ -3234,7 +3234,7 @@ function acessosCard(p){
   var aberto = !!a.abertos[p.whatsapp];
   var chips = a.perfis.map(function(x){
     var cli = String(x.nome).toLowerCase() === 'cliente';
-    var protegido = cli || (!temPerm('gerir_acessos') && (String(x.nome).toLowerCase() === 'admin total' || !!permObj(x.permissoes).gerir_acessos || adminAlvo));
+    var protegido = cli || (!temPerm('gerir_acessos') && (String(x.nome).toLowerCase() === 'admin total' || !!permObj(x.permissoes).gerir_acessos || !!permObj(x.permissoes).rh_gerir_acessos || adminAlvo));
     return '<label class="ac-chip' + (protegido ? ' ac-chip-fixo' : '') + '" title="' + esc(x.desc || '') + '"><input type="checkbox" data-perfil-set="' + esc(x.nome) + '"' + ((cli || meus.indexOf(x.nome) !== -1) ? ' checked' : '') + (protegido ? ' disabled' : '') + '> ' + esc(x.nome) + '</label>';
   }).join('');
   var semPerfilConhecido = meus.length && !conhecidos.length ? '<div class="ac-sub">Perfil antigo: ' + esc(p.perfil) + '</div>' : '';
@@ -3265,7 +3265,7 @@ function acessosCard(p){
         (temPerm('gerir_acessos') || !adminAlvo ? '<button type="button" class="admin-mini-btn ac-status" data-ativo="' + (ativo ? '1' : '0') + '">' + (ativo ? 'Desativar' : 'Reativar') + '</button>' : '') +
         (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-reset">Resetar senha</button>' : '') +
         (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-zerar">Zerar leitura/provas</button>' : '') +
-        (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-excluir" style="color:var(--danger)">Excluir</button>' : '') +
+        (temPerm('gerir_acessos') && !p.erpId && p.erpVinculo !== 'conflito' ? '<button type="button" class="admin-mini-btn ac-excluir" style="color:var(--danger)">Excluir</button>' : '') +
       '</div>' +
     '</div>' + permsHtml + '</div>';
 }
@@ -3357,7 +3357,7 @@ function pintarAcessos(){
 }
 function renderTabAcessos(){
   var a = acessosEstado();
-  var perfOpts = a.perfis.filter(function(x){ return temPerm('gerir_acessos') || (String(x.nome).toLowerCase() !== 'admin total' && !permObj(x.permissoes).gerir_acessos); }).map(function(x){ return '<option value="' + esc(x.nome) + '">' + esc(x.nome) + '</option>'; }).join('');
+  var perfOpts = a.perfis.filter(function(x){ return temPerm('gerir_acessos') || (String(x.nome).toLowerCase() !== 'admin total' && !permObj(x.permissoes).gerir_acessos && !permObj(x.permissoes).rh_gerir_acessos); }).map(function(x){ return '<option value="' + esc(x.nome) + '">' + esc(x.nome) + '</option>'; }).join('');
   var dicas = a.perfis.length ? ('<details class="ac-dicas"><summary>O que cada perfil libera</summary>' + a.perfis.map(function(x){ return '<p><strong>' + esc(x.nome) + '</strong> — ' + esc(x.desc || '') + '</p>'; }).join('') + '</details>') : '';
   return '<div class="admin-panel">' +
     '<details class="ajuda-rh"><summary>Como funciona? (toque para ver)</summary><p class="sub">Atribua os acessos de cada pessoa abaixo. ' + (temPerm('gerir_acessos') ? 'Configure o que cada acesso permite na aba <strong>Permissões</strong>. ' : '') + 'Use <em>Ajustes individuais</em> somente para exceções desta pessoa (✱ = diferente do acesso).</p></details>' + dicas +

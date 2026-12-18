@@ -34,6 +34,7 @@ with sync_playwright() as playwright:
             staff_permissions = dict.fromkeys(erp, False)
             answer = {'ok': True, 'eu': '88999999999', 'truncado': False, 'totalClientes': 0,
                       'perfis': [{'nome': 'Admin total', 'desc': '', 'permissoes': owner_permissions},
+                                 {'nome': 'Responsável RH', 'desc': '', 'permissoes': {'rh_gerir_acessos': True}},
                                  {'nome': 'Funcionário', 'desc': '', 'permissoes': staff_permissions}],
                       'permissoes': [{'chave': key, 'rotulo': key, 'grupo': 'ERP'} for key in erp] +
                                     [{'chave': 'gerir_acessos', 'rotulo': 'Admin total', 'grupo': 'RH'},
@@ -68,6 +69,7 @@ with sync_playwright() as playwright:
             assert owner.locator('input[data-perfil-set="Admin total"]').is_disabled()
             page.locator('#ac-nova').click()
             assert page.locator('#ac-n-perfil option[value="Admin total"]').count() == 0
+            assert page.locator('#ac-n-perfil option[value="Responsável RH"]').count() == 0
             staff = page.locator('.ac-card[data-whats="88988887777"]')
             assert staff.locator('.ac-status').count() == 1
             assert staff.locator('.ac-reset, .ac-excluir').count() == 0
