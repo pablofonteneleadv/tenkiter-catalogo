@@ -4,7 +4,8 @@
 
 - O painel de Acessos mostra as nove permissões do ERP quando o backend RH as fornecer.
 - O estado do identificador RH distingue pendência, conflito e ID preparado; a confirmação do vínculo com o ERP continua separada.
-- Esta interface aguarda a publicação manual do backend RH 3.46 e não ativa permissões do ERP.
+- O RH autorizado pode corrigir o nome no cadastro com ID preparado. O painel mantém o texto se o servidor recusar a edição.
+- A publicação coordenada requer o backend RH 3.48. O painel não ativa a sincronização sozinho.
 
 ## 8.16.15 — Mensagens: botões do topo numa linha e WhatsApp das clientes do Instagram
 
