@@ -3262,6 +3262,7 @@ function acessosCard(p){
         (p.curriculo === 'andamento' || p.curriculo === '' ? '<a class="admin-mini-btn" target="_blank" rel="noopener" href="' + esc(cvLinkCobranca(p)) + '">Cobrar currículo</a>' : '') +
         (p.curriculoAntigo && (temPerm('dados_pessoais') || temPerm('gerir_acessos')) ? '<button type="button" class="admin-mini-btn ac-vercvantigo">📄 Currículo antigo</button>' : '') +
         (p.fotoCorpoUrl && (temPerm('dados_pessoais') || temPerm('gerir_acessos')) ? '<button type="button" class="admin-mini-btn ac-corpo">🧍 Foto de corpo inteiro</button>' : '') +
+        (p.erpId && (temPerm('gerir_acessos') || !adminAlvo) ? '<button type="button" class="admin-mini-btn ac-nome-erp">Editar nome</button>' : '') +
         (temPerm('gerir_acessos') || !adminAlvo ? '<button type="button" class="admin-mini-btn ac-status" data-ativo="' + (ativo ? '1' : '0') + '">' + (ativo ? 'Desativar' : 'Reativar') + '</button>' : '') +
         (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-reset">Resetar senha</button>' : '') +
         (temPerm('gerir_acessos') ? '<button type="button" class="admin-mini-btn ac-zerar">Zerar leitura/provas</button>' : '') +
@@ -3465,6 +3466,35 @@ function wireTabAcessos(){
       return;
     }
     if (btn.classList.contains('ac-abrir')){ a.abertos[p.whatsapp] = !a.abertos[p.whatsapp]; pintarAcessos(); return; }
+    if (btn.classList.contains('ac-nome-erp')){
+      var cardNome = btn.closest('.ac-card');
+      var editorNome = cardNome.querySelector('.ac-editor-nome');
+      if (!editorNome){
+        editorNome = document.createElement('div');
+        editorNome.className = 'ac-editor-nome';
+        editorNome.style.cssText = 'flex-basis:100%;width:100%;min-width:0;padding:8px 0';
+        editorNome.innerHTML = '<label>Nome do colaborador<input type="text" maxlength="120" style="display:block;box-sizing:border-box;width:100%;padding:12px;margin:6px 0" autocomplete="off"></label><button type="button" class="admin-mini-btn ac-salvar-nome">Salvar nome</button> <button type="button" class="admin-mini-btn ac-cancelar-nome">Cancelar</button><div role="alert"></div>';
+        btn.insertAdjacentElement('afterend',editorNome);
+        editorNome.querySelector('input').value = p.nome;
+      }
+      editorNome.querySelector('input').focus();
+      return;
+    }
+    if (btn.classList.contains('ac-cancelar-nome')){ btn.closest('.ac-editor-nome').remove(); return; }
+    if (btn.classList.contains('ac-salvar-nome')){
+      var ed = btn.closest('.ac-editor-nome'), campo = ed.querySelector('input'), erro = ed.querySelector('[role=alert]');
+      var novoNome = campo.value.trim();
+      if (novoNome.length < 2){ erro.textContent = 'Digite o nome completo.'; return; }
+      btn.disabled = campo.disabled = ed.querySelector('.ac-cancelar-nome').disabled = true;
+      try {
+        var rn = await acessosReq({action:'acessos_nome_erp',whatsappAlvo:p.whatsapp,erpId:p.erpId,nomeAnterior:p.nome,nomeNovo:novoNome});
+        if (!rn || !rn.ok){ erro.textContent = TKAviso.textoErro(rn,'Não foi possível salvar o nome.'); return; }
+        avisar('Nome atualizado no RH.');
+        await carregarAcessos();
+      } catch (falhaNome){ erro.textContent = 'Confira sua conexão e tente novamente.'; }
+      finally { btn.disabled = campo.disabled = ed.querySelector('.ac-cancelar-nome').disabled = false; }
+      return;
+    }
     if (btn.classList.contains('ac-status')){
       var ativoAgora = btn.getAttribute('data-ativo') === '1';
       if (ativoAgora && !confirm('Desativar ' + p.nome + '? A pessoa perde o acesso a tudo até ser reativada.')) return;
