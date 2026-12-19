@@ -3491,7 +3491,7 @@ function wireTabAcessos(){
         if (!rn || !rn.ok){ erro.textContent = TKAviso.textoErro(rn,'Não foi possível salvar o nome.'); return; }
         avisar('Nome atualizado no RH.');
         await carregarAcessos();
-      } catch (falhaNome){ erro.textContent = 'Confira sua conexão e tente novamente.'; }
+      } catch (falhaNome){ erro.textContent = 'Confira sua conexão e tente de novo.'; }
       finally { btn.disabled = campo.disabled = ed.querySelector('.ac-cancelar-nome').disabled = false; }
       return;
     }
