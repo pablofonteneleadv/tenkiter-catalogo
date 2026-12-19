@@ -53,11 +53,11 @@
     { id: 'catalogo',     href: 'index.html',                 icone: '👗', svg: 'cabide', rotulo: 'Catálogo' },
     { id: 'gestao',       href: 'admin.html',                 icone: '🔧', svg: 'ferramenta', rotulo: 'Gestão',        qualquer: ['catalogo_admin'] },
     { id: 'treinamentos', href: 'treinamentos.html',          icone: '🎓', svg: 'capelo', rotulo: 'Treinamentos',  visitanteOuPerm: 'portal' },
-    { id: 'rh',           href: 'treinamentos.html?painel=rh', icone: '👥', svg: 'pessoas', rotulo: 'RH',            qualquer: ['equipe_relatorio', 'gerir_manuais', 'gerir_acessos'] },
+    { id: 'rh',           href: 'treinamentos.html?painel=rh', icone: '👥', svg: 'pessoas', rotulo: 'RH',            qualquer: ['equipe_relatorio', 'gerir_manuais', 'gerir_acessos', 'rh_gerir_acessos'] },
     { id: 'curriculos',   href: 'curriculos.html',            icone: '📄', svg: 'documento', rotulo: 'Currículos',    qualquer: ['dados_pessoais', 'gerir_acessos'] },
     { id: 'candidatura',  href: 'curriculo.html',             icone: '✍️', svg: 'lapis', rotulo: 'Trabalhe conosco', soVisitante: true }
   ];
-  const CHAVES_EQUIPE = ['catalogo_admin', 'equipe_relatorio', 'gerir_manuais', 'dados_pessoais', 'gerir_acessos'];
+  const CHAVES_EQUIPE = ['catalogo_admin', 'equipe_relatorio', 'gerir_manuais', 'dados_pessoais', 'gerir_acessos', 'rh_gerir_acessos'];
   // v7.1 (mockup aprovado 24/10/2026): barra do CLIENTE = Início · Buscar · Seleção · Favoritos · Atendente.
   // Equipe continua com as abas de ITENS (Catálogo, Gestão, Treinamentos, RH, Currículos).
   // Trabalhe conosco e Treinamentos (alunos) saem da barra do cliente e ficam no rodapé da vitrine.
