@@ -17,6 +17,7 @@
   "tests": {
     "tests/mensagens_revogacao_ui.py": ["mensagens"],
     "tests/nav_sem_rodape_ui.py": ["catalogo", "mensagens", "treinamentos", "infra"],
+    "tests/rh_erp_ui.py": ["treinamentos"],
     "tests/acessos_perfis.py": [
       "treinamentos"
     ],
