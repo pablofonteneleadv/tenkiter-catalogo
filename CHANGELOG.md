@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.20 — "Esqueci a senha" pelo Mensageiro (com o RH 3.49)
+
+- O RH não consegue chamar o servidor das Mensagens, então o código do "Esqueci a senha" nunca saía. Com o RH 3.49, o código fica numa fila do RH por 10 min e o servidor das Mensagens busca e envia pelo WhatsApp 1.
+- O código vai de servidor para servidor (busca assinada, uso único) e nunca passa pela tela; a tela só avisa o Mensageiro para buscar.
+- O pareamento entre os dois servidores é automático: acontece uma vez quando um Admin total abre Mensagens depois da publicação do RH 3.49.
+
 ## 8.16.19 — Mensagens do sistema com hora marcada
 
 - O servidor das Mensagens passa a enviar mensagens do sistema com hora marcada (por enquanto só as boas-vindas do estágio, com o texto fixo). O cron de cada minuto envia na hora, uma vez só, e registra em Automáticos.

@@ -173,6 +173,11 @@
         .then(function (r) { return r.json(); })
         .finally(function () { if (t) clearTimeout(t); });
     }
+    /* 20/12 (Pablo): o RH não alcança o servidor das Mensagens; depois de pedir o código, a tela só avisa o Mensageiro para
+     * buscar no RH a mensagem que ficou na fila. O código vai de servidor para servidor e nunca passa por aqui. */
+    function puxarMensagens() {
+      try { fetch(TKConta.MSG_URL + '/msg/sistema/puxar', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: '{}', keepalive: true }).catch(function () {}); } catch (e) { /* sem rede: o pedido seguinte busca */ }
+    }
     function semFluxoNovo(r) { return !!r && r.ok === false && /a[cç][aã]o desconhecida|token inv[aá]lido/i.test(String(r.erro || '')); }
     function telaPedir(inicial) {
       if (rhVelho) return formulario(inicial);
@@ -197,7 +202,7 @@
         env.disabled = false; env.textContent = rot;
         if (semFluxoNovo(r)) { rhVelho = true; return formulario(valor); }   // RH ainda 3.43: fluxo antigo
         if (!r) return erro('Sem conexão. Verifique a internet e tente de novo, ou confirme com CPF e nascimento.');
-        if (r.ok) return telaCodigoNovo(valor, r);
+        if (r.ok) { puxarMensagens(); return telaCodigoNovo(valor, r); }
         if (r.precisaGestao) return telaGestao('', valor, r.erro || 'Por segurança, a senha desta conta só pode ser trocada pela gestão.');
         erro(r.erro || 'Não consegui enviar o código agora. Tente de novo.');
       }
@@ -246,7 +251,7 @@
         try { r = await chamarCodigo({ action: 'senha_codigo_pedir', identificador: identificador }); } catch (e) { r = null; }
         if (!box.isConnected) return;
         reenviar.disabled = false;
-        if (r && r.ok) { var p = document.getElementById('tkc-enviado'); if (p && r.mensagem) p.textContent = r.mensagem; codigo.value = ''; aviso('Mandamos outro código. Use sempre o último que chegou.'); return; }
+        if (r && r.ok) { puxarMensagens(); var p = document.getElementById('tkc-enviado'); if (p && r.mensagem) p.textContent = r.mensagem; codigo.value = ''; aviso('Mandamos outro código. Use sempre o último que chegou.'); return; }
         erro((r && r.erro) || 'Sem conexão. Verifique a internet e tente de novo.');
       });
       setTimeout(function () { codigo.focus(); }, 60);
@@ -498,6 +503,7 @@
   window.TKConta = { SENHA_MIN: SENHA_MIN, senhaOk: senhaOk, ligarSenha: ligarSenha, ligarCpf: ligarCpf, cpfMask: cpfMask, cpfValido: cpfValido, emailValido: emailValido, nascMask: nascMask, nascValida: nascValida, abrirRecuperar: abrirRecuperar, avisoContaExiste: avisoContaExiste, precisaCpf: precisaCpf, faixaCpf: faixaCpf,
     nomeTopo: nomeTopo, atualizarTopo: montarTopo, sair: sairTopo };
   // RH 3.44: o código de "Esqueci a senha" sai do RH (mesmo backend e token público de curriculos.html/treinamentos.html).
+  window.TKConta.MSG_URL = 'https://tenkiter-ig.distkrpconfeccoes.workers.dev';
   window.TKConta.RH_URL = 'https://script.google.com/macros/s/AKfycbz5TfA0MqmKfc2deigXssPxLii_1yl-GyOokytCtnIqT4Uehja915MsUCvjHY4Z25TJ/exec';
   window.TKConta.RH_TOKEN = 'tenkiter2026';
 })();
