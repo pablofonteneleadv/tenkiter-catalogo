@@ -122,7 +122,7 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   s = await B('POST', '/msg/expediente', { acao: 'qualquer' }, 'tk2.encarregado');
   chk('ação inválida recusada em português', s.r.status === 400 && /abrir ou fechar/.test(s.j.erro), s.j);
   s = await B('GET', '/msg/expediente?previa=1', null, 'tk2.encarregado');
-  chk('encarregada vê o texto padrão e a prévia (A, H e K: 3 clientes)', s.j.expediente.podeAlternar === true && s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.previaFechar === 3 && s.j.expediente.textoEditavel === false, s.j.expediente);
+  chk('encarregada vê o texto padrão e a prévia (A, H e K: 3 clientes)', s.j.expediente.podeAlternar === true && s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.previaFechar === 3 && s.j.expediente.textoEditavel === true && s.j.expediente.textoFora === TEXTO_FORA && s.j.expediente.podeSalvarPadrao === false, s.j.expediente);
   s = await B('GET', '/msg/expediente', null, 'tk2.admin');
   chk('Admin total pode alternar, edita o texto e fica liberado para enviar', s.j.expediente.podeAlternar && s.j.expediente.textoEditavel && s.j.expediente.liberado);
 
@@ -350,13 +350,31 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   chk('turno da quarta: quem fechou/abriu, avisos, urgentes, noite e retomadas', s.j.ok && t1 && t1.fechou_nome && t1.abriu_nome && t1.avisos_fecha === 2 && t1.urgentes === 1 && t1.noite === 3 && t1.retomadas === 5, t1);
   chk('3 turnos registrados', s.j.turnos.length === 3, s.j.turnos.length);
 
-  console.log('--- texto editável só pelo Admin total ---');
-  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Texto da encarregada' }, 'tk2.encarregado');
-  chk('encarregada fecha, mas o texto dela é ignorado', s.j.ok && (await DB.prepare('SELECT texto_fecha FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first()).texto_fecha === TEXTO_FECHA);
+  console.log('--- 19/12: quem fecha edita as duas mensagens (valem só para este fechamento) ---');
+  const ultTurno = () => DB.prepare('SELECT turno_id, texto_fecha, texto_fora FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first();
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Texto da encarregada', textoFora: 'Fechamos hoje mais cedo. Amanhã respondemos!' }, 'tk2.encarregado');
+  let tE = await ultTurno();
+  chk('encarregada fecha com os dois textos dela gravados no turno', s.j.ok && tE.texto_fecha === 'Texto da encarregada' && tE.texto_fora === 'Fechamos hoje mais cedo. Amanhã respondemos!', tE);
+  chk('o texto da encarregada não vira padrão', s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.textoFora === TEXTO_FORA, s.j.expediente);
+  { const Z = '5588933100077'; antes = desde(); await cliente(Z, 'Oi, ainda dá pra comprar hoje?');
+    chk('quem escreve depois do fechamento recebe a mensagem 2 escolhida por quem fechou', paraFone(Z).length === 1 && paraFone(Z)[0].message === 'Fechamos hoje mais cedo. Amanhã respondemos!', paraFone(Z)); }
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: '   ', textoFora: '' }, 'tk2.encarregado');
+  tE = await ultTurno();
+  chk('texto vazio volta ao padrão (nunca sai mensagem em branco)', s.j.ok && tE.texto_fecha === TEXTO_FECHA && tE.texto_fora === TEXTO_FORA, tE);
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!', salvarPadrao: true }, 'tk2.encarregado');
+  chk('encarregada não consegue salvar como padrão', s.j.ok && s.j.expediente.textoFecha === TEXTO_FECHA, s.j.expediente);
   await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
   FIX += 60000;
   s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!' }, 'tk2.admin');
-  chk('Admin total edita o texto (fica salvo para os próximos)', s.j.ok && (await DB.prepare('SELECT texto_fecha FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first()).texto_fecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFecha === 'Encerramos por hoje. amanhã falamos!', s.j.expediente);
+  chk('Admin total sem marcar "padrão": vale só para o turno', s.j.ok && (await ultTurno()).texto_fecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFecha === TEXTO_FECHA, s.j.expediente);
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.admin');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!', textoFora: 'Já fechamos. Amanhã cedo respondemos!', salvarPadrao: true }, 'tk2.admin');
+  chk('Admin total com "padrão": os dois textos ficam para os próximos', s.j.ok && s.j.expediente.textoFecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFora === 'Já fechamos. Amanhã cedo respondemos!' && s.j.expediente.podeSalvarPadrao === true, s.j.expediente);
 
   console.log('--- 13/12: permissão do RH que o catálogo não conhece ---');
   { const s1 = await B('GET', '/msg/expediente', null, 'tk2.rhdisj');
