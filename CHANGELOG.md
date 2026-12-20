@@ -5,7 +5,6 @@
 - **Fechar atendimento online:** quem fecha (encarregada ou Admin total) vê as duas mensagens e pode editar as duas antes de confirmar: (1) para quem ainda espera resposta da loja e (2) para quem escrever depois do fechamento. Os textos valem só para aquele fechamento e ficam gravados no turno.
 - Texto apagado volta ao padrão: nunca sai mensagem em branco. Só o Admin total pode marcar "Usar estes textos como padrão nos próximos fechamentos".
 - Quem escrever URGENTE continua recebendo a confirmação do urgente. O alerta das 18h10 continua igual.
-- **Transcrição de áudios:** de madrugada (21h às 6h em Fortaleza) os áudios antigos podem usar até 2.500 da cota do dia, para escoar a fila parada. De dia a reserva continua 1.500.
 
 ## 8.16.16 — RH: permissões do futuro ERP no painel
 

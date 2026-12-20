@@ -7673,7 +7673,7 @@ async function receberAnexo_(env, req, url) {
  * sem transcrição até as 21h. Agora o histórico para na reserva (1.500) e o teto subiu para 6.000: a contagem é pessimista (mínimo de 10 s
  * por áudio) e o uso real medido na Cloudflare ficou em ~43% do reservado; só a transcrição usa Workers AI (a Fotos IA usa o Gemini).
  * Grupos: só sob demanda (botão "Transcrever"). Desligar tudo: cfg msg_transcrever = '0'. */
-const TRANSC_MODELO_ = '@cf/openai/whisper-large-v3-turbo', TRANSC_NEURON_MIN_ = 46.63, TRANSC_TETO_DIA_ = 6000, TRANSC_RESERVA_DIA_ = 1500, TRANSC_RESERVA_NOITE_ = 2500, TRANSC_INICIO_ = '2026-10-25T00:00:00.000Z';
+const TRANSC_MODELO_ = '@cf/openai/whisper-large-v3-turbo', TRANSC_NEURON_MIN_ = 46.63, TRANSC_TETO_DIA_ = 6000, TRANSC_RESERVA_DIA_ = 1500, TRANSC_INICIO_ = '2026-10-25T00:00:00.000Z';
 const TRANSC_MAX_SEG_AUTO_ = 600, TRANSC_MAX_SEG_ = 1800, TRANSC_MAX_BYTES_ = 20 * 1048576;
 const TRANSC_PROMPT_ = 'Atendimento por WhatsApp da TENKiTER Modas, loja de roupas em Crateús, Ceará. Tamanhos P, M, G, GG, numeração. Pix, entrega, frete, vestido, conjunto, blusa, calça, short, cropped.';
 const transcCusto_ = (seg) => Math.ceil(Math.max(Number(seg) || 0, 10) / 60 * TRANSC_NEURON_MIN_);
@@ -7745,9 +7745,7 @@ async function transcreverFila_(env, agoraMs) {
   await env.DB.prepare("UPDATE msg_mensagem SET transc_estado='' WHERE tipo='áudio' AND transc_estado LIKE 'processando:%' AND CAST(substr(transc_estado,13) AS INTEGER) < ?").bind(agoraMs - 600000).run();
   const base = "SELECT m.id, m.conversa_id, m.tipo, m.midia_chave, m.midia_mime, m.midia_seg FROM msg_mensagem m JOIN msg_conversa c ON c.id=m.conversa_id WHERE m.transc_estado='' AND m.tipo='áudio' AND m.enviada_em>=? AND m.midia_chave<>'' AND c.grupo=0 ORDER BY m.enviada_em DESC LIMIT 3";
   let fila = (await env.DB.prepare(base).bind(new Date(agoraMs - 48 * 3600000).toISOString()).all()).results || [];
-  // 19/12: de madrugada (00h–09h UTC = 21h–6h em Fortaleza) o histórico pode ir até TRANSC_RESERVA_NOITE_; de dia a reserva continua 1.500.
-  const reservaAgora = new Date(agoraMs).getUTCHours() < 9 ? TRANSC_RESERVA_NOITE_ : TRANSC_RESERVA_DIA_;
-  if (!fila.length && uso.neurons < reservaAgora) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];
+  if (!fila.length && uso.neurons < TRANSC_RESERVA_DIA_) fila = (await env.DB.prepare(base).bind(TRANSC_INICIO_).all()).results || [];
   for (const m of fila) {
     const pega = await env.DB.prepare("UPDATE msg_mensagem SET transc_estado=? WHERE id=? AND transc_estado=''").bind('processando:' + agoraMs, m.id).run();
     if (!pega.meta || !pega.meta.changes) continue;
