@@ -4620,6 +4620,27 @@ async function msgSisEnviar_(env, tipo, fone, texto) {
   await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
   return Object.assign({ id }, r);
 }
+/* 20/12/2026 (Pablo): mensagens do sistema com hora marcada (ex.: boas-vindas às 9h). Só tipos com texto fixo; o cron envia na hora. */
+async function sisAgendaTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sis_agenda (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, fone TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', quando TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', criado_em TEXT NOT NULL, enviado_em TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '')").run();
+}
+export async function processarSisAgenda_(env, agoraMs) {
+  await sisAgendaTabela_(env);
+  const t = new Date(agoraMs || Date.now()).toISOString();
+  const rs = (await env.DB.prepare("SELECT * FROM msg_sis_agenda WHERE estado='pendente' AND quando<=? ORDER BY quando, id LIMIT 5").bind(t).all()).results || [];
+  let enviadas = 0;
+  for (const a of rs) {
+    const trava = await env.DB.prepare("UPDATE msg_sis_agenda SET estado='enviando' WHERE id=? AND estado='pendente'").bind(a.id).run();
+    if (Number(trava.meta?.changes) !== 1) continue;
+    let r = { ok: false, erro: 'Tipo sem texto fixo.' };
+    const f = foneNormal_(String(a.fone || ''));
+    if (a.tipo === 'boas_vindas' && f.ok && f.br) { try { r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(a.nome)); } catch (e) { r = { ok: false, incerto: true, erro: 'Sem confirmação.' }; } }
+    const estado = r.ok ? 'enviada' : r.incerto ? 'sem_confirmacao' : 'falhou';
+    await env.DB.prepare("UPDATE msg_sis_agenda SET estado=?, enviado_em=?, erro=? WHERE id=?").bind(estado, new Date().toISOString(), r.ok ? '' : String(r.erro || '').slice(0, 200), a.id).run();
+    if (r.ok) enviadas++;
+  }
+  return { vistas: rs.length, enviadas };
+}
 export async function rotaCvBoasVindas_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
   let b = null; try { b = JSON.parse((await req.text()).slice(0, 4000)); } catch (e) { b = null; }
@@ -9234,6 +9255,7 @@ export default {
     ctx.waitUntil(fotosWaflyCron_(env).catch(falhou_('cron:foto_wafly')));   // 12/12: foto do WhatsApp pela API da Wafly quando o webhook não traz senderPhoto   // 10/12: cliente esperando 10/20 min no expediente
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
+    ctx.waitUntil(processarSisAgenda_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:sis_agenda')));   // 20/12: mensagens do sistema com hora marcada
     ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));
     ctx.waitUntil(processarExpediente_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:expediente')));   // 13/12: atendimento online — fila de avisos e alertas de 18h10/7h45   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
     ctx.waitUntil(dispararPostagens_(env));                                   // a cada minuto: publica o que está na hora

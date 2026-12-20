@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.16.19 — Mensagens do sistema com hora marcada
+
+- O servidor das Mensagens passa a enviar mensagens do sistema com hora marcada (por enquanto só as boas-vindas do estágio, com o texto fixo). O cron de cada minuto envia na hora, uma vez só, e registra em Automáticos.
+
 ## 8.16.18 — Currículos: boas-vindas do estágio pelo Mensageiro
 
 - Ao marcar **Estagiando**, se o RH não conseguir mandar as boas-vindas (o Apps Script não alcança o servidor das Mensagens), a própria tela de Currículos pede o envio ao Mensageiro, pelo WhatsApp 1, como as outras mensagens automáticas da loja.
