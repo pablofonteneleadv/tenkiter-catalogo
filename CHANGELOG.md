@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.16.21 — Resposta automática não vai mais para a equipe
+
+- As respostas automáticas de cliente ("fora do horário", boas-vindas e aviso de atendimento fechado) não saem mais para números da equipe: PIN do app, área Equipe, equipe da Esteira, alertas de Admin e quem recebeu as boas-vindas do estágio. O número é comparado pelos 8 últimos dígitos, com ou sem o 9.
+- Caso real: em 16/12 uma estagiária respondeu às boas-vindas às 6h38 e recebeu "Nosso atendimento funciona das 7h30 às 18h".
+
 ## 8.16.20 — "Esqueci a senha" pelo Mensageiro (com o RH 3.49)
 
 - O RH não consegue chamar o servidor das Mensagens, então o código do "Esqueci a senha" nunca saía. Com o RH 3.49, o código fica numa fila do RH por 10 min e o servidor das Mensagens busca e envia pelo WhatsApp 1.

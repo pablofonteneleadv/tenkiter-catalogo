@@ -4656,6 +4656,7 @@ async function msgSisEnviar_(env, tipo, fone, texto) {
   const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, fone, texto, segredo);
   const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
   const id = ins.meta.last_row_id;
+  if (tipo === 'boas_vindas') { try { await equipeFoneTabela_(env); await env.DB.prepare('INSERT OR REPLACE INTO msg_equipe_fone (fim, origem, em) VALUES (?, ?, ?)').bind(String(fone).replace(/\D/g, '').slice(-8), 'boas_vindas', new Date().toISOString()).run(); } catch (e) { /* conforto */ } }   // 20/12: quem entra na equipe não recebe resposta automática de cliente
   const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
   const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
   await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
@@ -5851,6 +5852,7 @@ async function agendarAuto_(ctx, env, canal, m) {
 async function respostaAutomatica_(env, canal, m, cfgPronta) {
   if (!autoElegivel_(canal, m)) return null;
   const t = Date.parse(m.em); if (isNaN(t) || Math.abs(Date.now() - t) > 10 * 60000) return null;      // só mensagem que acabou de chegar (nada de histórico reenviado)
+  if (await contatoEhEquipe_(env, m._conversaId)) return null;                // 20/12 (Pablo): funcionária não recebe "fora do horário", boas-vindas nem aviso de loja fechada
   const ex = await expediente_(env); if (!ex.aberto) return m._cortesia ? null : autoDuranteExpediente_(env, canal, m, ex);   // 13/12: atendimento online fechado manda (mesmo dentro do horário)
   if (m._bloquearAuto) return null;
   const dj = await disjuntor_(env); if (dj.ligado) return autoDuranteDisjuntor_(env, canal, m, dj);   // 10/12: loja cheia — nada de boas-vindas nem "fora do horário"
@@ -5878,6 +5880,24 @@ async function respostaAutomatica_(env, canal, m, cfgPronta) {
     await cfgSet(env, 'msg_auto_diag', JSON.stringify({ em: agora(), tipo: tipo, canal: canal, ok: !!res.ok, incerto: !!res.incerto, erro: res.ok ? '' : res.erro }));
   } catch (e) { /* diagnóstico é conforto */ }
   return Object.assign({ tipo: tipo }, res);
+}
+/** 20/12/2026 (Pablo): número da equipe nunca recebe resposta automática de cliente. Compara os 8 últimos dígitos (com ou sem 55/9)
+ *  com a equipe da Esteira, área Equipe, PIN do app, alertas de Admin e quem recebeu as boas-vindas do estágio. */
+async function equipeFoneTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_equipe_fone (fim TEXT PRIMARY KEY, origem TEXT NOT NULL DEFAULT '', em TEXT NOT NULL)").run();
+}
+const EQUIPE_FONTES_SQL_ = ['SELECT fim AS w FROM msg_equipe_fone', 'SELECT whats AS w FROM est_equipe WHERE ativo=1', 'SELECT whats AS w FROM eq_pessoa', 'SELECT whats AS w FROM app_pin', 'SELECT whats AS w FROM app_admin_alerta'];
+export async function contatoEhEquipe_(env, conv) {
+  try {
+    const c = await env.DB.prepare('SELECT contato, grupo FROM msg_conversa WHERE id=?').bind(conv).first();
+    const d = String((c && c.contato) || '').replace(/@.*$/, '').replace(/\D/g, '');
+    if (!c || c.grupo || d.length < 10 || d.length > 13) return false;
+    const fim = d.slice(-8);
+    for (const q of EQUIPE_FONTES_SQL_) {
+      try { if (await env.DB.prepare('SELECT 1 AS x FROM (' + q + ') WHERE w IS NOT NULL AND length(w)>=8 AND substr(w,-8)=? LIMIT 1').bind(fim).first()) return true; } catch (e) { /* tabela ainda não existe */ }
+    }
+  } catch (e) { /* na dúvida, segue como antes */ }
+  return false;
 }
 /** Envio automático comum (boas-vindas, fora do horário, loja cheia): mesmo caminho do /msg/enviar com por='auto'.
  *  Não vira dono e devolve a conversa a "falta responder" (prévia, direção e não lidas de antes). Nunca lança. */

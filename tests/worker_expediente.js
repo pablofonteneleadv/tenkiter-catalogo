@@ -460,6 +460,8 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     chk('RH com dados_pessoais: sai 1 mensagem pelo WhatsApp 1 com o texto fixo e o primeiro nome', s1.j.ok && saiu.length === 1 && saiu[0].message === W.textoBoasVindasEstagio_('Ana Alice Lima') && saiu[0].message.startsWith('Oi, Ana! Parabéns') && !saiu[0].message.includes('texto livre'), { j: s1.j, saiu });
     const sis = await DB.prepare("SELECT tipo, estado, whats_mascarado FROM msg_sistema WHERE tipo='boas_vindas' ORDER BY id DESC LIMIT 1").first();
     chk('registrada em msg_sistema (aparece em Automáticos, eco não vira conversa)', sis && sis.estado === 'enviado' && sis.whats_mascarado === '(88) 9****-0000', sis);
+    const eqf = await DB.prepare("SELECT origem FROM msg_equipe_fone WHERE fim=?").bind(DEST.replace(/\D/g, '').slice(-8)).first();
+    chk('20/12: número das boas-vindas entra na lista da equipe (sem resposta automática de cliente)', eqf && eqf.origem === 'boas_vindas', eqf);
     s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: DEST, nome: 'Ana Alice' });
     chk('dois toques seguidos: o segundo é recusado (409), sem mensagem repetida', s1.r.status === 409 && wafly.length === antes + 1, s1.j);
     s1 = await BV({ whatsapp: WHATS['tk2.admin'], sessao: 'tk2.admin', destino: '88921631111', nome: '' });

@@ -86,6 +86,20 @@ const ERRO_423 = 'Atendimento online pausado pelo encarregado. Volte quando ele 
   chk('fora do horário: na noite seguinte sai de novo (uma por noite)', paraFone('5588911000100').length === 2);
   FIX = DataReal.parse('2026-12-12T19:00:00Z'); await cliente('5588911000101', 'Sábado 16h, aberto?');   // sábado 16h: aberto até 18h
   chk('sábado às 16h a loja está aberta: nada de "fora do horário"', paraFone('5588911000101').length === 0);
+  { // 20/12 (Pablo): funcionária não recebe resposta automática de cliente
+    FIX = DataReal.parse('2026-12-09T22:30:00Z');   // quarta 19h30 (fechado)
+    await DB.prepare("CREATE TABLE IF NOT EXISTS app_pin (whats TEXT PRIMARY KEY, sal TEXT NOT NULL, hash TEXT NOT NULL, iter INTEGER NOT NULL, em TEXT NOT NULL, erros INTEGER NOT NULL DEFAULT 0)").run();
+    await DB.prepare("INSERT INTO app_pin (whats,sal,hash,iter,em) VALUES ('88977001234','s','h',1,'x')").run();
+    await cliente('558877001234', 'Sim consigo');   // mesmo número sem o 9 e com 55
+    chk('equipe (PIN do app, número sem o 9): nada de "fora do horário"', paraFone('558877001234').length === 0, paraFone('558877001234'));
+    await DB.prepare("CREATE TABLE IF NOT EXISTS msg_equipe_fone (fim TEXT PRIMARY KEY, origem TEXT NOT NULL DEFAULT '', em TEXT NOT NULL)").run();
+    await DB.prepare("INSERT INTO msg_equipe_fone (fim,origem,em) VALUES ('94919194','boas_vindas','x')").run();
+    await cliente('5588994919194', 'Oi, li a mensagem');
+    chk('estagiária que recebeu as boas-vindas: nada de "fora do horário"', paraFone('5588994919194').length === 0);
+    await cliente('5588977009999', 'Oi, cliente nova');
+    chk('cliente comum continua recebendo "fora do horário"', paraFone('5588977009999').length === 1);
+    chk('contatoEhEquipe_: conversa de cliente devolve falso', (await W.contatoEhEquipe_(env, (await conv('5588977009999')).id)) === false);
+  }
   await cfg('msg_auto', JSON.stringify({ boasVindas: { ligado: false, texto: 'x' }, foraHorario: { ligado: false, texto: 'Texto do gestor' } }));
   a = await B('GET', '/msg/auto');
   chk('não sobrescreve o que o gestor salvou', a.j.auto.foraHorario.ligado === false && a.j.auto.foraHorario.texto === 'Texto do gestor', a.j.auto.foraHorario);
