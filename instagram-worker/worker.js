@@ -4581,8 +4581,49 @@ export async function msgSisEhEco_(env, m, segredo) {
     return !!(await env.DB.prepare('SELECT 1 AS x FROM msg_sistema WHERE eco=? AND em>=? LIMIT 1').bind(eco, desde).first());
   } catch (e) { return false; }   // sem a tabela ainda: nada do sistema foi enviado
 }
+/* 20/12/2026 (Pablo): o RH (Apps Script) não consegue chamar este servidor, então o Worker BUSCA no RH as mensagens do sistema
+ * que ficaram na fila (código do "Esqueci a senha"). Segredo compartilhado: secret RH_SISTEMA_SEGREDO ou, sem ele, o pareamento
+ * automático (cfg rh_sistema_segredo), feito uma vez quando um Admin total abre Mensagens (o RH confere a sessão e devolve o segredo
+ * só para esta chamada de servidor; a tela nunca o vê). O código nunca passa pelo navegador. */
+async function rhSegredo_(env) {
+  const s = String(env.RH_SISTEMA_SEGREDO || '');
+  if (s.length >= 24) return s;
+  try { const c = String((await cfgGet(env, 'rh_sistema_segredo')) || ''); return c.length >= 32 ? c : ''; } catch (e) { return ''; }
+}
+export async function rhParearSeAdmin_(env, req, perms) {
+  if (!Array.isArray(perms) || !perms.includes('gerir_acessos') || !env.RH_URL) return false;
+  if (await rhSegredo_(env)) return false;
+  try { if (await env.CACHE.get('rhpar_tentou')) return false; await env.CACHE.put('rhpar_tentou', '1', { expirationTtl: 1800 }); } catch (e) { return false; }
+  const whats = String(req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20), sessao = String(req.headers.get('X-TK-Sessao') || '').slice(0, 400);
+  if (!whats || !sessao) return false;
+  const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sistema_parear', whatsapp: whats, sessao }) });
+  const j = await r.json().catch(() => null);
+  const seg = j && j.ok && typeof j.segredo === 'string' && /^[a-f0-9]{64}$/.test(j.segredo) ? j.segredo : '';
+  if (!seg) return false;
+  await cfgSet(env, 'rh_sistema_segredo', seg);
+  return true;
+}
+/** POST /msg/sistema/puxar (pública, sem corpo): pede ao RH as mensagens do sistema na fila e envia pelo WhatsApp 1. Não devolve nada delas. */
+export async function rotaMsgSistemaPuxar_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  const seg = await rhSegredo_(env);
+  if (!seg || !env.RH_URL) return J({ ok: true, enviadas: 0 });
+  const minuto = 'msgpux_min_' + Math.floor(Date.now() / 60000);
+  try { const n = Number(await env.CACHE.get(minuto)) || 0; if (n >= 20) return J({ ok: false, erro: 'Muitos pedidos agora. Tente de novo em 1 minuto.' }, 429); await env.CACHE.put(minuto, String(n + 1), { expirationTtl: 120 }); } catch (e) { /* sem KV: segue */ }
+  const ts = String(Date.now()), assinatura = await hmacHex_(seg, 'puxar|' + ts);
+  let j = null;
+  try { const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sistema_puxar', ts, assinatura }) }); j = await r.json().catch(() => null); } catch (e) { j = null; }
+  if (!j || !j.ok || !Array.isArray(j.itens)) return J({ ok: true, enviadas: 0 });
+  let enviadas = 0;
+  for (const it of j.itens.slice(0, 10)) {
+    const tipo = String(it && it.tipo || ''), texto = String(it && it.texto || ''), f = foneNormal_(String(it && it.whats || '').replace(/\D/g, '').slice(0, 15));
+    if (tipo !== 'senha' || !f.ok || !f.br || !texto.trim() || texto.length > 1500) continue;
+    try { const r = await msgSisEnviar_(env, tipo, f.d, texto); if (r.ok) enviadas++; } catch (e) { /* segue para o próximo */ }
+  }
+  return J({ ok: true, enviadas });
+}
 async function msgSisAutorizado_(env, req, b) {
-  const seg = String(env.RH_SISTEMA_SEGREDO || '');
+  const seg = await rhSegredo_(env);
   if (seg.length >= 24 && igualConst_(req.headers.get('X-TK-Sistema-Segredo') || '', seg)) return true;
   const ticket = String(req.headers.get('X-TK-Sistema') || b.ticket || '');
   if (!/^[a-f0-9]{64}$/.test(ticket) || !env.RH_URL) return false;
@@ -9340,6 +9381,7 @@ export default {
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
+    if (url.pathname === '/msg/sistema/puxar') { try { return await rotaMsgSistemaPuxar_(env, req, J); } catch (e) { return J({ ok: true, enviadas: 0 }); } }   // 20/12: código do "Esqueci a senha" buscado no RH
     if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
@@ -9447,7 +9489,7 @@ export default {
         if (p === '/msg/enviar') { const d0 = await req.clone().json().catch(() => ({})); const c0 = await env.DB.prepare('SELECT grupo FROM msg_conversa WHERE id=?').bind(Number(d0 && d0.conversa) || 0).first(); individual = !(c0 && Number(c0.grupo)); }
         if (individual) return J({ ok: false, fechado: true, erro: EXP_ERRO_ }, 423);
       }
-      if (p === '/msg/expediente' && req.method === 'GET') { try { await registrarGestorExp_(env, req, perms); } catch (e) { /* conforto */ } return J({ ok: true, expediente: await expedientePublico_(env, perms, url.searchParams.get('previa') === '1') }); }
+      if (p === '/msg/expediente' && req.method === 'GET') { try { await registrarGestorExp_(env, req, perms); } catch (e) { /* conforto */ } try { await rhParearSeAdmin_(env, req, perms); } catch (e) { /* tenta de novo em 30 min */ } return J({ ok: true, expediente: await expedientePublico_(env, perms, url.searchParams.get('previa') === '1') }); }
       if (p === '/msg/expediente' && req.method === 'POST') {
         if (!disjuntorPode_(perms)) return J({ ok: false, erro: 'Só o encarregado da loja (ou o Admin total) abre e fecha o atendimento online.' }, 403);
         if (!await expedienteAtivo_(env)) return J({ ok: false, erro: 'O botão de abrir e fechar o atendimento online ainda não foi liberado pela gestão.' }, 403);
