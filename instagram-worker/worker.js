@@ -4593,6 +4593,48 @@ async function msgSisAutorizado_(env, req, b) {
     return !!(j && j.ok === true && j.confere === true);
   } catch (e) { return false; }
 }
+/* 19/12/2026 (Pablo): boas-vindas do estágio pelo Mensageiro, pedidas pela TELA de Currículos (não mais pelo Apps Script, cujo
+ * UrlFetchApp não chega aqui). POST /cv/boas-vindas {whatsapp, sessao, destino, nome} (text/plain, sem preflight).
+ * Quem pede: sessão do RH com dados_pessoais (a mesma permissão que muda o status do currículo) ou Admin total, conferida no RH.
+ * O texto é fixo (só o primeiro nome muda): ninguém manda texto livre por aqui. Freio: 1 envio por número a cada 10 min. */
+export function textoBoasVindasEstagio_(nome) {
+  const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
+  return 'Oi' + (primeiro ? ', ' + primeiro : '') + '! Parabéns por começar na TENKiTER Modas!\n\n'
+    + 'Seu acesso de estágio já está liberado no site. Os manuais do seu nível ficam em: https://tenkitermodas.com.br/treinamentos.html'
+    + '\n\nMe responde confirmando que você consegue entrar no site e que lembra a sua senha? '
+    + 'Se esqueceu, é só tocar em "Esqueci a senha" na tela de entrar e receber um código aqui no WhatsApp.';
+}
+async function rhPermsSessao_(env, whats, sessao) {
+  if (!whats || !sessao || !env.RH_URL) return null;
+  const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sessao', whatsapp: whats, sessao }) });
+  const j = await r.json().catch(() => null);
+  return j && j.ok && j.usuario && Array.isArray(j.usuario.permissoes) ? j.usuario.permissoes : null;
+}
+async function msgSisEnviar_(env, tipo, fone, texto) {
+  await iniciar(env); await msgSisTabela_(env);
+  const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, fone, texto, segredo);
+  const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
+  const id = ins.meta.last_row_id;
+  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
+  await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
+  return Object.assign({ id }, r);
+}
+export async function rotaCvBoasVindas_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  let b = null; try { b = JSON.parse((await req.text()).slice(0, 4000)); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  const quem = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 20), sessao = String(b.sessao || '').slice(0, 400);
+  const f = foneNormal_(String(b.destino || '').replace(/\D/g, '').slice(0, 15));
+  if (!f.ok || !f.br) return J({ ok: false, erro: 'O currículo não tem um WhatsApp válido.' }, 400);
+  let perms = null; try { perms = await rhPermsSessao_(env, quem, sessao); } catch (e) { perms = null; }
+  if (!perms) return J({ ok: false, erro: 'Entre de novo para enviar a mensagem.' }, 401);
+  if (!perms.includes('dados_pessoais') && !perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode enviar as boas-vindas do estágio.' }, 403);
+  const trava = 'bv:' + f.d;
+  try { if (await env.CACHE.get(trava)) return J({ ok: false, repetido: true, erro: 'As boas-vindas para este número acabaram de sair. Confira no WhatsApp 1.' }, 409); await env.CACHE.put(trava, '1', { expirationTtl: 600 }); } catch (e) { /* sem KV: segue */ }
+  const r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(b.nome));
+  return J(r.ok ? { ok: true } : { ok: false, incerto: !!r.incerto, erro: r.incerto ? 'O WhatsApp 1 não confirmou o envio. Confira no WhatsApp antes de mandar de novo.' : 'Não consegui enviar pelo WhatsApp 1. Tente de novo.' });
+}
 export async function rotaMsgSistemaEnviar_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
   const bruto = (await req.text()).slice(0, 8000);
@@ -9276,6 +9318,7 @@ export default {
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
+    if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {

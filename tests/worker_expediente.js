@@ -437,6 +437,26 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     const cY1 = await conv(Y(1)), fim1 = await ac(Y(1));
     chk('sem resposta por mais 2 h: conversa encerrada por falta de resposta', !!cY1.encerrada_em && cY1.encerrada_motivo === 'sem_resposta' && fim1.status === 'concluida' && DataReal.parse(depois1.quando) - DataReal.parse(depois1.lembrete_em) >= 2 * 3600000, { c1: [cY1.encerrada_em, cY1.encerrada_motivo], fim1 });
     chk('Y2 (respondeu) continua aberta', !(await conv(Y(2))).encerrada_em); }
+  console.log('--- 19/12: boas-vindas do estágio pelo Mensageiro (tela de Currículos) ---');
+  { SESS['tk2.rh'] = { permissoes: ['dados_pessoais'], nome: 'Karla RH' }; WHATS['tk2.rh'] = '88900005555';
+    const BV = async (corpo) => { const r = await w.fetch(new Request('https://ig.test/cv/boas-vindas', { method: 'POST', headers: { Origin: O, 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) }), env, {}); return { r, j: await r.json().catch(() => null) }; };
+    const DEST = '88921630000';
+    let s1 = await BV({ whatsapp: WHATS['tk2.atendente'], sessao: 'tk2.atendente', destino: DEST, nome: 'Ana Alice' });
+    chk('sem dados_pessoais: recusado (403), nada sai', s1.r.status === 403 && !paraFone('55' + DEST).length && !paraFone(DEST).length, s1.j);
+    s1 = await BV({ whatsapp: '88900005555', sessao: 'sessao-falsa', destino: DEST, nome: 'Ana Alice' });
+    chk('sessão inválida: 401', s1.r.status === 401, s1.j);
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: '123', nome: 'Ana Alice' });
+    chk('número inválido: 400 em português', s1.r.status === 400 && /WhatsApp válido/.test(s1.j.erro), s1.j);
+    antes = desde();
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: DEST, nome: 'Ana Alice Lima', texto: 'texto livre ignorado' });
+    const saiu = wafly.slice(antes);
+    chk('RH com dados_pessoais: sai 1 mensagem pelo WhatsApp 1 com o texto fixo e o primeiro nome', s1.j.ok && saiu.length === 1 && saiu[0].message === W.textoBoasVindasEstagio_('Ana Alice Lima') && saiu[0].message.startsWith('Oi, Ana! Parabéns') && !saiu[0].message.includes('texto livre'), { j: s1.j, saiu });
+    const sis = await DB.prepare("SELECT tipo, estado, whats_mascarado FROM msg_sistema WHERE tipo='boas_vindas' ORDER BY id DESC LIMIT 1").first();
+    chk('registrada em msg_sistema (aparece em Automáticos, eco não vira conversa)', sis && sis.estado === 'enviado' && sis.whats_mascarado === '(88) 9****-0000', sis);
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: DEST, nome: 'Ana Alice' });
+    chk('dois toques seguidos: o segundo é recusado (409), sem mensagem repetida', s1.r.status === 409 && wafly.length === antes + 1, s1.j);
+    s1 = await BV({ whatsapp: WHATS['tk2.admin'], sessao: 'tk2.admin', destino: '88921631111', nome: '' });
+    chk('Admin total também envia; sem nome começa com "Oi!"', s1.j.ok && wafly[wafly.length - 1].message.startsWith('Oi! Parabéns'), s1.j); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
