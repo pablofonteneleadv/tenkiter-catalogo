@@ -457,6 +457,21 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     chk('dois toques seguidos: o segundo é recusado (409), sem mensagem repetida', s1.r.status === 409 && wafly.length === antes + 1, s1.j);
     s1 = await BV({ whatsapp: WHATS['tk2.admin'], sessao: 'tk2.admin', destino: '88921631111', nome: '' });
     chk('Admin total também envia; sem nome começa com "Oi!"', s1.j.ok && wafly[wafly.length - 1].message.startsWith('Oi! Parabéns'), s1.j); }
+  console.log('--- 20/12: mensagens do sistema com hora marcada ---');
+  { await W.processarSisAgenda_(env, FIX);
+    await DB.prepare("INSERT INTO msg_sis_agenda (tipo, fone, nome, quando, criado_em) VALUES ('boas_vindas', '88921639999', 'Ana Alice', ?, ?)").bind(new DataReal(FIX + 3600e3).toISOString(), new DataReal(FIX).toISOString()).run();
+    await DB.prepare("INSERT INTO msg_sis_agenda (tipo, fone, nome, quando, criado_em) VALUES ('texto_livre', '88921638888', 'X', ?, ?)").bind(new DataReal(FIX).toISOString(), new DataReal(FIX).toISOString()).run();
+    let antes = desde(), r = await W.processarSisAgenda_(env, FIX);
+    chk('antes da hora não envia; tipo sem texto fixo nunca envia', wafly.length === antes && r.enviadas === 0, r);
+    const ruim = await DB.prepare("SELECT estado FROM msg_sis_agenda WHERE tipo='texto_livre'").first();
+    chk('tipo desconhecido fica como falhou', ruim && ruim.estado === 'falhou', ruim);
+    r = await W.processarSisAgenda_(env, FIX + 3601e3);
+    const m = wafly.slice(antes);
+    chk('na hora: 1 boas-vindas com texto fixo', r.enviadas === 1 && m.length === 1 && m[0].message === W.textoBoasVindasEstagio_('Ana Alice'), { r, m });
+    r = await W.processarSisAgenda_(env, FIX + 7200e3);
+    chk('não repete no minuto seguinte', r.vistas === 0 && wafly.length === antes + 1, r);
+    const ok1 = await DB.prepare("SELECT estado, enviado_em FROM msg_sis_agenda WHERE tipo='boas_vindas'").first();
+    chk('fica marcada como enviada', ok1 && ok1.estado === 'enviada' && ok1.enviado_em, ok1); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
