@@ -22,9 +22,11 @@ def axe(pg, rotulo):
 USUARIO = {"whatsapp": "88988882748", "name": "Ana Souza", "level": 1, "permissoes": ["portal", "manual_1", "avaliacoes", "cliente"], "perfil": "Cliente, Aluno"}
 def novo(b, modo, viewport={"width": 390, "height": 844}, movel=True):
     ctx = b.new_context(viewport=viewport, is_mobile=movel, has_touch=movel)
-    install(ctx, perms=PERMS_ALL, log=[]); cfg = {"acoes": [], "rh": [], "modo": modo, "erros": 0}
+    install(ctx, perms=PERMS_ALL, log=[]); cfg = {"acoes": [], "rh": [], "modo": modo, "erros": 0, "puxar": []}
     def h(route):
         r = route.request
+        if r.url.endswith("/msg/sistema/puxar"):   # 20/12: a tela só avisa o Mensageiro para buscar a mensagem no RH
+            cfg["puxar"].append(r.post_data or ""); return route.fulfill(json={"ok": True, "enviadas": 1}, headers={"access-control-allow-origin": "*"})
         if "script.google.com" in r.url and r.method == "POST":
             body = json.loads(r.post_data or "{}"); a = body.get("action"); cfg["acoes"].append(body)
             if a in ("senha_codigo_pedir", "senha_codigo_trocar"):
@@ -61,6 +63,8 @@ with sync_playwright() as p:
     pg.fill("#tkc-ident", "(88) 98888-2748"); pg.click("#tkc-enviar"); pg.wait_for_selector("#tkc-codigo6", timeout=5000)
     chk("pedido foi direto ao RH com o token público", cfg["rh"] and cfg["rh"][0]["url_rh"] and cfg["rh"][0]["token"] == "tenkiter2026" and cfg["rh"][0]["identificador"] == "(88) 98888-2748", cfg["rh"][:1])
     chk("mostra o número mascarado", "(88) 9****-2748" in ov.inner_text())
+    pg.wait_for_timeout(300)
+    chk("depois do pedido, avisa o Mensageiro para buscar a mensagem (corpo vazio, sem código nem número)", cfg["puxar"] == ["{}"], cfg["puxar"])
     c6 = pg.locator("#tkc-codigo6")
     chk("campo do código: 6 dígitos, teclado numérico, código de uso único", c6.get_attribute("inputmode") == "numeric" and c6.get_attribute("maxlength") == "6" and c6.get_attribute("autocomplete") == "one-time-code")
     try: pg.wait_for_function("document.activeElement && document.activeElement.id === 'tkc-codigo6'", timeout=3000)   # o foco vem num setTimeout curto
@@ -78,6 +82,8 @@ with sync_playwright() as p:
     chk("código errado: frase do servidor, sem JSON", "Código errado" in ov.inner_text() and "{" not in ov.inner_text(), ov.inner_text()[-200:])
     pg.locator("#tkc-recuperar button:has-text('Enviar outro código')").click(); pg.wait_for_timeout(600)
     chk("reenviar pede outro código ao RH", sum(1 for x in cfg["rh"] if x["action"] == "senha_codigo_pedir") == 2 and "outro código" in ov.inner_text())
+    pg.wait_for_timeout(300)
+    chk("reenviar também avisa o Mensageiro", len(cfg["puxar"]) == 2, cfg["puxar"])
     c6.fill("482913"); pg.click("#tkc-trocar"); pg.wait_for_timeout(900)
     tr = [x for x in cfg["rh"] if x["action"] == "senha_codigo_trocar"][-1]
     chk("troca enviada com identificador, código e senha nova", tr["codigo"] == "482913" and tr["novaSenha"] == "senha-nova-1" and tr["identificador"] == "(88) 98888-2748", tr)

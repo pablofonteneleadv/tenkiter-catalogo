@@ -44,11 +44,18 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   };
   SESS['tk2.rhdisj'] = Object.assign({ permissoes: ['msg_acessar', 'msg_responder'], nome: 'Iara', perfil: 'Mensageiro', msgModelos: { Mensageiro: { configurado: true, permissoes: ['msg_acessar', 'msg_responder'] } } }, RH);   // 13/12: catálogo 4.35 não devolve msg_disjuntor
   const WHATS = { 'tk2.rhdisj': '88900004444', 'tk2.admin': '88999990000', 'tk2.encarregado': '88900002222', 'tk2.encarregado2': '88900003333', 'tk2.atendente': '88900001111' };
-  let wafly = [];
+  let wafly = []; const rhSis = []; const SEG_RH = 'ab'.repeat(32); let rhFila = [];
+  const rhSisResp = (b) => {
+    if (b.action === 'sistema_parear') return SESS[b.sessao] && SESS[b.sessao].permissoes.includes('gerir_acessos') ? { ok: true, segredo: SEG_RH } : { ok: false, erro: 'Sem permissão.' };
+    const hm = require('crypto').createHmac('sha256', SEG_RH).update('puxar|' + b.ts).digest('hex');
+    if (b.assinatura !== hm) return { ok: false, erro: 'assinatura' };
+    const itens = rhFila; rhFila = []; return { ok: true, itens };
+  };
   globalThis.fetch = async (u, init) => {
     u = String(u);
     if (u.startsWith('https://wafly.com.br')) { const b = JSON.parse(init.body); wafly.push(b); return new Response(JSON.stringify({ messageId: 'WAMID' + wafly.length + '-' + Math.random().toString(36).slice(2, 8) }), { status: 200 }); }
     if (u.startsWith('https://api.fake')) { const b = JSON.parse(init.body || '{}'); const s = SESS[b.sessao]; if (s) return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s) })); return new Response(JSON.stringify({ ok: false })); }
+    if (u.startsWith('https://rh.fake') && /"action":"sistema_(parear|puxar)"/.test(init.body || '')) { const b = JSON.parse(init.body); rhSis.push(b); return new Response(JSON.stringify(rhSisResp(b))); }
     if (u.startsWith('https://rh.fake')) { const b = JSON.parse(init.body || '{}'); if (b.action === 'esteira_equipe') return new Response(JSON.stringify({ ok: true, fonte: 'acessos', equipe: [] })); /* 14/12: /esteira/turno confere a equipe */ const s = SESS[b.sessao]; if (!s) return new Response(JSON.stringify({ ok: false })); const perms = b.sessao === 'tk2.rhdisj' ? s.permissoes.concat(['msg_disjuntor']) : s.permissoes; return new Response(JSON.stringify({ ok: true, usuario: Object.assign({ whatsapp: WHATS[b.sessao] }, s, { permissoes: perms, acessosConfiguraveis: true }) })); }
     if (u.startsWith('https://onesignal.com') || u.startsWith('https://api.onesignal.com')) throw new Error('push real proibido no teste');
     throw new Error('fetch inesperado: ' + u);
@@ -472,6 +479,30 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     chk('não repete no minuto seguinte', r.vistas === 0 && wafly.length === antes + 1, r);
     const ok1 = await DB.prepare("SELECT estado, enviado_em FROM msg_sis_agenda WHERE tipo='boas_vindas'").first();
     chk('fica marcada como enviada', ok1 && ok1.estado === 'enviada' && ok1.enviado_em, ok1); }
+  console.log('--- 20/12: Esqueci a senha — o Mensageiro busca o código no RH ---');
+  { const PX = async () => { const r = await w.fetch(new Request('https://ig.test/msg/sistema/puxar', { method: 'POST', headers: { Origin: O, 'Content-Type': 'text/plain;charset=utf-8' }, body: '{}' }), env, {}); return { r, j: await r.json().catch(() => null) }; };
+    chk('seções anteriores: só Admin total pareou (encarregada nunca)', rhSis.filter(b => b.action === 'sistema_parear').every(b => b.sessao === 'tk2.admin'), rhSis.map(b => b.sessao));
+    await DB.prepare("DELETE FROM cfg WHERE chave='rh_sistema_segredo'").run(); kv.delete('rhpar_tentou'); rhSis.length = 0;   // começa sem pareamento
+    rhFila = [{ tipo: 'senha', whats: '88921637777', texto: 'TENKiTER Modas: seu código para trocar a senha é 123456.' }];
+    let antes = desde(), x = await PX();
+    chk('sem pareamento: não chama o RH e não envia', x.j.ok && x.j.enviadas === 0 && wafly.length === antes && !rhSis.some(b => b.action === 'sistema_puxar'), x.j);
+    await B('GET', '/msg/expediente', null, 'tk2.encarregado');
+    chk('encarregada abrindo Mensagens não pareia', !rhSis.some(b => b.action === 'sistema_parear'));
+    await B('GET', '/msg/expediente', null, 'tk2.admin');
+    const par = rhSis.find(b => b.action === 'sistema_parear');
+    chk('Admin total abrindo Mensagens pareia uma vez com a sessão dele', par && par.sessao === 'tk2.admin' && (await DB.prepare("SELECT valor FROM cfg WHERE chave='rh_sistema_segredo'").first())?.valor === SEG_RH, par);
+    await B('GET', '/msg/expediente', null, 'tk2.admin');
+    chk('não pareia de novo', rhSis.filter(b => b.action === 'sistema_parear').length === 1);
+    const respPx = await PX(); const m = wafly.slice(antes);
+    chk('puxar: busca no RH com assinatura e envia o código pelo WhatsApp 1', respPx.j.ok && respPx.j.enviadas === 1 && m.length === 1 && m[0].message.includes('123456'), { j: respPx.j, m });
+    chk('a resposta para a tela não traz código nem número', !JSON.stringify(respPx.j).includes('123456') && !JSON.stringify(respPx.j).includes('7777'), respPx.j);
+    const sis = await DB.prepare("SELECT tipo, estado, whats_mascarado FROM msg_sistema WHERE tipo='senha' ORDER BY id DESC LIMIT 1").first();
+    chk('registrada em Automáticos com número mascarado', sis && sis.estado === 'enviado' && sis.whats_mascarado === '(88) 9****-7777', sis);
+    rhFila = [{ tipo: 'boas_vindas', whats: '88921636666', texto: 'x' }, { tipo: 'senha', whats: '123', texto: 'y' }];
+    antes = desde(); x = await PX();
+    chk('só tipo senha com número válido sai pela busca', x.j.enviadas === 0 && wafly.length === antes, x.j);
+    x = await PX();
+    chk('fila vazia: nada sai', x.j.enviadas === 0 && wafly.length === antes, x.j); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
