@@ -13,7 +13,7 @@ with sync_playwright() as p:
     ctx.add_init_script(SESSION); install(ctx, perms=PERMS_ALL, versao="4.3")
     pg = ctx.new_page(); pg.on("pageerror", lambda e: erros.append(str(e)))
     pg.goto(BASE + "admin.html"); pg.wait_for_timeout(2800)
-    ordem = pg.evaluate("(()=>{const a=document.getElementById('atalhos-hoje'),f=document.getElementById('details-ferramentas'),l=document.getElementById('lista-produtos');return [!!(a.compareDocumentPosition(f)&4), !!(f.compareDocumentPosition(l)&4), a.nextElementSibling===f]})()")
+    ordem = pg.evaluate("(()=>{const a=document.getElementById('atalhos-hoje'),f=document.getElementById('details-ferramentas'),l=document.getElementById('lista-produtos');return [!!(a.compareDocumentPosition(f)&4), !!(f.compareDocumentPosition(l)&4), (a.nextElementSibling===f||(a.nextElementSibling&&a.nextElementSibling.id==='passagem-turno'&&a.nextElementSibling.nextElementSibling===f))]})()")   # 12/12: a Passagem de turno fica entre os dois, de propósito
     chk("Ferramentas do gestor ficam logo abaixo de 'O que fazer agora' e acima da lista", ordem == [True, True, True], ordem)
     chk("Postagens é item fixo do 'O que fazer agora'", pg.locator("#atalho-postagens").is_visible() and "Postagens" in pg.inner_text("#atalho-postagens"))
     pg.click("#atalho-postagens"); pg.wait_for_timeout(900)
