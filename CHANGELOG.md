@@ -1,5 +1,28 @@
 # Changelog
 
+## 8.16.19 — Mensagens do sistema com hora marcada
+
+- O servidor das Mensagens passa a enviar mensagens do sistema com hora marcada (por enquanto só as boas-vindas do estágio, com o texto fixo). O cron de cada minuto envia na hora, uma vez só, e registra em Automáticos.
+
+## 8.16.18 — Currículos: boas-vindas do estágio pelo Mensageiro
+
+- Ao marcar **Estagiando**, se o RH não conseguir mandar as boas-vindas (o Apps Script não alcança o servidor das Mensagens), a própria tela de Currículos pede o envio ao Mensageiro, pelo WhatsApp 1, como as outras mensagens automáticas da loja.
+- Novo botão **Enviar boas-vindas** no card de quem está Estagiando, para reenviar quando preciso (pede confirmação; um envio por número a cada 10 min).
+- Só envia quem pode mudar o status do currículo (dados pessoais) ou o Admin total; o texto é fixo, só o primeiro nome muda. Fica registrado em Mensagens → Automáticos.
+
+## 8.16.17 — Mensagens: as duas mensagens do fechamento editáveis na hora
+
+- **Fechar atendimento online:** quem fecha (encarregada ou Admin total) vê as duas mensagens e pode editar as duas antes de confirmar: (1) para quem ainda espera resposta da loja e (2) para quem escrever depois do fechamento. Os textos valem só para aquele fechamento e ficam gravados no turno.
+- Texto apagado volta ao padrão: nunca sai mensagem em branco. Só o Admin total pode marcar "Usar estes textos como padrão nos próximos fechamentos".
+- Quem escrever URGENTE continua recebendo a confirmação do urgente. O alerta das 18h10 continua igual.
+
+## 8.16.16 — RH: permissões do futuro ERP no painel
+
+- O painel de Acessos mostra as nove permissões do ERP quando o backend RH as fornecer.
+- O estado do identificador RH distingue pendência, conflito e ID preparado; a confirmação do vínculo com o ERP continua separada.
+- O RH autorizado pode corrigir o nome no cadastro com ID preparado. O painel mantém o texto se o servidor recusar a edição.
+- A publicação coordenada requer o backend RH 3.48. O painel não ativa a sincronização sozinho.
+
 ## 8.16.15 — Mensagens: botões do topo numa linha e WhatsApp das clientes do Instagram
 
 - **Topo das Mensagens:** "Fechar atendimento online" e "Loja cheia: pausar o online" ficam lado a lado numa linha só. Quando um deles vira aviso (loja cheia ou online fechado), o aviso ocupa a linha inteira, como antes.

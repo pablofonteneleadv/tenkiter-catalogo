@@ -4742,16 +4742,25 @@
     if (d.aberto === false) { const { previaFechar, ...estado } = d; void previaFechar; aplicarExpediente_(estado); aviso_('O atendimento online já está fechado.'); return; }
     const n = Number(d.previaFechar) || 0;
     const gav = gaveta_('Fechar atendimento online'); if (!gav) return; const corpo = el('div', 'ms-auto'); gav.appendChild(corpo);
-    corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder as conversas individuais até abrir de novo; os grupos continuam. Quem escreveu hoje e ainda espera resposta recebe este aviso (uma vez por dia):'));
-    let ta = null;
-    if (d.textoEditavel) { ta = el('textarea', 'ms-copia'); ta.id = 'ms-onl-texto'; ta.rows = 5; ta.maxLength = 1000; ta.value = d.textoFecha || ''; ta.setAttribute('aria-label', 'Aviso de fechamento para as clientes'); corpo.appendChild(ta); }
-    else { const q = el('p', 'ms-onl-texto', d.textoFecha || ''); q.id = 'ms-onl-texto'; corpo.appendChild(q); }
+    // 19/12 (Pablo): quem fecha vê e edita as DUAS mensagens na hora; valem só para este fechamento.
+    corpo.appendChild(el('p', 'ms-auto-exp', 'A equipe para de responder as conversas individuais até abrir de novo; os grupos continuam. Confira as duas mensagens e ajuste se precisar: valem só para este fechamento.'));
+    const campo_ = (id, titulo, valor) => {
+      if (!d.textoEditavel) { const q = el('p', 'ms-onl-texto', valor || ''); q.id = id; corpo.append(el('p', 'ms-etq-rot', titulo), q); return null; }
+      const lb = el('label', 'ms-etq-rot', titulo); lb.htmlFor = id;
+      const t = el('textarea', 'ms-copia'); t.id = id; t.rows = 5; t.maxLength = 1000; t.value = valor || '';
+      corpo.append(lb, t); return t;
+    };
+    const ta = campo_('ms-onl-texto', '1. Para quem ainda espera resposta da loja', d.textoFecha);
     const prev = el('p', 'ms-onl-previa', n ? clientesTxt_(n) + (n === 1 ? ' vai receber o aviso.' : ' vão receber o aviso.') : 'Nenhuma cliente vai receber o aviso agora.'); prev.id = 'ms-onl-previa'; corpo.appendChild(prev);
+    const tf = d.textoFora != null ? campo_('ms-onl-fora', '2. Para quem escrever depois do fechamento', d.textoFora) : null;
+    if (d.textoFora != null) corpo.appendChild(el('p', 'ms-auto-exp', 'Sai uma vez por cliente até abrir de novo. Quem escrever URGENTE recebe a confirmação do urgente.'));
+    let salvar = null;
+    if (d.podeSalvarPadrao && ta) { const lb = el('label', 'ms-cfg-linha'); salvar = el('input'); salvar.type = 'checkbox'; salvar.id = 'ms-onl-padrao'; lb.append(salvar, document.createTextNode('Usar estes textos como padrão nos próximos fechamentos')); corpo.appendChild(lb); }
     const acoes = el('div', 'ms-disj-acoes'), b = botao('ms-btn prim', 'Fechar atendimento online', null); b.id = 'ms-onl-confirmar'; acoes.appendChild(b); corpo.appendChild(acoes);
     b.addEventListener('click', async () => {
       if (!confirm('Fechar o atendimento online agora? A equipe não responde as conversas individuais até abrir de novo' + (n ? ', e ' + clientesTxt_(n) + (n === 1 ? ' recebe' : ' recebem') + ' o aviso de fechamento.' : '.'))) return;
       b.disabled = true;
-      const corpoPost = { acao: 'fechar' }; if (ta) corpoPost.texto = ta.value.trim();
+      const corpoPost = { acao: 'fechar' }; if (ta) corpoPost.texto = ta.value.trim(); if (tf) corpoPost.textoFora = tf.value.trim(); if (salvar && salvar.checked) corpoPost.salvarPadrao = true;
       const r = await worker_('/msg/expediente', 'POST', corpoPost);
       b.disabled = false;
       if (r && r.expediente) aplicarExpediente_(r.expediente);

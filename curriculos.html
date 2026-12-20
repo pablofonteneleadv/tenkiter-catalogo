@@ -295,6 +295,15 @@ function etapasReais(lista) {
 function ampliarFoto(url) { if (url && window.TKFotoGrande) TKFotoGrande.abrir({ itens: [{ url, tipo: 'foto' }], indice: 0 }); }
 /* v7.91.0: Instagram confirmado pelo Direct da loja (o @ veio do próprio Instagram) ou só digitado. */
 const IG_CV = 'https://tenkiter-ig.distkrpconfeccoes.workers.dev/cv/ig';
+/* 19/12 (Pablo): boas-vindas do estágio saem pelo Mensageiro (WhatsApp 1), pedidas daqui, e não mais pelo Apps Script. */
+const BV_CV = 'https://tenkiter-ig.distkrpconfeccoes.workers.dev/cv/boas-vindas';
+async function enviarBoasVindas(r) {
+  const s = getSessao(); if (!s) return { ok: false, erro: 'Entre de novo para enviar a mensagem.' };
+  try {
+    const x = await fetch(BV_CV, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ whatsapp: s.whatsapp, sessao: s.sessao, destino: r.WhatsApp, nome: r.Nome }) });
+    return await x.json();
+  } catch (e) { return { ok: false, incerto: true, erro: 'Sem resposta do servidor das Mensagens. Confira no WhatsApp 1 antes de mandar de novo.' }; }
+}
 /* v7.94.0: com código do Direct, o card confere no servidor das Mensagens se o código chegou da mesma conta (selo "IG ✓ Direct");
  * sem código, a própria candidata confirmou ao abrir o perfil ("IG ✓"). */
 async function conferirIgDirect(r, el) {
@@ -453,7 +462,7 @@ function itemNovo(r) {
     <div class="linha ${(r.Status || 'Novo') === 'Agendada' ? '' : 'oculto'}" data-k="aglinha"><input type="datetime-local" data-k="ag" value="${E(r.AgendadoEm || '')}"></div>
     <div class="linha ${usaDataEvento(r.Status || 'Novo') ? '' : 'oculto'}" data-k="devlinha"><span class="meta" style="flex:none;align-self:center" data-k="devlabel">${rotuloDataEvento(r.Status || 'Novo')}</span><input type="date" data-k="dev" value="${E(r.DataEvento || new Date().toISOString().slice(0, 10))}"></div>
     <textarea data-k="obsAlt" placeholder="Observação desta alteração (fica registrada no histórico)"></textarea>
-    <textarea data-k="no" placeholder="Suas anotações gerais">${E(r.Nota || '')}</textarea><button data-k="sv">Salvar</button><span data-k="ms" class="meta" role="status" aria-live="polite"></span></div>
+    <textarea data-k="no" placeholder="Suas anotações gerais">${E(r.Nota || '')}</textarea><button data-k="sv">Salvar</button><button type="button" class="sec ${(r.Status || 'Novo') === 'Estagiando' ? '' : 'oculto'}" data-k="bv">Enviar boas-vindas</button><span data-k="ms" class="meta" role="status" aria-live="polite"></span></div>
     <dl>${dl}</dl>${historicoHtml(r)}</div>`;
   /* abrir o card SEMPRE carrega o treinamento (também quando abre sozinho pelo link ?abrir=: antes ficava em "Abra o card pra ver.") */
   d._abrir = () => { d.classList.add('aberto'); carregarTreino(r, d.querySelector('[data-k=treino]')); };
@@ -470,6 +479,14 @@ function itemNovo(r) {
     d.querySelector('[data-k=devlinha]').classList.toggle('oculto', !usaDataEvento(st));
     d.querySelector('[data-k=devlabel]').textContent = rotuloDataEvento(st);
   };
+  d.querySelector('[data-k=bv]').onclick = async e => {
+    const b = e.target, ms = d.querySelector('[data-k=ms]');
+    if (!confirm('Enviar agora as boas-vindas do estágio para ' + (primeiroNome(r.Nome) || 'esta pessoa') + ' pelo WhatsApp 1 da loja?')) return;
+    b.disabled = true; ms.textContent = 'Enviando as boas-vindas…';
+    const bv = await enviarBoasVindas(r); b.disabled = false;
+    ms.textContent = bv && bv.ok ? 'Boas-vindas enviadas pelo WhatsApp 1 ✓' : TKPadrao.erro(bv, 'Não consegui enviar agora. Tente de novo.');
+    ms.classList.toggle('erro-auto', !(bv && bv.ok));
+  };
   d.querySelector('[data-k=sv]').onclick = async e => {
     const b = e.target, ms = d.querySelector('[data-k=ms]'); b.disabled = true; ms.textContent = '';
     const st = d.querySelector('[data-k=st]').value, mo = d.querySelector('[data-k=mo]').value, no = d.querySelector('[data-k=no]').value, ag = d.querySelector('[data-k=ag]').value;
@@ -485,6 +502,13 @@ function itemNovo(r) {
     const au = x.automacao;
     ms.textContent = au && au.resumo ? 'Salvo ✓ · ' + au.resumo : 'Salvo ✓';
     ms.classList.toggle('erro-auto', !!(au && (au.erroWhatsApp || !au.acessos)));
+    d.querySelector('[data-k=bv]').classList.toggle('oculto', st !== 'Estagiando');
+    if (au && au.tipo === 'estagio' && au.acessos && au.mensagem !== 'enviada') {   // 19/12: o Apps Script não conseguiu: manda pelo Mensageiro
+      ms.textContent = 'Salvo ✓ · Acessos de estagiária liberados · enviando as boas-vindas pelo WhatsApp 1…';
+      const bv = await enviarBoasVindas(r);
+      ms.textContent = 'Salvo ✓ · Acessos de estagiária liberados · ' + (bv && bv.ok ? 'boas-vindas enviadas pelo WhatsApp 1 ✓' : TKPadrao.erro(bv, 'as boas-vindas não saíram. Use "Enviar boas-vindas".'));
+      ms.classList.toggle('erro-auto', !(bv && bv.ok));
+    }
     const tags = d.querySelectorAll('.topo .tag'); tags[1].textContent = st; tags[1].className = 'tag ' + corStatus(st);
     const histBox = d.querySelector('[data-k=hist]'); if (histBox) histBox.outerHTML = historicoHtml(r);
   };
@@ -508,7 +532,7 @@ function itemAntigo(r) {
 iniciar();
 </script>
 <script src="icones.js?v=7.17.0"></script>
-<script src="nav.js?v=8.9.1" data-ativo="curriculos"></script>
+<script src="nav.js?v=8.16.16" data-ativo="curriculos"></script>
 <script src="a11y.js?v=7.87.0"></script>
 <script src="conta.js?v=8.14.0"></script>
 </body>

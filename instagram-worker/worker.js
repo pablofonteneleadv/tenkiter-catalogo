@@ -4593,6 +4593,69 @@ async function msgSisAutorizado_(env, req, b) {
     return !!(j && j.ok === true && j.confere === true);
   } catch (e) { return false; }
 }
+/* 19/12/2026 (Pablo): boas-vindas do estágio pelo Mensageiro, pedidas pela TELA de Currículos (não mais pelo Apps Script, cujo
+ * UrlFetchApp não chega aqui). POST /cv/boas-vindas {whatsapp, sessao, destino, nome} (text/plain, sem preflight).
+ * Quem pede: sessão do RH com dados_pessoais (a mesma permissão que muda o status do currículo) ou Admin total, conferida no RH.
+ * O texto é fixo (só o primeiro nome muda): ninguém manda texto livre por aqui. Freio: 1 envio por número a cada 10 min. */
+export function textoBoasVindasEstagio_(nome) {
+  const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
+  return 'Oi' + (primeiro ? ', ' + primeiro : '') + '! Parabéns por começar na TENKiTER Modas!\n\n'
+    + 'Seu acesso de estágio já está liberado no site. Os manuais do seu nível ficam em: https://tenkitermodas.com.br/treinamentos.html'
+    + '\n\nMe responde confirmando que você consegue entrar no site e que lembra a sua senha? '
+    + 'Se esqueceu, é só tocar em "Esqueci a senha" na tela de entrar e receber um código aqui no WhatsApp.';
+}
+async function rhPermsSessao_(env, whats, sessao) {
+  if (!whats || !sessao || !env.RH_URL) return null;
+  const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sessao', whatsapp: whats, sessao }) });
+  const j = await r.json().catch(() => null);
+  return j && j.ok && j.usuario && Array.isArray(j.usuario.permissoes) ? j.usuario.permissoes : null;
+}
+async function msgSisEnviar_(env, tipo, fone, texto) {
+  await iniciar(env); await msgSisTabela_(env);
+  const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, fone, texto, segredo);
+  const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
+  const id = ins.meta.last_row_id;
+  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
+  await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
+  return Object.assign({ id }, r);
+}
+/* 20/12/2026 (Pablo): mensagens do sistema com hora marcada (ex.: boas-vindas às 9h). Só tipos com texto fixo; o cron envia na hora. */
+async function sisAgendaTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sis_agenda (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, fone TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', quando TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', criado_em TEXT NOT NULL, enviado_em TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '')").run();
+}
+export async function processarSisAgenda_(env, agoraMs) {
+  await sisAgendaTabela_(env);
+  const t = new Date(agoraMs || Date.now()).toISOString();
+  const rs = (await env.DB.prepare("SELECT * FROM msg_sis_agenda WHERE estado='pendente' AND quando<=? ORDER BY quando, id LIMIT 5").bind(t).all()).results || [];
+  let enviadas = 0;
+  for (const a of rs) {
+    const trava = await env.DB.prepare("UPDATE msg_sis_agenda SET estado='enviando' WHERE id=? AND estado='pendente'").bind(a.id).run();
+    if (Number(trava.meta?.changes) !== 1) continue;
+    let r = { ok: false, erro: 'Tipo sem texto fixo.' };
+    const f = foneNormal_(String(a.fone || ''));
+    if (a.tipo === 'boas_vindas' && f.ok && f.br) { try { r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(a.nome)); } catch (e) { r = { ok: false, incerto: true, erro: 'Sem confirmação.' }; } }
+    const estado = r.ok ? 'enviada' : r.incerto ? 'sem_confirmacao' : 'falhou';
+    await env.DB.prepare("UPDATE msg_sis_agenda SET estado=?, enviado_em=?, erro=? WHERE id=?").bind(estado, new Date().toISOString(), r.ok ? '' : String(r.erro || '').slice(0, 200), a.id).run();
+    if (r.ok) enviadas++;
+  }
+  return { vistas: rs.length, enviadas };
+}
+export async function rotaCvBoasVindas_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  let b = null; try { b = JSON.parse((await req.text()).slice(0, 4000)); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  const quem = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 20), sessao = String(b.sessao || '').slice(0, 400);
+  const f = foneNormal_(String(b.destino || '').replace(/\D/g, '').slice(0, 15));
+  if (!f.ok || !f.br) return J({ ok: false, erro: 'O currículo não tem um WhatsApp válido.' }, 400);
+  let perms = null; try { perms = await rhPermsSessao_(env, quem, sessao); } catch (e) { perms = null; }
+  if (!perms) return J({ ok: false, erro: 'Entre de novo para enviar a mensagem.' }, 401);
+  if (!perms.includes('dados_pessoais') && !perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode enviar as boas-vindas do estágio.' }, 403);
+  const trava = 'bv:' + f.d;
+  try { if (await env.CACHE.get(trava)) return J({ ok: false, repetido: true, erro: 'As boas-vindas para este número acabaram de sair. Confira no WhatsApp 1.' }, 409); await env.CACHE.put(trava, '1', { expirationTtl: 600 }); } catch (e) { /* sem KV: segue */ }
+  const r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(b.nome));
+  return J(r.ok ? { ok: true } : { ok: false, incerto: !!r.incerto, erro: r.incerto ? 'O WhatsApp 1 não confirmou o envio. Confira no WhatsApp antes de mandar de novo.' : 'Não consegui enviar pelo WhatsApp 1. Tente de novo.' });
+}
 export async function rotaMsgSistemaEnviar_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
   const bruto = (await req.text()).slice(0, 8000);
@@ -6183,6 +6246,7 @@ async function expedienteEsquema_(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_expediente_aviso (dia TEXT NOT NULL, conversa_id INTEGER NOT NULL, turno_id TEXT NOT NULL, enviado_em TEXT NOT NULL DEFAULT '', PRIMARY KEY (dia, conversa_id))").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_exp_aviso_turno ON msg_expediente_aviso (turno_id, conversa_id)').run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_expediente_gestor (whats TEXT PRIMARY KEY, nome TEXT NOT NULL DEFAULT '', visto_em TEXT NOT NULL)").run();
+  try { await env.DB.prepare("ALTER TABLE msg_expediente_turno ADD COLUMN texto_fora TEXT NOT NULL DEFAULT ''").run(); } catch (e) { /* já existe */ }   // 19/12: texto de quem escreve depois do fechamento, por turno
   for (const col of ["exp_noite TEXT NOT NULL DEFAULT ''", "exp_noite_em TEXT NOT NULL DEFAULT ''", "exp_urgente TEXT NOT NULL DEFAULT ''", "exp_urgente_em TEXT NOT NULL DEFAULT ''", "exp_bomdia_em TEXT NOT NULL DEFAULT ''"]) { try { await env.DB.prepare('ALTER TABLE msg_conversa ADD COLUMN ' + col).run(); } catch (e) { /* já existe */ } }
   EXP_ESQUEMAS_.add(env.DB);
 }
@@ -6218,7 +6282,15 @@ function expAbertura_(ms, cfg) {
   } catch (e) { return ''; }
 }
 const expTexto_ = (texto, ms, cfg) => { const ab = expAbertura_(ms, cfg); return quandoAbreTexto_(String(texto || '').replace(/\{abertura\}/g, ab || 'amanhã'), ab); };
-async function expTextoFecha_(env) { let c = null; try { c = JSON.parse((await cfgGet(env, 'msg_expediente_texto')) || 'null'); } catch (e) { c = null; } return (c && textoAuto_(c.fecha)) || EXP_FECHA_PADRAO_; }
+/** 19/12 (Pablo): os DOIS textos do fechamento — `fecha` (quem ainda espera resposta) e `fora` (quem escreve depois de fechar).
+ *  Padrão salvo em cfg msg_expediente_texto {fecha, fora}; vazio = texto da casa (o "fora" cai no "Fora do horário" das automáticas). */
+async function expTextosPadrao_(env) {
+  let c = null; try { c = JSON.parse((await cfgGet(env, 'msg_expediente_texto')) || 'null'); } catch (e) { c = null; }
+  let cfg = null; try { cfg = await msgAuto_(env); } catch (e) { cfg = null; }
+  const foraBase = (cfg && cfg.foraHorario && textoAuto_(cfg.foraHorario.texto)) || MSG_AUTO_PADRAO_.foraHorario.texto;
+  return { fecha: (c && textoAuto_(c.fecha)) || EXP_FECHA_PADRAO_, fora: (c && textoAuto_(c.fora)) || foraBase, foraBase };
+}
+async function expTextoFecha_(env) { return (await expTextosPadrao_(env)).fecha; }
 /** Conversas que recebem o aviso ao fechar agora (sem as que já receberam hoje). */
 async function candidatosFechar_(env, ms) {
   const ini = new Date(expDia_(ms) * DIA_MS_ + FUSO_MS_).toISOString(), dia = expDiaIso_(ms);
@@ -6235,7 +6307,8 @@ async function expedientePublico_(env, perms, comPrevia) {
   const out = { aberto: d.aberto, podeAlternar: pode, liberado: livre };
   if (!d.aberto) { out.desde = d.desde; out.nome = d.nome || ''; out.turnoId = d.turnoId; }   // telefone de quem fechou nunca vai para a tela
   if (pode) {
-    out.textoFecha = await expTextoFecha_(env); out.textoFechaPadrao = EXP_FECHA_PADRAO_; out.textoEditavel = livre;
+    const pad = await expTextosPadrao_(env);   // 19/12: quem fecha edita os dois textos na hora (valem só para aquele fechamento)
+    out.textoFecha = pad.fecha; out.textoFechaPadrao = EXP_FECHA_PADRAO_; out.textoFora = pad.fora; out.textoEditavel = true; out.podeSalvarPadrao = livre;
     if (!d.aberto) { try { const f = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_auto_envio WHERE tipo='expediente_fecha' AND periodo=? AND res='fila'").bind(d.turnoId).first(); out.naFila = Number(f && f.n) || 0; } catch (e) { out.naFila = 0; } }
     else if (comPrevia) { try { await expedienteEsquema_(env); out.previaFechar = (await candidatosFechar_(env, Date.now())).length; } catch (e) { out.previaFechar = 0; } }
   }
@@ -6254,18 +6327,19 @@ async function fecharExpediente_(env, req, perms, d) {
   await expedienteEsquema_(env);
   const raw = await cfgGet(env, 'msg_expediente'), atual = expedienteLer_(raw);
   if (!atual.aberto) return { ok: true, jaFechado: true, aviso: expJaFrase_('fechado', atual), expediente: await expedientePublico_(env, perms) };
-  let texto = await expTextoFecha_(env);
-  if (perms.includes('gerir_acessos') && d && typeof d.texto === 'string') {   // o texto do aviso é editável só pelo Admin total (fica salvo para os próximos)
-    const t = textoAuto_(d.texto) || EXP_FECHA_PADRAO_;
-    if (t !== texto) { texto = t; await cfgSet(env, 'msg_expediente_texto', JSON.stringify({ fecha: t === EXP_FECHA_PADRAO_ ? '' : t })); }
-  }
+  // 19/12 (Pablo): quem fecha edita os dois textos; valem só para este fechamento. Só o Admin total pode salvar como padrão (salvarPadrao).
+  const pad = await expTextosPadrao_(env);
+  let texto = pad.fecha, textoFora = pad.fora;
+  if (d && typeof d.texto === 'string') texto = textoAuto_(d.texto) || pad.fecha;
+  if (d && typeof d.textoFora === 'string') textoFora = textoAuto_(d.textoFora) || pad.fora;
+  if (perms.includes('gerir_acessos') && d && d.salvarPadrao === true) await cfgSet(env, 'msg_expediente_texto', JSON.stringify({ fecha: texto === EXP_FECHA_PADRAO_ ? '' : texto, fora: textoFora === pad.foraBase ? '' : textoFora }));
   const por = msgTelefone_(req.headers.get('X-TK-Whats')), nome = (await nomeDisjuntor_(env, req, perms)) || 'Encarregado';
   const desde = agora(), turnoId = 'e' + Date.now().toString(36) + hex(4), fone = (req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20);
   if (!await expTrocar_(env, raw, { aberto: false, por, nome, desde, turnoId, fone })) {
     const agoraEx = await expediente_(env);
     return { ok: false, cod: 409, erro: agoraEx.aberto ? 'Outra pessoa mudou o atendimento online agora. Confira e tente de novo.' : expJaFrase_('fechado', agoraEx), expediente: await expedientePublico_(env, perms) };
   }
-  await env.DB.prepare('INSERT OR IGNORE INTO msg_expediente_turno (turno_id, fechou_em, fechou_por, fechou_nome, texto_fecha) VALUES (?,?,?,?,?)').bind(turnoId, desde, por, nome, texto).run();
+  await env.DB.prepare('INSERT OR IGNORE INTO msg_expediente_turno (turno_id, fechou_em, fechou_por, fechou_nome, texto_fecha, texto_fora) VALUES (?,?,?,?,?,?)').bind(turnoId, desde, por, nome, texto, textoFora).run();
   let lojaCheiaEncerrada = false;
   try { if ((await disjuntor_(env)).ligado) { const r = await retomarDisjuntor_(env, req, perms, { aviso: false }); lojaCheiaEncerrada = !!(r && r.ok); } } catch (e) { /* a loja cheia segue; a faixa mostra */ }
   const ms = Date.now(), dia = expDiaIso_(ms), ids = await candidatosFechar_(env, ms), novos = [];
@@ -6384,7 +6458,9 @@ async function autoDuranteExpediente_(env, canal, m, ex) {
   if (urgente) { tipo = 'expediente_urgente'; texto = EXP_URGENTE_TEXTO_; }
   else {
     if (await ja('expediente_urgente') || await ja('expediente_fecha')) return { tipo: 'expediente', marcado: true };   // já sabe que fechou
-    tipo = 'expediente_fora'; texto = (cfg && cfg.foraHorario && cfg.foraHorario.texto) || MSG_AUTO_PADRAO_.foraHorario.texto;
+    tipo = 'expediente_fora';
+    let tr = null; try { tr = await env.DB.prepare('SELECT texto_fora FROM msg_expediente_turno WHERE turno_id=?').bind(turno).first(); } catch (e) { tr = null; }
+    texto = (tr && textoAuto_(tr.texto_fora)) || (await expTextosPadrao_(env)).fora;   // 19/12: o texto escolhido por quem fechou este turno
   }
   texto = expTexto_(texto, Date.now(), cfg);
   const reserva = await env.DB.prepare("INSERT OR IGNORE INTO msg_auto_envio (conversa_id, tipo, periodo, em, res) VALUES (?,?,?,?,'enviando')").bind(conv, tipo, turno, agora()).run();
@@ -9179,6 +9255,7 @@ export default {
     ctx.waitUntil(fotosWaflyCron_(env).catch(falhou_('cron:foto_wafly')));   // 12/12: foto do WhatsApp pela API da Wafly quando o webhook não traz senderPhoto   // 10/12: cliente esperando 10/20 min no expediente
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
+    ctx.waitUntil(processarSisAgenda_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:sis_agenda')));   // 20/12: mensagens do sistema com hora marcada
     ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));
     ctx.waitUntil(processarExpediente_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:expediente')));   // 13/12: atendimento online — fila de avisos e alertas de 18h10/7h45   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
     ctx.waitUntil(dispararPostagens_(env));                                   // a cada minuto: publica o que está na hora
@@ -9263,6 +9340,7 @@ export default {
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
+    if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
     if (url.pathname.indexOf('/wh/') === 0) { try {

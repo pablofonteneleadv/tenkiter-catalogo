@@ -122,7 +122,7 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   s = await B('POST', '/msg/expediente', { acao: 'qualquer' }, 'tk2.encarregado');
   chk('ação inválida recusada em português', s.r.status === 400 && /abrir ou fechar/.test(s.j.erro), s.j);
   s = await B('GET', '/msg/expediente?previa=1', null, 'tk2.encarregado');
-  chk('encarregada vê o texto padrão e a prévia (A, H e K: 3 clientes)', s.j.expediente.podeAlternar === true && s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.previaFechar === 3 && s.j.expediente.textoEditavel === false, s.j.expediente);
+  chk('encarregada vê o texto padrão e a prévia (A, H e K: 3 clientes)', s.j.expediente.podeAlternar === true && s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.previaFechar === 3 && s.j.expediente.textoEditavel === true && s.j.expediente.textoFora === TEXTO_FORA && s.j.expediente.podeSalvarPadrao === false, s.j.expediente);
   s = await B('GET', '/msg/expediente', null, 'tk2.admin');
   chk('Admin total pode alternar, edita o texto e fica liberado para enviar', s.j.expediente.podeAlternar && s.j.expediente.textoEditavel && s.j.expediente.liberado);
 
@@ -350,13 +350,31 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
   chk('turno da quarta: quem fechou/abriu, avisos, urgentes, noite e retomadas', s.j.ok && t1 && t1.fechou_nome && t1.abriu_nome && t1.avisos_fecha === 2 && t1.urgentes === 1 && t1.noite === 3 && t1.retomadas === 5, t1);
   chk('3 turnos registrados', s.j.turnos.length === 3, s.j.turnos.length);
 
-  console.log('--- texto editável só pelo Admin total ---');
-  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Texto da encarregada' }, 'tk2.encarregado');
-  chk('encarregada fecha, mas o texto dela é ignorado', s.j.ok && (await DB.prepare('SELECT texto_fecha FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first()).texto_fecha === TEXTO_FECHA);
+  console.log('--- 19/12: quem fecha edita as duas mensagens (valem só para este fechamento) ---');
+  const ultTurno = () => DB.prepare('SELECT turno_id, texto_fecha, texto_fora FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first();
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Texto da encarregada', textoFora: 'Fechamos hoje mais cedo. Amanhã respondemos!' }, 'tk2.encarregado');
+  let tE = await ultTurno();
+  chk('encarregada fecha com os dois textos dela gravados no turno', s.j.ok && tE.texto_fecha === 'Texto da encarregada' && tE.texto_fora === 'Fechamos hoje mais cedo. Amanhã respondemos!', tE);
+  chk('o texto da encarregada não vira padrão', s.j.expediente.textoFecha === TEXTO_FECHA && s.j.expediente.textoFora === TEXTO_FORA, s.j.expediente);
+  { const Z = '5588933100077'; antes = desde(); await cliente(Z, 'Oi, ainda dá pra comprar hoje?');
+    chk('quem escreve depois do fechamento recebe a mensagem 2 escolhida por quem fechou', paraFone(Z).length === 1 && paraFone(Z)[0].message === 'Fechamos hoje mais cedo. Amanhã respondemos!', paraFone(Z)); }
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: '   ', textoFora: '' }, 'tk2.encarregado');
+  tE = await ultTurno();
+  chk('texto vazio volta ao padrão (nunca sai mensagem em branco)', s.j.ok && tE.texto_fecha === TEXTO_FECHA && tE.texto_fora === TEXTO_FORA, tE);
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!', salvarPadrao: true }, 'tk2.encarregado');
+  chk('encarregada não consegue salvar como padrão', s.j.ok && s.j.expediente.textoFecha === TEXTO_FECHA, s.j.expediente);
   await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.encarregado');
   FIX += 60000;
   s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!' }, 'tk2.admin');
-  chk('Admin total edita o texto (fica salvo para os próximos)', s.j.ok && (await DB.prepare('SELECT texto_fecha FROM msg_expediente_turno ORDER BY fechou_em DESC LIMIT 1').first()).texto_fecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFecha === 'Encerramos por hoje. amanhã falamos!', s.j.expediente);
+  chk('Admin total sem marcar "padrão": vale só para o turno', s.j.ok && (await ultTurno()).texto_fecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFecha === TEXTO_FECHA, s.j.expediente);
+  await B('POST', '/msg/expediente', { acao: 'abrir' }, 'tk2.admin');
+  FIX += 60000;
+  s = await B('POST', '/msg/expediente', { acao: 'fechar', texto: 'Encerramos por hoje. amanhã falamos!', textoFora: 'Já fechamos. Amanhã cedo respondemos!', salvarPadrao: true }, 'tk2.admin');
+  chk('Admin total com "padrão": os dois textos ficam para os próximos', s.j.ok && s.j.expediente.textoFecha === 'Encerramos por hoje. amanhã falamos!' && s.j.expediente.textoFora === 'Já fechamos. Amanhã cedo respondemos!' && s.j.expediente.podeSalvarPadrao === true, s.j.expediente);
 
   console.log('--- 13/12: permissão do RH que o catálogo não conhece ---');
   { const s1 = await B('GET', '/msg/expediente', null, 'tk2.rhdisj');
@@ -419,6 +437,41 @@ const L = (s) => Date.parse(s + '-03:00');   // hora de Crateús
     const cY1 = await conv(Y(1)), fim1 = await ac(Y(1));
     chk('sem resposta por mais 2 h: conversa encerrada por falta de resposta', !!cY1.encerrada_em && cY1.encerrada_motivo === 'sem_resposta' && fim1.status === 'concluida' && DataReal.parse(depois1.quando) - DataReal.parse(depois1.lembrete_em) >= 2 * 3600000, { c1: [cY1.encerrada_em, cY1.encerrada_motivo], fim1 });
     chk('Y2 (respondeu) continua aberta', !(await conv(Y(2))).encerrada_em); }
+  console.log('--- 19/12: boas-vindas do estágio pelo Mensageiro (tela de Currículos) ---');
+  { SESS['tk2.rh'] = { permissoes: ['dados_pessoais'], nome: 'Karla RH' }; WHATS['tk2.rh'] = '88900005555';
+    const BV = async (corpo) => { const r = await w.fetch(new Request('https://ig.test/cv/boas-vindas', { method: 'POST', headers: { Origin: O, 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) }), env, {}); return { r, j: await r.json().catch(() => null) }; };
+    const DEST = '88921630000';
+    let s1 = await BV({ whatsapp: WHATS['tk2.atendente'], sessao: 'tk2.atendente', destino: DEST, nome: 'Ana Alice' });
+    chk('sem dados_pessoais: recusado (403), nada sai', s1.r.status === 403 && !paraFone('55' + DEST).length && !paraFone(DEST).length, s1.j);
+    s1 = await BV({ whatsapp: '88900005555', sessao: 'sessao-falsa', destino: DEST, nome: 'Ana Alice' });
+    chk('sessão inválida: 401', s1.r.status === 401, s1.j);
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: '123', nome: 'Ana Alice' });
+    chk('número inválido: 400 em português', s1.r.status === 400 && /WhatsApp válido/.test(s1.j.erro), s1.j);
+    antes = desde();
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: DEST, nome: 'Ana Alice Lima', texto: 'texto livre ignorado' });
+    const saiu = wafly.slice(antes);
+    chk('RH com dados_pessoais: sai 1 mensagem pelo WhatsApp 1 com o texto fixo e o primeiro nome', s1.j.ok && saiu.length === 1 && saiu[0].message === W.textoBoasVindasEstagio_('Ana Alice Lima') && saiu[0].message.startsWith('Oi, Ana! Parabéns') && !saiu[0].message.includes('texto livre'), { j: s1.j, saiu });
+    const sis = await DB.prepare("SELECT tipo, estado, whats_mascarado FROM msg_sistema WHERE tipo='boas_vindas' ORDER BY id DESC LIMIT 1").first();
+    chk('registrada em msg_sistema (aparece em Automáticos, eco não vira conversa)', sis && sis.estado === 'enviado' && sis.whats_mascarado === '(88) 9****-0000', sis);
+    s1 = await BV({ whatsapp: WHATS['tk2.rh'], sessao: 'tk2.rh', destino: DEST, nome: 'Ana Alice' });
+    chk('dois toques seguidos: o segundo é recusado (409), sem mensagem repetida', s1.r.status === 409 && wafly.length === antes + 1, s1.j);
+    s1 = await BV({ whatsapp: WHATS['tk2.admin'], sessao: 'tk2.admin', destino: '88921631111', nome: '' });
+    chk('Admin total também envia; sem nome começa com "Oi!"', s1.j.ok && wafly[wafly.length - 1].message.startsWith('Oi! Parabéns'), s1.j); }
+  console.log('--- 20/12: mensagens do sistema com hora marcada ---');
+  { await W.processarSisAgenda_(env, FIX);
+    await DB.prepare("INSERT INTO msg_sis_agenda (tipo, fone, nome, quando, criado_em) VALUES ('boas_vindas', '88921639999', 'Ana Alice', ?, ?)").bind(new DataReal(FIX + 3600e3).toISOString(), new DataReal(FIX).toISOString()).run();
+    await DB.prepare("INSERT INTO msg_sis_agenda (tipo, fone, nome, quando, criado_em) VALUES ('texto_livre', '88921638888', 'X', ?, ?)").bind(new DataReal(FIX).toISOString(), new DataReal(FIX).toISOString()).run();
+    let antes = desde(), r = await W.processarSisAgenda_(env, FIX);
+    chk('antes da hora não envia; tipo sem texto fixo nunca envia', wafly.length === antes && r.enviadas === 0, r);
+    const ruim = await DB.prepare("SELECT estado FROM msg_sis_agenda WHERE tipo='texto_livre'").first();
+    chk('tipo desconhecido fica como falhou', ruim && ruim.estado === 'falhou', ruim);
+    r = await W.processarSisAgenda_(env, FIX + 3601e3);
+    const m = wafly.slice(antes);
+    chk('na hora: 1 boas-vindas com texto fixo', r.enviadas === 1 && m.length === 1 && m[0].message === W.textoBoasVindasEstagio_('Ana Alice'), { r, m });
+    r = await W.processarSisAgenda_(env, FIX + 7200e3);
+    chk('não repete no minuto seguinte', r.vistas === 0 && wafly.length === antes + 1, r);
+    const ok1 = await DB.prepare("SELECT estado, enviado_em FROM msg_sis_agenda WHERE tipo='boas_vindas'").first();
+    chk('fica marcada como enviada', ok1 && ok1.estado === 'enviada' && ok1.enviado_em, ok1); }
   globalThis.Date = DataReal;
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)');
   if (falhas.length) process.exit(1);
