@@ -22,10 +22,12 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, service_workers="block")
     ctx.add_init_script(SESSION); install(ctx, perms=PERMS_ALL, versao="4.1", protegido=True)
     pg = ctx.new_page(); erros = []; pg.on("pageerror", lambda e: erros.append(str(e))); pg.on("dialog", lambda d: d.accept())
-    respostas = []
+    respostas = []; bv_pedidos = []; bv_resp = [{"ok": True}]
     def h(route):
         r = route.request
         if r.method != "POST": return route.fallback()
+        if r.url.endswith("/cv/boas-vindas"):   # 19/12: boas-vindas pelo Mensageiro
+            bv_pedidos.append(json.loads(r.post_data or "{}")); return resp(route, bv_resp.pop(0) if bv_resp else {"ok": True})
         try: d = json.loads(r.post_data or "{}")
         except Exception: return route.fallback()
         a = d.get("action")
@@ -44,6 +46,8 @@ with sync_playwright() as p:
     pg.click("[data-k=sv]"); pg.wait_for_timeout(700)
     ms = pg.inner_text("[data-k=ms]")
     chk("Estagiando: 'Acessos de estagiária liberados e mensagem enviada'", "Acessos de estagiária liberados e mensagem enviada" in ms, ms)
+    chk("RH já enviou: a tela não pede outra mensagem ao Mensageiro", not bv_pedidos, bv_pedidos)
+    chk("botão 'Enviar boas-vindas' aparece com Estagiando", pg.locator("[data-k=bv]").is_visible())
     chk("resumo anunciado (role=status) e sem cor de erro", pg.get_attribute("[data-k=ms]", "role") == "status" and "erro-auto" not in (pg.get_attribute("[data-k=ms]", "class") or ""))
     chk("histórico mostra o registro automático", "Automático: Acessos de estágio liberados" in pg.inner_text("[data-k=hist]"))
     pg.screenshot(path=os.path.join(SAIDA, "curriculo-estagiando.png"), full_page=True)
@@ -55,10 +59,16 @@ with sync_playwright() as p:
     if pg.locator("[data-k=dev]").is_visible(): pg.fill("[data-k=dev]", "2026-12-10")
     pg.click("[data-k=sv]"); pg.wait_for_timeout(700)
     t = pg.inner_text("[data-k=ms]")
-    chk("WhatsApp falhou: erro legível, acessos continuam aplicados (destaque de erro)", "não foi enviada pelo WhatsApp" in t and "erro-auto" in (pg.get_attribute("[data-k=ms]", "class") or "") and "{" not in t, t)
+    chk("Apps Script falhou: a tela manda as boas-vindas pelo Mensageiro (número e nome do currículo, sessão de quem salvou)", len(bv_pedidos) == 1 and bv_pedidos[0].get("destino") == CV.get("WhatsApp") and bv_pedidos[0].get("nome") == CV.get("Nome") and bv_pedidos[0].get("sessao"), bv_pedidos)
+    chk("Mensageiro enviou: 'boas-vindas enviadas pelo WhatsApp 1 ✓' sem destaque de erro", "boas-vindas enviadas pelo WhatsApp 1" in t and "erro-auto" not in (pg.get_attribute("[data-k=ms]", "class") or "") and "{" not in t, t)
+    bv_resp.append({"ok": False, "incerto": True, "erro": "O WhatsApp 1 não confirmou o envio. Confira no WhatsApp antes de mandar de novo."})
+    pg.click("[data-k=bv]"); pg.wait_for_timeout(700)
+    t = pg.inner_text("[data-k=ms]")
+    chk("botão reenvia (com confirmação) e mostra o erro legível em destaque", len(bv_pedidos) == 2 and "não confirmou o envio" in t and "erro-auto" in (pg.get_attribute("[data-k=ms]", "class") or ""), t)
     respostas.append({"ok": True, "historico": hist})
     pg.select_option("[data-k=st]", "Entrevista"); pg.click("[data-k=sv]"); pg.wait_for_timeout(700)
     chk("status sem automação (RH 3.43 ou status comum): só 'Salvo ✓'", pg.inner_text("[data-k=ms]").strip() == "Salvo ✓", pg.inner_text("[data-k=ms]"))
+    chk("fora de Estagiando o botão de boas-vindas some", not pg.locator("[data-k=bv]").is_visible())
     chk("sem erro de JS (currículos)", not erros, erros); ctx.close()
 
     print("== Mensagens → Mais → Automáticos ==")
