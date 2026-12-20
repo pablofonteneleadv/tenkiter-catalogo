@@ -43,6 +43,7 @@ def axe(pg, rotulo):
 
 
 PADRAO = 'Oi! Sentimos muito por não termos conseguido concluir seu atendimento hoje. Nosso atendimento online já encerrou, e amanhã entraremos em contato o mais cedo possível. Se for urgente, responda com a palavra URGENTE que daremos prioridade.'
+FORA = 'Oi! Nosso atendimento funciona das 7h30 às 18h. Amanhã lhe responderemos!'
 ERRO = 'Atendimento online fechado. Ele reabre quando o encarregado abrir.'
 TURNO = {'ok': True, 'em': '2026-12-10T12:00:00Z', 'esperando': 4, 'semDono': 2, 'retornos': 1, 'incertas': 0, 'fotosVelhas': 3, 'naoAchou': 1}
 
@@ -53,7 +54,7 @@ def novo_estado(pode=True, aberto=True, liberado=False):
         d = {'aberto': est['aberto'], 'podeAlternar': est['pode'], 'liberado': est['liberado']}
         if not est['aberto']: d.update({'desde': est['desde'], 'nome': 'Karla', 'turnoId': 'e1'})
         if est['pode']:
-            d.update({'textoFecha': PADRAO, 'textoFechaPadrao': PADRAO, 'textoEditavel': est['liberado']})
+            d.update({'textoFecha': PADRAO, 'textoFechaPadrao': PADRAO, 'textoFora': FORA, 'textoEditavel': True, 'podeSalvarPadrao': est['liberado']})
             if est['aberto'] and previa: d['previaFechar'] = 3
         return d
     est['estado'] = estado
@@ -173,7 +174,11 @@ with sync_playwright() as p:
         foto(pg, f'expediente-{largura}-lista.png')
         bt.click(); pg.wait_for_selector('#ms-gaveta #ms-onl-confirmar', timeout=6000)
         chk(f'{largura}: janela mostra ANTES de confirmar quantas clientes recebem o aviso', pg.inner_text('#ms-onl-previa').strip() == '3 clientes vão receber o aviso.', pg.inner_text('#ms-onl-previa'))
-        chk(f'{largura}: encarregada vê o texto do aviso (sem editar: só o Admin total edita)', pg.locator('#ms-onl-texto').evaluate('e=>e.tagName') == 'P' and pg.inner_text('#ms-onl-texto').strip() == PADRAO)
+        chk(f'{largura}: encarregada vê e edita a mensagem 1 (quem espera resposta)', pg.locator('#ms-onl-texto').evaluate('e=>e.tagName') == 'TEXTAREA' and pg.input_value('#ms-onl-texto') == PADRAO)
+        chk(f'{largura}: encarregada vê e edita a mensagem 2 (quem escrever depois)', pg.locator('#ms-onl-fora').evaluate('e=>e.tagName') == 'TEXTAREA' and pg.input_value('#ms-onl-fora') == FORA)
+        chk(f'{largura}: as duas com rótulo visível', pg.locator("label[for='ms-onl-texto']").is_visible() and pg.locator("label[for='ms-onl-fora']").is_visible())
+        chk(f'{largura}: encarregada não vê "salvar como padrão"', pg.locator('#ms-onl-padrao').count() == 0)
+        pg.fill('#ms-onl-fora', 'Fechamos mais cedo hoje. Amanhã respondemos!')
         chk(f'{largura}: botão de confirmar com 44 px', pg.evaluate("document.querySelector('#ms-onl-confirmar').getBoundingClientRect().height>=43.5"))
         axe(pg, f'janela de fechar ({largura})')
         foto(pg, f'expediente-{largura}-janela.png')
@@ -182,7 +187,7 @@ with sync_playwright() as p:
         chk(f'{largura}: cancelar a confirmação não fecha nada', not est['posts'] and pg.locator('#ms-gaveta').count() == 1)
         resposta['aceitar'] = True
         pg.click('#ms-onl-confirmar'); pg.wait_for_selector('#ms-expediente.fechado', timeout=5000); pg.wait_for_timeout(200)
-        chk(f'{largura}: confirmar manda fechar (sem texto: não é Admin total)', est['posts'] and est['posts'][-1] == {'acao': 'fechar'}, est['posts'])
+        chk(f'{largura}: confirmar manda fechar com as duas mensagens', est['posts'] and est['posts'][-1] == {'acao': 'fechar', 'texto': PADRAO, 'textoFora': 'Fechamos mais cedo hoje. Amanhã respondemos!'}, est['posts'])
         faixa = pg.inner_text('#ms-expediente')
         chk(f'{largura}: faixa "Atendimento online fechado por Karla às HH:MM"', 'Atendimento online fechado por Karla às ' in faixa, faixa)
         chk(f'{largura}: "Abrir atendimento online" no lugar do fechar, com 44 px', pg.locator('#ms-onl-abrir').is_visible() and pg.locator('#ms-onl-fechar').count() == 0 and pg.evaluate("document.querySelector('#ms-onl-abrir').getBoundingClientRect().height>=43.5"))
@@ -245,8 +250,10 @@ with sync_playwright() as p:
         pg.click('#ms-onl-fechar'); pg.wait_for_selector('#ms-gaveta textarea#ms-onl-texto', timeout=6000)
         chk(f'{largura}: Admin total edita o texto do aviso', pg.input_value('#ms-onl-texto') == PADRAO)
         pg.fill('#ms-onl-texto', 'Encerramos por hoje. amanhã falamos!')
+        chk(f'{largura}: Admin total vê "usar como padrão"', pg.locator('#ms-onl-padrao').is_visible())
+        pg.check('#ms-onl-padrao')
         pg.click('#ms-onl-confirmar'); pg.wait_for_selector('#ms-expediente.fechado', timeout=5000)
-        chk(f'{largura}: fechar manda o texto editado', est['posts'][-1] == {'acao': 'fechar', 'texto': 'Encerramos por hoje. amanhã falamos!'}, est['posts'][-1:])
+        chk(f'{largura}: fechar manda o texto editado', est['posts'][-1] == {'acao': 'fechar', 'texto': 'Encerramos por hoje. amanhã falamos!', 'textoFora': FORA, 'salvarPadrao': True}, est['posts'][-1:])
         chk(f'{largura}: faixa diz que o Admin total pode responder', 'Você é Admin total' in pg.inner_text('#ms-expediente'))
         abrir_conversa(pg, 1)
         chk(f'{largura}: Admin total: conversa individual liberada', pg.evaluate("!document.querySelector('#ms-texto').disabled") and pg.locator('#ms-conversa .ms-onl-conv').count() == 0)
