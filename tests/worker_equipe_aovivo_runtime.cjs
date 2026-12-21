@@ -37,20 +37,23 @@ const { Miniflare } = require('../instagram-worker/node_modules/miniflare');
     // escrita na Equipe avisa na hora; o aviso não leva conteúdo
     const antes = recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq;
     r = await mf.dispatchFetch('https://worker.test/equipe/mensagem', { method: 'POST', headers: H(), body: JSON.stringify({ sala: 'geral', texto: 'segredo da loja' }) });
-    assert.equal(r.status, 200, 'Mensagem no Geral gravada');
+    assert.equal(r.status, 200, 'Mensagem no Geral gravada'); await r.arrayBuffer();
     await esperar(() => recebidos.some((x) => x.tipo === 'atualizar' && x.seq > antes));
     assert(!JSON.stringify(recebidos).includes('segredo'), 'Socket não carrega o texto');
     assert(recebidos.every((x) => Object.keys(x).every((k) => ['tipo', 'seq'].includes(k))), 'Só tipo e seq');
     // canais independentes: aviso das Mensagens não chega à Equipe
     const seq = recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq;
-    await mf.dispatchFetch('https://worker.test/teste/sinal-msg'); await new Promise((ok) => setTimeout(ok, 60));
+    await (await mf.dispatchFetch('https://worker.test/teste/sinal-msg')).arrayBuffer(); await new Promise((ok) => setTimeout(ok, 60));
     assert.equal(recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq, seq, 'Canal das Mensagens não mexe na Equipe');
     // leitura não avisa ninguém (só escrita)
-    await mf.dispatchFetch('https://worker.test/equipe/inicio', { headers: H() }); await new Promise((ok) => setTimeout(ok, 60));
+    await (await mf.dispatchFetch('https://worker.test/equipe/inicio', { headers: H() })).arrayBuffer(); await new Promise((ok) => setTimeout(ok, 60));
     assert.equal(recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq, seq, 'Leitura não gera aviso');
     // escrita recusada (texto vazio) não acorda ninguém
-    r = await mf.dispatchFetch('https://worker.test/equipe/mensagem', { method: 'POST', headers: H(), body: JSON.stringify({ sala: 'geral', texto: '' }) }); await new Promise((ok) => setTimeout(ok, 60));
-    assert.notEqual((await r.json()).ok, true, 'Mensagem vazia é recusada');
+    // 21/12/2026: lê a resposta na hora. Antes ela ficava parada 60 ms antes do r.json() e, numa execução do CI (18/12),
+    // o corpo chegou inutilizável ("Body has already been read"). Toda resposta deste teste agora é lida ou descartada na hora.
+    r = await mf.dispatchFetch('https://worker.test/equipe/mensagem', { method: 'POST', headers: H(), body: JSON.stringify({ sala: 'geral', texto: '' }) });
+    const vazia = await r.json(); await new Promise((ok) => setTimeout(ok, 60));
+    assert.notEqual(vazia.ok, true, 'Mensagem vazia é recusada');
     assert.equal(recebidos.filter((x) => x.tipo === 'atualizar').at(-1).seq, seq, 'Escrita recusada não gera aviso');
     // sem a permissão da Equipe não há ticket
     permissoes = []; assert.equal((await ticket(H('tk3.sem-equipe'))).status, 403, 'Sem acesso à Equipe não recebe ticket');
