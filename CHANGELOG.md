@@ -1,5 +1,10 @@
 # Changelog
 
+## 8.16.22 — Mudança de acesso chega na hora ao ERP
+
+- Ao demitir, descartar, trocar função ou mudar permissão, a tela avisa o ERP na hora; antes ele só via na conferência de 2 em 2 minutos, que continua como reserva.
+- O aviso leva só o assunto ("pessoas"), sem nome, número ou permissão. O ERP busca o conteúdo no RH, com assinatura. O RH não mudou.
+
 ## 8.16.21 — Resposta automática não vai mais para a equipe
 
 - As respostas automáticas de cliente ("fora do horário", boas-vindas e aviso de atendimento fechado) não saem mais para números da equipe: PIN do app, área Equipe, equipe da Esteira, alertas de Admin e quem recebeu as boas-vindas do estágio. O número é comparado pelos 8 últimos dígitos, com ou sem o 9.

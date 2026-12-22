@@ -2489,7 +2489,7 @@ function wireTabEquipe(){
   document.querySelectorAll('#app .admin-level-sel').forEach(function(sel){
     sel.addEventListener('change', async function(){
       var whats = sel.closest('tr').getAttribute('data-whats');
-      var resp = await submitResult({
+      var resp = await acessosReq({
         action:'atualizar_nivel_user', whatsappAdmin: state.user.whatsapp, senhaAdmin: state.user.password,
         whatsappAlvo: whats, novoNivel: parseInt(sel.value, 10)
       });
@@ -2508,7 +2508,7 @@ function wireTabEquipe(){
       if (whats === state.user.whatsapp && novoStatus === 'Inativo'){
         avisar('Você não pode desativar a própria conta por aqui.'); return;
       }
-      var resp = await submitResult({
+      var resp = await acessosReq({
         action:'alterar_status_user', whatsappAdmin: state.user.whatsapp, senhaAdmin: state.user.password,
         whatsappAlvo: whats, novoStatus: novoStatus
       });
@@ -3148,8 +3148,16 @@ TKPermissoes.configurar({
 });
 
 /* ---------------- v4: painel "Acessos" (Admin total) ---------------- */
-function acessosReq(extra){
-  return submitResult(Object.assign({ whatsappAdmin: state.user.whatsapp, senhaAdmin: state.user.password }, extra));
+// Campainha do ERP: só o assunto, sem dado de ninguém. Falha não atrapalha: o ERP confere sozinho a cada 2 minutos.
+function avisarErp_(assunto){
+  try { fetch(INSTAGRAM_URL + '/avisos/tocar', { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ assunto: assunto }) }).catch(function(){}); } catch (e) { /* segue */ }
+}
+var ACESSOS_GRAVAM_ = /^(acessos_(criar|excluir|nome_erp|status|perfil|permissao|modelos_salvar|modelos_excluir)|atualizar_nivel_user|alterar_status_user)$/;
+async function acessosReq(extra){
+  var r = await submitResult(Object.assign({ whatsappAdmin: state.user.whatsapp, senhaAdmin: state.user.password }, extra));
+  // sem resposta também toca: o RH pode ter gravado
+  if (ACESSOS_GRAVAM_.test(String(extra && extra.action)) && (!r || r.ok || r.demorou)) avisarErp_('pessoas');
+  return r;
 }
 function permObj(x){
   if (Array.isArray(x)){ var o = {}; x.forEach(function(k){ o[k] = true; }); return o; }

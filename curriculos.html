@@ -103,6 +103,10 @@ function fotoErro(img) {
 // v4.32: gravação NUNCA repete sozinha (se o 1º pedido chegou ao servidor e a resposta é que demorou, repetir gravaria duas vezes) e enquanto grava
 // o recarregar da tela fica protegido (TKOcupado, nav.js). Leitura continua tentando 2×: o Apps Script às vezes demora a "acordar".
 const ACOES_GRAVAM_ = { curriculos_atualizar: 1, curriculos_antigos_nota: 1 };
+// Campainha do ERP: mudar a situação do currículo muda o acesso. Só o assunto; falha não atrapalha (o ERP confere a cada 2 minutos).
+function avisarErp_() {
+  try { fetch('https://tenkiter-ig.distkrpconfeccoes.workers.dev/avisos/tocar', { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: '{"assunto":"pessoas"}' }).catch(() => {}); } catch (e) { /* segue */ }
+}
 async function chamar(action, corpo) {
   const s = getSessao(); if (!s) return { ok: false, erro: 'Entre de novo.', sessaoInvalida: true };
   const grava = !!ACOES_GRAVAM_[action], fim = grava && window.TKOcupado ? TKOcupado.inicio('salvando currículo') : null;
@@ -118,7 +122,7 @@ async function chamar(action, corpo) {
       } catch (e) { clearTimeout(t); if (grava) return { ok: false, demorou: true, erro: 'Não recebi a resposta do servidor. A alteração pode ter sido salva: recarregue a lista para conferir antes de salvar de novo.' }; }
     }
     return { ok: false, erro: 'Sem conexão ou o servidor demorou demais.' };
-  } finally { if (fim) fim(); }
+  } finally { if (action === 'curriculos_atualizar') avisarErp_(); if (fim) fim(); }
 }
 
 function telaLogin(msg) {
