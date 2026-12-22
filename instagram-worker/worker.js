@@ -4603,6 +4603,28 @@ export async function rhParearSeAdmin_(env, req, perms) {
   await cfgSet(env, 'rh_sistema_segredo', seg);
   return true;
 }
+/* 22/12/2026 (Pablo): campainha do ERP. A tela grava no RH e, no sucesso, toca aqui só com o ASSUNTO; o ERP olha a hora da última
+ * mudança e busca o conteúdo assinado no RH. Pública de propósito: não recebe nem devolve pessoa, número ou permissão, e um toque
+ * falso só adianta uma conferência. A sincronização de 2 em 2 minutos do ERP continua como reserva. */
+const AVISO_ASSUNTOS_ = ['pessoas', 'clientes', 'produtos', 'pedidos'];
+export async function rotaAvisos_(env, req, url, J, agora = Date.now()) {
+  if (url.pathname === '/avisos/estado') {
+    if (req.method !== 'GET') return J({ ok: false, erro: 'Use GET.' }, 405);
+    const r = await env.DB.prepare("SELECT chave, valor FROM cfg WHERE chave IN ('aviso_pessoas','aviso_clientes','aviso_produtos','aviso_pedidos')").all();
+    const mudou = {};
+    for (const x of (r && r.results) || []) mudou[String(x.chave).slice(6)] = Number(x.valor) || 0;
+    return J({ ok: true, mudou });
+  }
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  const texto = await req.text();
+  let b = null;
+  try { b = texto.length <= 200 ? JSON.parse(texto) : null; } catch (e) { b = null; }
+  const assunto = b && AVISO_ASSUNTOS_.includes(b.assunto) ? b.assunto : '';
+  if (!assunto) return J({ ok: false, erro: 'Assunto desconhecido.' }, 400);
+  const antes = Number(await cfgGet(env, 'aviso_' + assunto)) || 0;
+  if (agora - antes >= 300 || antes > agora) await cfgSet(env, 'aviso_' + assunto, String(agora));   // toques colados viram um
+  return J({ ok: true });
+}
 /** POST /msg/sistema/puxar (pública, sem corpo): pede ao RH as mensagens do sistema na fila e envia pelo WhatsApp 1. Não devolve nada delas. */
 export async function rotaMsgSistemaPuxar_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
@@ -9400,6 +9422,7 @@ export default {
       const m = g.metadata || {}, nome = String(m.nome || 'mensagens.txt').replace(/[^A-Za-z0-9._-]/g, '_');
       return new Response(g.value, { status: 200, headers: { 'Content-Type': String(m.tipo || 'application/octet-stream'), 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' } });
     }
+    if (url.pathname === '/avisos/tocar' || url.pathname === '/avisos/estado') { try { return await rotaAvisos_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Aviso indisponível agora.' }, 503); } }   // 22/12: campainha do ERP
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/msg/sistema/puxar') { try { return await rotaMsgSistemaPuxar_(env, req, J); } catch (e) { return J({ ok: true, enviadas: 0 }); } }   // 20/12: código do "Esqueci a senha" buscado no RH
     if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos

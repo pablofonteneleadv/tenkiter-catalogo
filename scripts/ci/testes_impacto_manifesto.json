@@ -504,6 +504,10 @@
       "catalogo",
       "mensagens"
     ],
+    "tests/worker_avisos_erp.js": [
+      "treinamentos",
+      "infra"
+    ],
     "tests/worker_msg_sistema.js": [
       "mensagens",
       "infra"
