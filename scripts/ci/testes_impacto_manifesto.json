@@ -764,6 +764,9 @@
       "catalogo",
       "midia"
     ],
+    "tests/painel_v49.py": [
+      "catalogo"
+    ],
     "tests/worker_midia_mini.js": [
       "midia",
       "catalogo"
