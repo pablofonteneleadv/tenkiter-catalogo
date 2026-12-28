@@ -76,6 +76,20 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 8; i++) x = await manda(M({ whats: '88977778888' }));
   chk('freio por número: no máximo ' + W.ERP_LIMITE_FONE_ + ' em 10 min', x.s === 429 && wafly.length === antes + W.ERP_LIMITE_FONE_, { x, n: wafly.length - antes });
 
+  // Falhas do banco e pedidos simultâneos (revisão de 28/12)
+  const real = DB.prepare; let quebra = null, vezes = 0, atraso = 0;
+  DB.prepare = (sql) => { const o = real(sql); if (quebra && quebra.test(sql) && vezes-- > 0) { for (const k of ['run', 'first', 'all']) o[k] = async () => { throw new Error('D1 fora'); }; return o; } if (atraso) { const f = o.first; o.first = async () => { const v = await f(); await dorme(atraso); return v; }; } return o; };
+  const caso = async (re, n = 1) => { quebra = re; vezes = n; const m = M({ whats: '889' + String(Math.random()).slice(2, 10) }), a = wafly.length, p = await manda(m); quebra = null; const q = await manda(m); return { p, q, n: wafly.length - a }; };
+  x = await caso(/INSERT INTO msg_sistema/); chk('banco falha antes do envio: diz que nada saiu e a mesma chave ainda manda', x.p.s === 503 && x.p.j.estado === 'nao_enviado' && x.q.j.estado === 'enviado' && x.n === 1, x);
+  x = await caso(/SELECT valor FROM cfg/); chk('banco falha ao ler o segredo: 503, não recusa', x.p.s === 503 && x.q.j.ok && x.n === 1, x);
+  x = await caso(/UPDATE msg_erp_envio/); chk('gravação do estado falha uma vez: tenta de novo e guarda', x.p.j.estado === 'enviado' && x.q.j.estado === 'enviado' && x.n === 1, x);
+  x = await caso(/UPDATE msg_sistema/); chk('registro falha depois do envio: devolve o resultado verdadeiro, sem repetir', x.p.j.estado === 'enviado' && x.n === 1, x);
+  x = await caso(/UPDATE msg_erp_envio/, 2); chk('estado que não gravou: resposta certa e nunca manda duas', x.p.j.estado === 'enviado' && x.q.j.estado === 'enviando' && x.n === 1, x);
+  await real("UPDATE msg_erp_envio SET em=em-61000 WHERE estado='enviando'").run();
+  modo = 'recusa'; const m4 = M({ whats: '88944445555' }); await manda(m4); x = await manda(m4); modo = 'ok'; chk('repetir envio recusado traz a frase do erro', x.j.repetido && x.j.estado === 'erro' && !!x.j.erro, x);
+  atraso = 5; antes = wafly.length; await Promise.all(Array.from({ length: 20 }, () => manda(M({ whats: '88922223333' })))); atraso = 0;
+  chk('20 pedidos ao mesmo tempo não furam o freio', wafly.length - antes === W.ERP_LIMITE_FONE_, wafly.length - antes); DB.prepare = real;
+
   console.log('--- sessão: resposta lenta do Apps Script ---');
   sessoes = 0; api = async (n) => { if (n === 1) { await dorme(400); return { quem: 1 }; } return { quem: n }; };
   let r = await W.sessaoPerguntar_('https://api.fake/x', {}, 50); chk('primeira lenta: vale a segunda', r.quem === 2 && sessoes === 2, { r, sessoes });
@@ -96,6 +110,12 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   x = await acesso(); await esperar(); x = await acesso(); chk('acesso retirado no RH: recusado na consulta seguinte, mesmo com resposta lenta', x.s === 401 || x.s === 403, x); await esperar();
   api = async () => ({ ok: false }); x = await acesso('tk3.nova'); chk('sessão inválida nunca passa', x.s === 401 || x.s === 403, x);
   await DB.prepare('UPDATE sessao_cache SET em=?').bind(Date.now() - 700000).run(); api = async () => { throw new Error('fora'); }; x = await acesso(); chk('conferência com mais de 10 min não vale: 503', x.s === 503, x);
+
+  // RH lento só para o disjuntor não segura a tela de quem não é administrador
+  env.RH_URL = 'https://api.fake/rh'; api = async () => boa; await acesso('tk3.rh'); await esperar(); cacheMem.clear();
+  const f1 = globalThis.fetch; globalThis.fetch = async (u, i) => { if (String(u).endsWith('/rh')) await dorme(2500); return f1(u, i); };
+  t = Date.now(); x = await acesso('tk3.rh'); chk('RH lento no disjuntor: a tela segue em até 1,2 s', x.s === 200 && Date.now() - t < 1900, { ms: Date.now() - t }); await esperar();
+  t = Date.now(); x = await acesso('tk3.rh'); chk('a resposta do RH ficou guardada', x.s === 200 && Date.now() - t < 500, { ms: Date.now() - t });
 
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)' + (falhas.length ? ': ' + falhas.join(' | ') : '')); process.exit(falhas.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -4728,13 +4728,15 @@ async function rhPermsSessao_(env, whats, sessao) {
   const j = await r.json().catch(() => null);
   return j && j.ok && j.usuario && Array.isArray(j.usuario.permissoes) ? j.usuario.permissoes : null;
 }
-async function msgSisEnviar_(env, tipo, fone, texto) {
+async function msgSisEnviar_(env, tipo, fone, texto, passo = {}) {   // passo.saiu: a partir daqui o WhatsApp pode ter recebido
   await iniciar(env); await msgSisTabela_(env);
   const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, fone, texto, segredo);
   const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
   const id = ins.meta.last_row_id;
   if (tipo === 'boas_vindas') { try { await equipeFoneTabela_(env); await env.DB.prepare('INSERT OR REPLACE INTO msg_equipe_fone (fim, origem, em) VALUES (?, ?, ?)').bind(String(fone).replace(/\D/g, '').slice(-8), 'boas_vindas', new Date().toISOString()).run(); } catch (e) { /* conforto */ } }   // 20/12: quem entra na equipe não recebe resposta automática de cliente
+  passo.saiu = true;
   const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  passo.resposta = r;
   const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
   await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
   return Object.assign({ id }, r);
@@ -4752,13 +4754,14 @@ async function erpTabela_(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_erp_envio (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, fone TEXT NOT NULL, conteudo TEXT NOT NULL, em INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'enviando')").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_erp_envio_em ON msg_erp_envio (em)').run();
 }
-const erpResposta_ = (estado, extra) => Object.assign({ ok: estado === 'enviado', estado }, estado === 'sem_confirmacao' ? { incerto: true, erro: 'O WhatsApp não confirmou o envio. Confira com o cliente antes de mandar de novo.' } : estado === 'enviando' ? { incerto: true, erro: 'Este envio ainda está em andamento.' } : {}, extra || {});
+export const ERP_NAO_SAIU_ = { ok: false, estado: 'nao_enviado', erro: 'O Mensageiro da loja falhou agora e nada foi enviado. Tente de novo.' };
+const erpResposta_ = (estado, extra) => Object.assign({ ok: estado === 'enviado', estado }, estado === 'sem_confirmacao' ? { incerto: true, erro: 'O WhatsApp não confirmou o envio. Confira com o cliente antes de mandar de novo.' } : estado === 'enviando' ? { incerto: true, erro: 'Este envio ainda está em andamento.' } : estado === 'erro' ? { erro: 'O WhatsApp da loja não aceitou a mensagem. Confira a conexão do WhatsApp 1.' } : {}, extra || {});
 export async function rotaMsgErp_(env, req, J, agora = Date.now()) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
   const recusa = () => J({ ok: false, estado: 'recusado', erro: 'Pedido não reconhecido.' }, 401);
   const hora = String(req.headers.get('X-TK-ERP-Hora') || ''), assinatura = String(req.headers.get('X-TK-ERP-Assinatura') || '');
   if (!/^\d{13}$/.test(hora) || Math.abs(agora - Number(hora)) > 300000 || !/^[a-f0-9]{64}$/.test(assinatura)) return recusa();
-  const segredo = String((await cfgGet(env, 'erp_segredo').catch(() => '')) || '');
+  const segredo = String((await cfgGet(env, 'erp_segredo')) || '');   // banco fora: cai no 503 da rota, não vira "segredo errado"
   if (segredo.length < 48) return recusa();
   const corpo = await req.text();
   if (corpo.length > 12000 || !igualConst_(assinatura, await hmacHex_(segredo, hora + '|' + corpo))) return recusa();
@@ -4773,19 +4776,29 @@ export async function rotaMsgErp_(env, req, J, agora = Date.now()) {
   // Número e conteúdo só como HMAC: serve para o freio e para notar o mesmo id com outra mensagem.
   const fone = await hmacHex_(segredo, 'fone|' + f.chave), conteudo = await hmacHex_(segredo, 'msg|' + tipo + '|' + f.chave + '|' + texto);
   const ja = async () => {
-    const x = await env.DB.prepare('SELECT estado, conteudo FROM msg_erp_envio WHERE id=?').bind(id).first();
-    return !x ? null : x.conteudo !== conteudo ? J({ ok: false, estado: 'recusado', erro: 'Este envio já foi usado em outra mensagem.' }, 409) : J(erpResposta_(x.estado, { repetido: true }));
+    const x = await env.DB.prepare('SELECT estado, conteudo, em FROM msg_erp_envio WHERE id=?').bind(id).first();
+    if (!x) return null;
+    if (x.conteudo !== conteudo) return J({ ok: false, estado: 'recusado', erro: 'Este envio já foi usado em outra mensagem.' }, 409);
+    return J(erpResposta_(x.estado === 'enviando' && agora - Number(x.em) > 60000 ? 'sem_confirmacao' : x.estado, { repetido: true }));   // parou no meio: ninguém sabe se saiu
   };
   const antes = await ja(); if (antes) return antes;
-  const n = await env.DB.prepare('SELECT COALESCE(SUM(fone=? AND em>=?),0) AS f, COALESCE(SUM(em>=?),0) AS m FROM msg_erp_envio WHERE em>=?').bind(fone, agora - 600000, agora - 60000, agora - 600000).first();
-  if (Number(n.f) >= ERP_LIMITE_FONE_ || Number(n.m) >= ERP_LIMITE_MIN_) return J({ ok: false, estado: 'espera', erro: 'Muitas mensagens seguidas. Espere alguns minutos.' }, 429);
-  const novo = await env.DB.prepare('INSERT OR IGNORE INTO msg_erp_envio (id, tipo, fone, conteudo, em) VALUES (?, ?, ?, ?, ?)').bind(id, tipo, fone, conteudo, agora).run();
-  if (!novo.meta.changes) return (await ja()) || recusa();   // dois pedidos iguais ao mesmo tempo: só um manda
-  let r; try { r = await msgSisEnviar_(env, 'pdv_' + tipo, f.d, texto); } catch (e) { r = { ok: false, incerto: true }; }
+  // Conta e reserva no MESMO comando: pedidos ao mesmo tempo não passam do limite.
+  const novo = await env.DB.prepare('INSERT OR IGNORE INTO msg_erp_envio (id, tipo, fone, conteudo, em) SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM msg_erp_envio WHERE em>=? AND fone=?) < ? AND (SELECT COUNT(*) FROM msg_erp_envio WHERE em>=?) < ?')
+    .bind(id, tipo, fone, conteudo, agora, agora - 600000, fone, ERP_LIMITE_FONE_, agora - 60000, ERP_LIMITE_MIN_).run();
+  if (!novo.meta.changes) return (await ja()) || J({ ok: false, estado: 'espera', erro: 'Muitas mensagens seguidas. Espere alguns minutos.' }, 429);
+  const passo = { saiu: false };
+  let r; try { r = await msgSisEnviar_(env, 'pdv_' + tipo, f.d, texto, passo); } catch (e) {
+    if (!passo.saiu) {   // o banco falhou antes de falar com o WhatsApp: nada foi enviado, então a chave volta a valer
+      await env.DB.prepare('DELETE FROM msg_erp_envio WHERE id=?').bind(id).run().catch(() => {});
+      return J(ERP_NAO_SAIU_, 503);
+    }
+    r = passo.resposta || { ok: false, incerto: true };
+  }
   const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
-  await env.DB.prepare('UPDATE msg_erp_envio SET estado=? WHERE id=?').bind(estado, id).run();
-  if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM msg_erp_envio WHERE em < ?').bind(agora - 30 * 864e5).run();
-  return J(erpResposta_(estado, estado === 'erro' ? { erro: 'O WhatsApp da loja não aceitou a mensagem. Confira a conexão do WhatsApp 1.' } : {}));
+  const gravar = () => env.DB.prepare('UPDATE msg_erp_envio SET estado=? WHERE id=?').bind(estado, id).run();
+  await gravar().catch(gravar).catch(falhou_('erp:estado'));   // o que aconteceu já é sabido: a resposta não depende da gravação
+  if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM msg_erp_envio WHERE em < ?').bind(agora - 30 * 864e5).run().catch(() => {});
+  return J(erpResposta_(estado));
 }
 /* 20/12/2026 (Pablo): mensagens do sistema com hora marcada (ex.: boas-vindas às 9h). Só tipos com texto fixo; o cron envia na hora. */
 async function sisAgendaTabela_(env) {
@@ -9532,7 +9545,7 @@ export default {
     if (url.pathname === '/avisos/tocar' || url.pathname === '/avisos/estado') { try { return await rotaAvisos_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Aviso indisponível agora.' }, 503); } }   // 22/12: campainha do ERP
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/msg/sistema/puxar') { try { return await rotaMsgSistemaPuxar_(env, req, J); } catch (e) { return J({ ok: true, enviadas: 0 }); } }   // 20/12: código do "Esqueci a senha" buscado no RH
-    if (url.pathname === '/msg/sistema/erp') { try { return await rotaMsgErp_(env, req, J); } catch (e) { return J({ ok: false, estado: 'sem_confirmacao', incerto: true, erro: 'O servidor das Mensagens falhou. Confira com o cliente antes de mandar de novo.' }, 500); } }   // 28/12: conector fixo do PDV (assinado)
+    if (url.pathname === '/msg/sistema/erp') { try { return await rotaMsgErp_(env, req, J); } catch (e) { return J(ERP_NAO_SAIU_, 503); } }   // só falha do banco ANTES do envio chega aqui. 28/12: conector fixo do PDV (assinado)
     if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
@@ -9549,7 +9562,15 @@ export default {
     const perms = temposEsteira ? await medirEsteira('sessao', () => permissoes(env, req, medirEsteira, ctx)) : await permissoes(env, req, undefined, ctx);
     if (perms === 'sem_sessao') return J({ ok: false, erro: 'Entre na sua conta de administrador.' }, 401);
     if (perms === 'indisponivel') return J({ ok: false, erro: 'Nao consegui confirmar sua sessao agora. Tente de novo.' }, 503);
-    if (url.pathname.startsWith('/msg/') && Array.isArray(perms) && !perms.includes('msg_disjuntor') && !perms.includes('gerir_acessos')) { try { if (await disjuntorNoRh_(env, req)) perms.push('msg_disjuntor'); } catch (e) { /* sem RH: fica como veio */ } }   // 13/12: a permissão nova vive no RH 3.44 (o catálogo 4.35 não a conhece)
+    if (url.pathname.startsWith('/msg/') && Array.isArray(perms) && !perms.includes('msg_disjuntor') && !perms.includes('gerir_acessos')) { try {
+      const noRh = disjuntorNoRh_(env, req).catch(() => false);
+      // 8.17.0: só quem vai ligar/desligar espera o RH. Nas outras telas são 1,2 s no máximo; a resposta termina em segundo plano e fica guardada 5 min.
+      let relogio = 0;
+      const pode = (url.pathname === '/msg/disjuntor' && req.method === 'POST') || typeof ctx?.waitUntil !== 'function' ? await noRh
+        : await Promise.race([noRh, new Promise((ok) => { relogio = setTimeout(() => { ctx.waitUntil(noRh); ok(false); }, 1200); })]);
+      clearTimeout(relogio);
+      if (pode) perms.push('msg_disjuntor');
+    } catch (e) { /* sem RH: fica como veio */ } }   // 13/12: a permissão nova vive no RH 3.44 (o catálogo 4.35 não a conhece)
     if (url.pathname === '/app/pin' || url.pathname === '/app/pin/tentativa') { try { return await appPin_(env, req, url, J, perms); } catch (e) { return J({ ok: false, erro: 'Não consegui falar com o servidor do PIN agora. Tente de novo.' }, 500); } }   // app 2.6
     if (url.pathname.startsWith('/equipe/')) { try {
       const r = await rotasEquipe_(env, req, url, J, perms, ctx);
