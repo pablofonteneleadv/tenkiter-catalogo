@@ -208,7 +208,9 @@ jobs:
           bash scripts/ci/apt_seguro.sh   # o --with-deps também roda apt-get update
           python -m playwright install --with-deps chromium
           bash scripts/ci/garantir_ffmpeg.sh
-          curl -fsSL https://cdn.jsdelivr.net/npm/axe-core@4.10.2/axe.min.js -o tests/axe.min.js
+          # 12/12/2026: a bateria inteira caiu porque o jsDelivr não respondeu uma vez. Tenta de novo e usa o espelho da cdnjs.
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 https://cdn.jsdelivr.net/npm/axe-core@4.10.2/axe.min.js -o tests/axe.min.js \
+            || curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js -o tests/axe.min.js
 
       - name: Regressões de todos os módulos no horário completo
         if: needs.escopo.outputs.suite_completa == 'true'
@@ -274,3 +276,39 @@ jobs:
           fi
           if [ "$falhou" != "0" ]; then exit 1; fi
           echo "Portão aprovado: segredos, validação estática, Graphify e suíte aplicável."
+
+  # 21/12/2026: a bateria noturna ficou vermelha de 10 a 19/12 sem ninguém ver (só e-mail). Agora a falha vira um
+  # aviso fixo (issue) que só fecha sozinho quando a bateria noturna volta a passar.
+  aviso_noturno:
+    name: Aviso da bateria noturna
+    runs-on: ubuntu-24.04
+    needs: [portao]
+    if: always() && github.event_name == 'schedule'
+    permissions:
+      issues: write
+    steps:
+      - name: Abrir, atualizar ou fechar o aviso
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTADO: ${{ needs.portao.result }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TITULO="Bateria noturna do CI falhando"
+          aberta=$(gh api "repos/$REPO/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == \"$TITULO\")][0].number // empty")
+          hoje=$(TZ=America/Fortaleza date +%d/%m/%Y)
+          if [ "$RESULTADO" = "success" ]; then
+            if [ -n "$aberta" ]; then
+              gh api -X POST "repos/$REPO/issues/$aberta/comments" -f body="Voltou a passar em $hoje: $RUN_URL" >/dev/null
+              gh api -X PATCH "repos/$REPO/issues/$aberta" -f state=closed -f state_reason=completed >/dev/null
+            fi
+            echo "Bateria noturna verde."
+          elif [ -n "$aberta" ]; then
+            gh api -X POST "repos/$REPO/issues/$aberta/comments" -f body="Continua falhando em $hoje: $RUN_URL" >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues" -f title="$TITULO" \
+              -f body="A bateria completa da main falhou em $hoje. Veja o que quebrou: $RUN_URL. Este aviso fecha sozinho quando a bateria noturna passar de novo. Pela política de testes, mapeie o teste que falhou para o módulo culpado em scripts/ci/testes_impacto_manifesto.json, para a próxima PR daquela área pegar o problema antes do merge." >/dev/null
+          fi
