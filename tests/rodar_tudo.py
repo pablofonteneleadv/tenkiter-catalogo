@@ -22,6 +22,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("backend_modelos.js", lambda o: "FALHAS=0" in o),
     ("worker_acessos_modelos.js", lambda o: "0 falhas" in o),
     ("worker_conector_erp.js", lambda o: "0 falha(s)" in o),   # 8.17.0: conector do PDV assinado e sessão sem espera
+    ("worker_cursos_aviso.js", lambda o: "0 falha(s)" in o),   # 8.18.0: curso liberado avisa; automáticas como conversa
     ("worker_msg_sistema.js", lambda o: "0 falha(s)" in o),   # RH 3.44: /msg/sistema/enviar (bilhete/segredo), msg_sistema, eco ignorado, GET só Admin total
     ("worker_credenciais.py", lambda out: True),
     ("estoque_opcional.js", lambda out: "PASS estoque opcional:" in out),
@@ -105,6 +106,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("recuperar_senha_codigo_ui.py", lambda o: " 0 falhas" in o),   # RH 3.44: Esqueci a senha por código de 6 números (RH 3.44 e 3.43 simulados)
     ("rh344_automaticos_ui.py", lambda o: " 0 falhas" in o),        # RH 3.44: resumo dos acessos automáticos no currículo + aba Automáticos das Mensagens
     ("backend_func.js", lambda o: "FALHAS=0" in o),      # backend de Funcionários/Acessos: vários perfis por pessoa + travas de Admin
+    ("cursos_aviso_ui.py", lambda o: "FALHAS=0" in o),   # 8.18.0: aviso de curso liberado em Treinamentos
     ("acessos_perfis.py", lambda o: "FALHAS=0" in o),    # painel de Acessos do RH: caixinhas de perfil
     ("worker_og.js", lambda o: "FALHAS=0" in o),         # Worker da Cloudflare com o Apps Script simulado
     ("worker_midia.js", lambda o: "FALHAS=0" in o),      # Worker de mídia (R2) com R2/KV/Apps Script falsos: quem envia, tipos, travas de tamanho e de armazenamento

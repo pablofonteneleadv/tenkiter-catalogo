@@ -301,6 +301,11 @@ function ampliarFoto(url) { if (url && window.TKFotoGrande) TKFotoGrande.abrir({
 const IG_CV = 'https://tenkiter-ig.distkrpconfeccoes.workers.dev/cv/ig';
 /* 19/12 (Pablo): boas-vindas do estágio saem pelo Mensageiro (WhatsApp 1), pedidas daqui, e não mais pelo Apps Script. */
 const BV_CV = 'https://tenkiter-ig.distkrpconfeccoes.workers.dev/cv/boas-vindas';
+/** Quem saiu (Desistiu, Descartada, Demitida) não recebe aviso de curso que ainda estava na fila. */
+async function cancelarAvisoCurso(r) {
+  const s = getSessao(); if (!s) return false;
+  try { return !!(await (await fetch(BV_CV.replace('/cv/boas-vindas', '/cursos/avisar'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ whatsapp: s.whatsapp, sessao: s.sessao, alvo: r.WhatsApp, cancelar: true }) })).json()).ok; } catch (e) { return false; }
+}
 async function enviarBoasVindas(r) {
   const s = getSessao(); if (!s) return { ok: false, erro: 'Entre de novo para enviar a mensagem.' };
   try {
@@ -507,6 +512,7 @@ function itemNovo(r) {
     ms.textContent = au && au.resumo ? 'Salvo ✓ · ' + au.resumo : 'Salvo ✓';
     ms.classList.toggle('erro-auto', !!(au && (au.erroWhatsApp || !au.acessos)));
     d.querySelector('[data-k=bv]').classList.toggle('oculto', st !== 'Estagiando');
+    if (au && au.tipo === 'retirada' && !(await cancelarAvisoCurso(r))) ms.textContent += ' · Se havia aviso de curso na fila do WhatsApp, ele ainda pode sair.';
     if (au && au.tipo === 'estagio' && au.acessos && au.mensagem !== 'enviada') {   // 19/12: o Apps Script não conseguiu: manda pelo Mensageiro
       ms.textContent = 'Salvo ✓ · Acessos de estagiária liberados · enviando as boas-vindas pelo WhatsApp 1…';
       const bv = await enviarBoasVindas(r);

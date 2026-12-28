@@ -423,6 +423,11 @@
       .ms-auto-ul { list-style: none; margin: 0; padding: 0; } .ms-auto-item { border: 1px solid #e3e3e3; border-radius: 10px; padding: 8px 10px; margin: 0 0 6px; background: #fff; }
       .ms-auto-topo { display: flex; justify-content: space-between; gap: 8px; font-size: 0.86rem; } .ms-auto-hora { color: #555; white-space: nowrap; font-size: 0.8rem; }
       .ms-auto-sub { margin: 2px 0 0; font-size: 0.8rem; color: #444; overflow-wrap: anywhere; } .ms-auto-estado { display: inline-block; margin-top: 4px; font-size: 0.75rem; font-weight: 700; color: #14532d; } .ms-auto-estado.ruim { color: #8a1111; }
+      .ms-auto-abre { padding: 0; } .ms-auto-bt { display: block; width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; background: none; border: 0; border-radius: 10px; font: inherit; color: inherit; cursor: pointer; }
+      .ms-auto-item.ms-auto-abre { display: block; } .ms-auto-bt .ms-auto-topo { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .ms-auto-bt .ms-auto-sub, .ms-auto-bt .ms-auto-estado { display: block; } .ms-auto-prev { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ms-auto-conv-cab { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 0; background: #fff; } .ms-auto-conv-cab h4 { margin: 0; font-size: 0.95rem; min-width: 0; overflow-wrap: anywhere; } .ms-auto-conv-cab .ms-btn { min-height: 44px; flex: none; }
+      .ms-auto-fio { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 120px; border-radius: 10px; background: #f3efe6; }
+      .ms-auto-pe-bolha { display: block; margin-top: 4px; font-size: 0.72rem; color: #3d4a42; text-align: right; } .ms-auto-pe-bolha.ruim { color: #8a1111; font-weight: 700; }
       .ms-auto-vazio { margin: 0; font-size: 0.82rem; color: #555; } .ms-auto-erro { color: #8a1111; font-weight: 600; font-size: 0.86rem; }
       .ms-assist > .ms-btn { margin-top: 8px; } .ms-assist-ensaio { margin-top: 8px; } .ms-assist-ensaio:empty { display: none; }
       .sheet-mensagens .ms-busca { width: auto; align-self: stretch; }   /* v7.22: a regra geral de input (100%) empurrava a busca 24 px para fora da coluna */
@@ -1125,6 +1130,7 @@
   function teclado(ev) {
     if (ev.key === 'Escape' && $('ms-luz')) { fecharLuz_(); ev.stopPropagation(); return; }
     if (ev.key === 'Escape' && $('ms-motivos')) { fecharMotivos_(); ev.stopPropagation(); return; }
+    if (ev.key === 'Escape' && $('ms-auto-conversa')) { fecharAutoConversa_(); ev.stopPropagation(); return; }
     if (ev.key === 'Escape' && $('ms-gaveta')) { if(!sairFicha_())return;fichaOrig_=null;fecharGaveta_(); const t = $('ms-texto'); if (t) t.focus(); ev.stopPropagation(); return; }
     if (ev.key === 'Escape' && selecao && !menuAberto) { sairSelecao_(); ev.stopPropagation(); return; }
     if (ev.key === 'Escape' && menuAberto) { const d = menuAberto.dataset.dono, a = $(d); fecharMenu(); if (a) a.focus(); ev.stopPropagation(); }
@@ -1285,7 +1291,7 @@
    * boas-vindas (msg_sistema), respostas automáticas/IA e as pausas do modo loja cheia (/msg/pausas: 404 = lista vazia).
    * Nunca mostra código. A lista anterior fica na tela enquanto o novo período carrega (sem texto provisório). */
   let autoDias_=1,autoSeq_=0;
-  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online',aviso_espera:'Aviso de cliente esperando',pdv_codigo:'Código do PDV (confirmar celular)'};
+  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',curso:'Curso liberado',expediente_alerta:'Lembrete de abrir/fechar o online',aviso_espera:'Aviso de cliente esperando',pdv_codigo:'Código do PDV (confirmar celular)'};
   const AUTO_ESTADO_={enviado:'Enviada',erro:'Falhou',sem_confirmacao:'Sem confirmação do WhatsApp',enviando:'Enviando'};
   const AUTO_CANAL_={whatsapp1:'WhatsApp 1',whatsapp2:'WhatsApp 2',instagram:'Instagram'};
   async function abrirAutomaticos_(){
@@ -1294,7 +1300,7 @@
     const chips=el('div','ms-auto-dias');chips.setAttribute('role','group');chips.setAttribute('aria-label','Período');
     const lista=el('div','ms-auto-lista');lista.id='ms-auto-lista';
     [[1,'Hoje'],[7,'7 dias'],[30,'30 dias']].forEach(([d,rot])=>{const b=el('button','ms-chip',rot);b.type='button';b.dataset.dias=String(d);b.setAttribute('aria-pressed',String(d===autoDias_));b.addEventListener('click',()=>{if(autoDias_===d)return;autoDias_=d;chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));void carregarAutomaticos_(lista);});chips.appendChild(b);});
-    corpo.append(el('p','ms-dica','O que a loja enviou sozinha: códigos de senha, boas-vindas, respostas automáticas, abertura e fechamento do online e as pausas do modo loja cheia. Os códigos nunca aparecem aqui.'),chips,lista);
+    corpo.append(el('p','ms-dica','O que a loja enviou sozinha. Toque em uma pessoa para ler as mensagens como conversa. Os códigos de senha nunca aparecem.'),chips,lista);
     await carregarAutomaticos_(lista);
   }
   /* 14/12/2026 — Assistente virtual da loja cheia: estado (desligada por decisão do Pablo; não há botão de ligar) e o ensaio,
@@ -1320,6 +1326,36 @@
     });
     s.append(b,saida);return s;
   }
+  const autoTipoNome_=t=>AUTO_TIPO_[t]||(/^pdv_/.test(t)?'Mensagem do PDV':'Mensagem do sistema');
+  function fecharAutoConversa_(){
+    const v=$('ms-auto-conversa');if(!v)return;const corpo=v.parentNode,volta=v._volta;v.remove();
+    corpo.querySelectorAll('[data-auto-lista]').forEach(x=>{x.hidden=false;});corpo.scrollTop=Number(v.dataset.rolagem)||0;
+    if(volta&&volta.isConnected)volta.focus({preventScroll:true});
+    if(window.TKCamadas&&TKCamadas.aberta('ms-auto-conversa'))TKCamadas.desempilhar('ms-auto-conversa');
+  }
+  async function abrirAutoConversa_(id,titulo,origem){
+    const lista=$('ms-auto-lista'),corpo=lista&&lista.parentNode;if(!corpo||$('ms-auto-conversa'))return;
+    const v=el('section','ms-auto-conversa');v.id='ms-auto-conversa';v.setAttribute('aria-label','Mensagens automáticas de '+titulo);v._volta=origem;v.dataset.rolagem=String(corpo.scrollTop);
+    const cab=el('div','ms-auto-conv-cab'),voltar=el('button','ms-btn','‹ Voltar');voltar.type='button';voltar.addEventListener('click',fecharAutoConversa_);
+    cab.append(voltar,el('h4','',titulo));
+    const fio=el('div','ms-auto-fio');fio.setAttribute('aria-busy','true');v.append(cab,fio);
+    [...corpo.children].forEach(x=>{x.dataset.autoLista='1';x.hidden=true;});corpo.appendChild(v);corpo.scrollTop=0;
+    if(window.TKCamadas)TKCamadas.empilhar('ms-auto-conversa',fecharAutoConversa_);
+    voltar.focus({preventScroll:true});
+    const r=await worker_('/msg/sistema/conversa?id='+encodeURIComponent(id));if(!v.isConnected)return;
+    fio.removeAttribute('aria-busy');
+    if(!r.ok||!Array.isArray(r.itens)){fio.appendChild(el('p','ms-auto-erro',r.erro||'Não consegui abrir as mensagens agora. Volte e tente de novo.'));return;}
+    r.itens.forEach(m=>{
+      const b=el('div','ms-bolha '+(m.de==='pessoa'?'entrada':'saida'));
+      if(m.auto)b.appendChild(el('span','ms-autor',autoTipoNome_(m.tipo)));
+      b.appendChild(document.createTextNode(m.texto||(m.auto?'Texto não guardado: esta mensagem saiu antes de 28/12/2026.':'(foto, áudio ou arquivo)')));
+      const ruim=m.estado&&m.estado!=='enviado';
+      b.appendChild(el('span','ms-auto-pe-bolha'+(ruim?' ruim':''),[hora(m.em),m.auto?AUTO_ESTADO_[m.estado]||m.estado:'',m.padrao?'texto padrão da época':''].filter(Boolean).join(' · ')));
+      fio.appendChild(b);
+    });
+    if(!r.itens.some(m=>m.de==='pessoa'))fio.appendChild(el('p','ms-auto-vazio','Nenhuma resposta desta pessoa até agora.'));
+    const ult=fio.lastElementChild;if(ult)ult.scrollIntoView({block:'end'});
+  }
   async function carregarAutomaticos_(lista){
     const meu=++autoSeq_,dias=autoDias_;lista.setAttribute('aria-busy','true');
     const [r,p,ex]=await Promise.all([worker_('/msg/sistema?dias='+dias),worker_('/msg/pausas?dias='+dias),worker_('/msg/expediente/historico')]);
@@ -1331,7 +1367,17 @@
       else{const ul=el('ul','ms-auto-ul');itens.forEach(x=>ul.appendChild(linha(x)));s.appendChild(ul);}lista.appendChild(s);};
     const item=(titulo,sub,quando,estado,ruim)=>{const li=el('li','ms-auto-item');const topo=el('div','ms-auto-topo');topo.append(el('b','',titulo),el('span','ms-auto-hora',hora(quando)));li.appendChild(topo);if(sub)li.appendChild(el('p','ms-auto-sub',sub));if(estado){const e=el('span','ms-auto-estado'+(ruim?' ruim':''),estado);li.appendChild(e);}return li;};
     if(r.assistente)lista.appendChild(secaoAssistente_(r.assistente,item));
-    secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||(/^pdv_/.test(x.tipo)?'Mensagem do PDV':'Mensagem do sistema'),'WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
+    // 28/12/2026 (Pablo): uma linha por pessoa; o toque abre as mensagens como conversa.
+    const grupos=new Map();(r.sistema||[]).forEach(x=>{const k=x.grupo||'m'+x.whats;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x);});
+    secao('Conversas automáticas',[...grupos.values()],xs=>{
+      const x=xs[0],ruins=xs.filter(y=>y.estado!=='enviado'),nome=xs.map(y=>y.nome).find(Boolean)||'',li=el('li','ms-auto-item ms-auto-abre'),b=el('button','ms-auto-bt');b.type='button';
+      const topo=el('span','ms-auto-topo');topo.append(el('b','',nome||'WhatsApp '+(x.whats||'')),el('span','ms-auto-hora',hora(x.em)));b.appendChild(topo);
+      if(nome)b.appendChild(el('span','ms-auto-sub','WhatsApp '+(x.whats||'')));
+      b.appendChild(el('span','ms-auto-sub ms-auto-prev',autoTipoNome_(x.tipo)+(x.previa?': '+x.previa:'')));
+      b.appendChild(el('span','ms-auto-estado'+(ruins.length?' ruim':''),(xs.length===1?'1 mensagem':xs.length+' mensagens')+' · '+(xs.length===1?AUTO_ESTADO_[x.estado]||x.estado:!ruins.length?'Enviadas':ruins.length+(ruins.every(y=>y.estado==='erro')?' com falha':' sem confirmação ou com falha'))));
+      b.addEventListener('click',()=>void abrirAutoConversa_(x.id,nome||'WhatsApp '+(x.whats||''),b));
+      li.appendChild(b);return li;
+    });
     secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
     const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
     const turnos=ex&&ex.ok&&Array.isArray(ex.turnos)?ex.turnos:[];   // 13/12: Atendimento online Aberto/Fechado
@@ -1764,7 +1810,12 @@
     if (!ev.detail || ev.detail.chave !== 'ms-gaveta') return;
     setTimeout(() => { const e = $('ms-gaveta'); if (e && window.TKCamadas && !TKCamadas.aberta('ms-gaveta')) TKCamadas.empilhar('ms-gaveta', removerAte_(Number(e.dataset.gen))); }, 0);
   });
-  function fecharGaveta_() { const g = $('ms-gaveta'); if (!g) return; g.remove(); if (window.TKCamadas && TKCamadas.aberta('ms-gaveta')) TKCamadas.desempilhar('ms-gaveta'); }
+  function fecharGaveta_() {
+    const g = $('ms-gaveta'); if (!g) return;
+    if (window.TKCamadas && TKCamadas.aberta('ms-auto-conversa')) {   // uma camada por vez: a da conversa sai antes da gaveta (o voltar do navegador é assíncrono)
+      g.remove(); void desempilharEsperando_('ms-auto-conversa').then(() => { if (TKCamadas.aberta('ms-gaveta') && !$('ms-gaveta')) TKCamadas.desempilhar('ms-gaveta'); }); return;
+    }
+    g.remove(); if (window.TKCamadas && TKCamadas.aberta('ms-gaveta')) TKCamadas.desempilhar('ms-gaveta'); }
   function gaveta_(titulo) {
     // v7.40.9: no celular, com a lista à mostra (ex.: gavetas abertas pelo menu ⋯), a gaveta cobre o app inteiro em vez da conversa escondida
     fecharGaveta_(); const cv = $('ms-conversa'), pai = cv && cv.getClientRects().length ? cv : $('ms-app'); if (!pai) return null;
@@ -3462,6 +3513,7 @@
   }
   function voltarApp_(){
     if($('ms-luz')){fecharLuz_();return true;}
+    if($('ms-auto-conversa')){fecharAutoConversa_();return true;}
     if($('ms-gaveta')){if(!sairFicha_())return true;fichaOrig_=null;fecharGaveta_();return true;}
     if(vista==='conversa'||$('ms-app')?.dataset.vista==='conversa'){voltarLista();return true;}
     return false;

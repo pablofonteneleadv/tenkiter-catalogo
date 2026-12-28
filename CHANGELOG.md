@@ -1,5 +1,14 @@
 # Changelog
 
+## 8.18.0 — Curso liberado avisa no WhatsApp e automáticas lidas como conversa
+
+- Curso liberado avisa cada pessoa que passou a ter acesso, pelo WhatsApp 1. Ao baixar o nível de um curso, a tela diz quantas pessoas vão receber e pede confirmação. Ao dar acesso a uma pessoa, o aviso dela sai sozinho.
+- Um aviso por pessoa e por curso, 2 minutos depois da liberação: cursos liberados juntos vão na mesma mensagem, e voltar atrás nesse tempo cancela. Sai 1 pessoa por minuto, das 8h às 20h. Quem é da gestão, está inativo ou já foi avisado não recebe. Sem confirmação do WhatsApp, não repete.
+- Curso novo ganhou o botão "Avisar quem tem acesso" para usar quando o conteúdo estiver pronto.
+- As boas-vindas de estágio agora listam os cursos liberados. Se o RH não responder, a mensagem sai como antes.
+- Mensagens → Mais → Automáticos (só Admin total): uma linha por pessoa, e o toque abre as mensagens como conversa, com as respostas dela. Código de senha não é guardado. Mensagem anterior a esta versão aparece sem o texto, menos as boas-vindas.
+- Postagens: o site espera até 40 s pela resposta da Wafly sobre o Status 2 (eram 12 s, e ela tem levado de 16 a 25 s). A Saúde das postagens deixa de dizer "Normal" quando há postagem vencida parada por causa da Wafly.
+
 ## 8.17.0 — Conector fixo do PDV com o Mensageiro e tela sem espera de 15 segundos
 
 - O PDV ganhou uma ligação própria e permanente com o WhatsApp 1 (`/msg/sistema/erp`). Serve para qualquer tipo de mensagem do PDV: tipo novo não precisa mexer no site, no RH nem no Apps Script.

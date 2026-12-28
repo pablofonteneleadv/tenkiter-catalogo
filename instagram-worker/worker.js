@@ -1380,7 +1380,7 @@ async function testarWafly_(env, slot) {
 /** Uma sondagem por passagem da fila. Não envia mídia, não muda horário nem cria requestId. */
 async function impedimentoStatus2_(cfg) {
   try {
-    const r = await fetch(waflyUrl_(cfg, '/status-publication'), { headers: { 'Client-Token': cfg.clientToken }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
+    const r = await fetch(waflyUrl_(cfg, '/status-publication'), { headers: { 'Client-Token': cfg.clientToken }, redirect: 'manual', signal: AbortSignal.timeout(40000) });   // 28/12: a Wafly chegou a levar 25 s para responder
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) return 'WhatsApp Status 2: não foi possível verificar a disponibilidade na Wafly. A postagem continua agendada.';
     if (j.contactsReady === false) return 'WhatsApp Status 2: agenda e privacidade dos contatos indisponíveis na Wafly. Sincronize os contatos na Wafly; a postagem continua agendada e será retomada quando a agenda estiver disponível.';
@@ -2627,6 +2627,8 @@ async function saudePostagens_(env, rows, conectado, perms) {
       if (r.status === 'erro' || at) marca('instagram', at || (zapSaiu_(r) ? 'Instagram não saiu (o WhatsApp saiu) — use “Repostar só o ' + (r.tipo === 'story' ? 'Story' : 'Instagram') + '”.' : r.erro));
       if (r.zap_estado === 'erro') marca('status', r.zap_erro || 'O WhatsApp não saiu.');
     } else if (r.status === 'erro' || at) marca(canalDe(r), at || r.erro);
+    // 28/12: postagem vencida há mais de 10 min e parada porque a Wafly não libera o Status 2 não é "Normal"
+    if (r.canal === 'whatsapp2' && r.status === 'agendado' && !at && Date.parse(r.agendado_em) < Date.now() - 600000 && /^WhatsApp Status 2:/.test(String(r.erro || ''))) marca('status2', r.erro);
   }
   if (bloqueio) {
     c.instagram.estado = bloqueio.tipo === 'desconectado' || bloqueio.tipo === 'token' || bloqueio.tipo === 'permissao' ? 'desconectado' : 'pausa';
@@ -4615,6 +4617,24 @@ async function msgSisTabela_(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sistema (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, whats_mascarado TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'enviando', em TEXT NOT NULL, ext_id TEXT NOT NULL DEFAULT '', eco TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '')").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS ix_msg_sistema_em ON msg_sistema (em)').run();
 }
+/* 28/12/2026 (Pablo): o Admin total lê as mensagens automáticas como conversa. O texto fica em tabela própria, só para GET /msg/sistema
+ * e /msg/sistema/conversa (Admin total). Código de senha ou de confirmação nunca é guardado: os números viram ••••. */
+async function sisTextoTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_sistema_texto (id INTEGER PRIMARY KEY, contato TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL DEFAULT '', texto TEXT NOT NULL DEFAULT '')").run();
+}
+const SIS_TEXTO_LIVRE_ = ['boas_vindas', 'curso', 'aviso_espera', 'expediente_alerta'];
+export function sisTextoSemCodigo_(tipo, texto) {
+  const t = String(texto || '').slice(0, 2000);
+  if (SIS_TEXTO_LIVRE_.includes(tipo)) return t;
+  // mensagem do PDV: qualquer tipo novo nasce com os números escondidos (o PDV pode criar tipo com código sem avisar aqui)
+  return tipo === 'senha' || /^pdv_/.test(tipo) || /c[oó]digo|senha/i.test(t) ? t.replace(/\d(?:[\s.-]?\d){3,}/g, '••••') : t;
+}
+async function sisGuardarTexto_(env, id, tipo, fone, texto, nome) {   // conforto: falhar aqui nunca segura o envio
+  try {
+    const f = foneNormal_(fone); await sisTextoTabela_(env);
+    await env.DB.prepare('INSERT OR REPLACE INTO msg_sistema_texto (id, contato, nome, texto) VALUES (?, ?, ?, ?)').bind(id, f.ok ? f.chave : '', String(nome || '').trim().slice(0, 80), sisTextoSemCodigo_(tipo, texto)).run();
+  } catch (e) { /* a lista mostra que o texto não foi guardado */ }
+}
 export function msgSisMascara_(fone) {
   const d = String(fone || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
   if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.charAt(2) + '****-' + d.slice(-4);
@@ -4715,10 +4735,12 @@ async function msgSisAutorizado_(env, req, b) {
  * UrlFetchApp não chega aqui). POST /cv/boas-vindas {whatsapp, sessao, destino, nome} (text/plain, sem preflight).
  * Quem pede: sessão do RH com dados_pessoais (a mesma permissão que muda o status do currículo) ou Admin total, conferida no RH.
  * O texto é fixo (só o primeiro nome muda): ninguém manda texto livre por aqui. Freio: 1 envio por número a cada 10 min. */
-export function textoBoasVindasEstagio_(nome) {
+const CURSOS_URL_ = 'https://tenkitermodas.com.br/treinamentos.html';
+const cursosLista_ = (titulos) => (Array.isArray(titulos) ? titulos : []).map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean).slice(0, 12).map((t) => '- ' + t).join('\n');
+export function textoBoasVindasEstagio_(nome, titulos) {
   const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
   return 'Oi' + (primeiro ? ', ' + primeiro : '') + '! Parabéns por começar na TENKiTER Modas!\n\n'
-    + 'Seu acesso de estágio já está liberado no site. Os manuais do seu nível ficam em: https://tenkitermodas.com.br/treinamentos.html'
+    + 'Seu acesso de estágio já está liberado no site. ' + (cursosLista_(titulos) ? 'Os cursos liberados para você são:\n' + cursosLista_(titulos) + '\n\nEntre por aqui: ' : 'Os manuais do seu nível ficam em: ') + CURSOS_URL_
     + '\n\nMe responde confirmando que você consegue entrar no site e que lembra a sua senha? '
     + 'Se esqueceu, é só tocar em "Esqueci a senha" na tela de entrar e receber um código aqui no WhatsApp.';
 }
@@ -4733,10 +4755,11 @@ async function msgSisEnviar_(env, tipo, fone, texto, passo = {}) {   // passo.sa
   const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, fone, texto, segredo);
   const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
   const id = ins.meta.last_row_id;
+  await sisGuardarTexto_(env, id, tipo, fone, texto, passo.nome);
   if (tipo === 'boas_vindas') { try { await equipeFoneTabela_(env); await env.DB.prepare('INSERT OR REPLACE INTO msg_equipe_fone (fim, origem, em) VALUES (?, ?, ?)').bind(String(fone).replace(/\D/g, '').slice(-8), 'boas_vindas', new Date().toISOString()).run(); } catch (e) { /* conforto */ } }   // 20/12: quem entra na equipe não recebe resposta automática de cliente
   if (!await cfgGet(env, 'wafly_1')) return Object.assign({ id }, { ok: false, erro: 'Cadastre o Wafly 1 em Conexões.' });   // banco fora sobe daqui: ainda não saiu nada
   passo.saiu = true;
-  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
+  const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, passo.limite || 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
   passo.resposta = r;
   const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
   await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
@@ -4749,7 +4772,7 @@ async function msgSisEnviar_(env, tipo, fone, texto, passo = {}) {   // passo.sa
  * Segredo: cfg erp_segredo (gravado uma vez na instalação; nunca vai para a tela, o log ou o Git).
  * `id` é a chave do envio: repetir o mesmo id nunca manda de novo, só devolve o que aconteceu.
  * cfg erp_modo: 'aberto' manda para qualquer cliente; qualquer outro valor (ou nenhum) é o piloto: só para o WhatsApp do Pablo.
- * Não guarda texto, código nem número inteiro (ver msg_sistema). {sonda:true} só confere a ligação, sem enviar. */
+ * O texto fica só para o Admin total ler (msg_sistema_texto), com todo número de 4 ou mais algarismos escondido: o código nunca é guardado. {sonda:true} só confere a ligação, sem enviar. */
 export const ERP_LIMITE_FONE_ = 6, ERP_LIMITE_MIN_ = 40;
 async function erpTabela_(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS msg_erp_envio (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, fone TEXT NOT NULL, conteudo TEXT NOT NULL, em INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'enviando')").run();
@@ -4816,7 +4839,7 @@ export async function processarSisAgenda_(env, agoraMs) {
     if (Number(trava.meta?.changes) !== 1) continue;
     let r = { ok: false, erro: 'Tipo sem texto fixo.' };
     const f = foneNormal_(String(a.fone || ''));
-    if (a.tipo === 'boas_vindas' && f.ok && f.br) { try { r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(a.nome)); } catch (e) { r = { ok: false, incerto: true, erro: 'Sem confirmação.' }; } }
+    if (a.tipo === 'boas_vindas' && f.ok && f.br) { try { r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(a.nome), { nome: a.nome }); } catch (e) { r = { ok: false, incerto: true, erro: 'Sem confirmação.' }; } }
     const estado = r.ok ? 'enviada' : r.incerto ? 'sem_confirmacao' : 'falhou';
     await env.DB.prepare("UPDATE msg_sis_agenda SET estado=?, enviado_em=?, erro=? WHERE id=?").bind(estado, new Date().toISOString(), r.ok ? '' : String(r.erro || '').slice(0, 200), a.id).run();
     if (r.ok) enviadas++;
@@ -4835,8 +4858,222 @@ export async function rotaCvBoasVindas_(env, req, J) {
   if (!perms.includes('dados_pessoais') && !perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode enviar as boas-vindas do estágio.' }, 403);
   const trava = 'bv:' + f.d;
   try { if (await env.CACHE.get(trava)) return J({ ok: false, repetido: true, erro: 'As boas-vindas para este número acabaram de sair. Confira no WhatsApp 1.' }, 409); await env.CACHE.put(trava, '1', { expirationTtl: 600 }); } catch (e) { /* sem KV: segue */ }
-  const r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(b.nome));
+  const cursos = await cursosDaPessoa_(env, quem, sessao, f.d);   // RH fora do ar: vai o texto sem a lista, nunca deixa de enviar
+  const r = await msgSisEnviar_(env, 'boas_vindas', f.d, textoBoasVindasEstagio_(b.nome, cursos.map((c) => c.titulo)), { nome: b.nome });
+  if ((r.ok || r.incerto) && cursos.length) await cursosMarcar_(env, cursos, f.chave, String(b.nome || '')).catch(() => {});
   return J(r.ok ? { ok: true } : { ok: false, incerto: !!r.incerto, erro: r.incerto ? 'O WhatsApp 1 não confirmou o envio. Confira no WhatsApp antes de mandar de novo.' : 'Não consegui enviar pelo WhatsApp 1. Tente de novo.' });
+}
+/* ===================== Curso liberado avisa no WhatsApp 1 (28/12/2026, pedido do Pablo) =====================
+ * Quando um curso (manual do portal) é liberado, cada pessoa que passou a ter acesso recebe uma mensagem. A tela de Treinamentos chama
+ * POST /cursos/avisar logo depois de gravar no RH. Quem manda é o RH: a lista de cursos e a de pessoas são lidas lá, com a sessão de quem
+ * liberou; a tela só diz qual curso ou qual pessoa mudou. Um aviso por pessoa e por curso (curso_aviso), 2 minutos depois da liberação
+ * (dois cursos seguidos viram uma mensagem só; voltar atrás nesse tempo cancela), 1 pessoa por minuto, das 8h às 20h. */
+const CURSO_ESPERA_MS_ = 120000, CURSO_TENTA_ = 6;
+async function cursosTabela_(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS curso_aviso (manual TEXT NOT NULL, whats TEXT NOT NULL, fone TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL DEFAULT '', titulo TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'pendente', quando TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, enviado_em TEXT NOT NULL DEFAULT '', PRIMARY KEY (manual, whats))").run();
+}
+async function rhPedir_(env, corpo, ms) {
+  if (!env.RH_URL) return null;
+  try {
+    const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(ms || 40000), body: JSON.stringify(Object.assign({ token: RH_TOKEN_ }, corpo)) });
+    return await r.json().catch(() => null);
+  } catch (e) { return null; }
+}
+/** Cursos que a pessoa pode abrir agora, pelo relatório do RH (mesma regra do portal). Sem resposta: lista vazia. */
+async function cursosDaPessoa_(env, quem, sessao, alvo) {
+  const j = await rhPedir_(env, { action: 'curriculos_treinamento', whatsapp: quem, sessao, whatsappAlvo: String(alvo).replace(/^55(?=\d{10,11}$)/, '') }, 25000);
+  return j && j.ok && j.acessoConferido && Array.isArray(j.leitura) ? j.leitura.filter((m) => m && m.manualId && m.titulo).map((m) => ({ id: String(m.manualId).slice(0, 80), titulo: String(m.titulo) })) : [];
+}
+/** Boas-vindas já citaram estes cursos: não avisar de novo. */
+async function cursosMarcar_(env, cursos, chave, nome) {
+  await cursosTabela_(env); const t = new Date().toISOString();
+  await env.DB.batch(cursos.map((c) => env.DB.prepare("INSERT INTO curso_aviso (manual, whats, nome, titulo, estado, quando, enviado_em) VALUES (?, ?, ?, ?, 'enviado', ?, ?) ON CONFLICT(manual, whats) DO UPDATE SET estado='enviado', enviado_em=excluded.enviado_em").bind(c.id, chave, nome.slice(0, 80), c.titulo.slice(0, 120), t, t)));
+}
+export const cursoAberto_ = (nivel, perms) => { const n = parseInt(nivel, 10) || 1; return n < 10 && !!(perms && perms.portal && perms['manual_' + Math.min(3, Math.max(1, n))]); };
+export function textoCursoLiberado_(nome, titulos) {
+  const primeiro = String(nome || '').trim().split(/\s+/)[0] || '', um = titulos.length === 1;
+  return 'Oi' + (primeiro ? ', ' + primeiro : '') + '! ' + (um ? 'Um curso foi liberado para você' : 'Novos cursos foram liberados para você') + ' na TENKiTER Modas:\n' + cursosLista_(titulos)
+    + '\n\nPara começar, entre por aqui: ' + CURSOS_URL_ + '\n\nSe esqueceu a senha, toque em "Esqueci a senha" na tela de entrar.';
+}
+const perfilNorm_ = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+/** Pessoas do RH com as permissões de cada uma. O RH corta a lista em 300: acima disso, busca perfil por perfil. */
+async function cursosPessoas_(env, quem, sessao, busca, perfil) {
+  const base = { action: 'acessos_listar', whatsapp: quem, sessao }, j = await rhPedir_(env, busca ? { ...base, busca } : perfil ? { ...base, perfis: [perfil] } : base);
+  if (!j || !j.ok || !Array.isArray(j.pessoas)) return { ok: false, sem: !!(j && j.ok === false && !j.demorou), erro: j && j.erro };
+  const mapa = new Map(), junta = (ps) => ps.forEach((p) => { const f = foneNormal_(String(p && p.whatsapp || '')); if (f.ok && f.br && !p.semAcesso) mapa.set(f.chave, { chave: f.chave, d: f.d, nome: String(p.nome || ''), perfis: String(p.perfil || '').split(',').map(perfilNorm_).filter(Boolean), ativo: String(p.status || 'Ativo').trim().toLowerCase() !== 'inativo', perms: p.permissoes || {} }); });
+  junta(j.pessoas); let parcial = !!(j.truncado && (busca || perfil));
+  if (j.truncado && !busca && !perfil) {
+    const nomes = (Array.isArray(j.perfis) ? j.perfis : []).map((p) => p && p.nome).filter((n) => n && String(n).toLowerCase() !== 'cliente').slice(0, 20);
+    for (let i = 0; i < nomes.length; i += 4) {
+      const rs = await Promise.all(nomes.slice(i, i + 4).map((n) => rhPedir_(env, { ...base, perfis: [n] })));
+      for (const x of rs) { if (x && x.ok && Array.isArray(x.pessoas)) { junta(x.pessoas); if (x.truncado) parcial = true; } else parcial = true; }
+    }
+  }
+  const dosPerfis = new Map((Array.isArray(j.perfis) ? j.perfis : []).map((p) => [perfilNorm_(p && p.nome), (p && p.permissoes) || {}]));
+  return { ok: true, pessoas: [...mapa.values()], parcial, dosPerfis };
+}
+/** POST /cursos/avisar (text/plain, sem preflight).
+ *  {whatsapp, sessao, manualId, de?, confirmar?}: curso mudou de nível (de = nível antes; sem "de" = quem ainda não foi avisado).
+ *  {whatsapp, sessao, alvo, antes:[1,2]}: os acessos de UMA pessoa mudaram (antes = níveis de curso que ela já abria).
+ *  {whatsapp, sessao, perfil, antes:[1,2], confirmar?}: as permissões de um PERFIL mudaram (antes = níveis que o perfil já abria).
+ *     retrato {whats:[níveis]} = o que cada pessoa do perfil já abria antes de salvar (vale mais que `antes`; quem não está nele não ganhou nada).
+ *  {whatsapp, sessao, alvo, cancelar:true}: a pessoa saiu (Currículos); tira da fila tudo dela. Basta dados_pessoais.
+ *  incertos:true (só com manualId) inclui quem ficou sem confirmação do WhatsApp; a tela pergunta antes.
+ *  Quem perdeu o acesso, foi desativado ou excluído, e curso excluído ou de volta para teste: o aviso que ainda não saiu é cancelado. */
+export async function rotaCursosAvisar_(env, req, J) {
+  if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
+  let b = null; try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch (e) { b = null; }
+  if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  const quem = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 20), sessao = String(b.sessao || '').slice(0, 400);
+  const manual = String(b.manualId || '').slice(0, 80), perfil = manual || b.alvo ? '' : String(b.perfil || '').trim().slice(0, 80), alvo = b.alvo ? foneNormal_(String(b.alvo).replace(/\D/g, '').slice(0, 15)) : null;
+  if (!quem || !sessao || (!manual && !perfil && !(alvo && alvo.ok && alvo.br))) return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  if (alvo && b.cancelar === true) {
+    const ps = await rhPermsSessao_(env, quem, sessao).catch(() => null);
+    if (!ps) return J({ ok: false, erro: 'Não consegui conferir sua conta agora. Tente de novo.' }, 401);
+    if (!ps.includes('dados_pessoais') && !ps.includes('gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode mudar este aviso.' }, 403);
+    await iniciar(env); await cursosTabela_(env);
+    await env.DB.prepare("DELETE FROM curso_aviso WHERE whats=? AND estado='pendente'").bind(alvo.chave).run();
+    return J({ ok: true, total: 0 });
+  }
+  const [perms, cat, gente] = await Promise.all([
+    rhPermsSessao_(env, quem, sessao).catch(() => null),
+    rhPedir_(env, { action: 'treinamento_conteudo', whatsapp: quem, sessao }),
+    cursosPessoas_(env, quem, sessao, alvo ? alvo.d.slice(2) : '', perfil),
+  ]);
+  if (!perms) return J({ ok: false, erro: 'Não consegui conferir sua conta agora. Tente de novo.' }, 401);
+  if (!perms.includes(manual ? 'gerir_manuais' : 'gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode enviar este aviso.' }, 403);
+  if (manual && cat && cat.ok && Array.isArray(cat.manuais)) {   // antes de exigir a lista de pessoas: quem edita cursos também cancela
+    const c = cat.manuais.find((m) => String(m.id) === manual), nivel = c ? parseInt(c.nivelMinimo, 10) || 1 : 99;
+    if (nivel >= 10 || (!gente.ok && b.de != null && nivel > Number(b.de))) {
+      await iniciar(env); await cursosTabela_(env);
+      await env.DB.prepare("DELETE FROM curso_aviso WHERE manual=? AND estado='pendente'").bind(manual).run();
+      if (!c) return J({ ok: false, erro: 'Não achei este curso no RH.' }, 404);
+      if (nivel >= 10) return J({ ok: true, titulo: String(c.titulo || ''), total: 0, parcial: false, emTeste: true, incertas: 0 });
+    }
+  }
+  if (!gente.ok) return perms.includes('gerir_acessos') ? J({ ok: false, erro: 'O RH não respondeu a lista de pessoas. Tente de novo.' }, 503) : J({ ok: false, erro: 'Só o Admin total envia o aviso de curso liberado.' }, 403);
+  if (!cat || !cat.ok || !Array.isArray(cat.manuais)) return J({ ok: false, erro: 'O RH não respondeu a lista de cursos. Tente de novo.' }, 503);
+  await iniciar(env); await cursosTabela_(env);
+  const eu = foneNormal_(quem).chave, t = new Date().toISOString(), quando = new Date(Date.now() + CURSO_ESPERA_MS_).toISOString();
+  const recebe = (p) => p.ativo && !p.perms.gerir_manuais && p.chave !== eu;
+  const guardar = (c, p) => env.DB.prepare("INSERT INTO curso_aviso (manual, whats, fone, nome, titulo, estado, quando) VALUES (?, ?, ?, ?, ?, 'pendente', ?) ON CONFLICT(manual, whats) DO UPDATE SET estado='pendente', quando=excluded.quando, tentativas=0, titulo=excluded.titulo, fone=excluded.fone, nome=excluded.nome WHERE curso_aviso.estado IN ('falhou'" + (b.incertos === true ? ",'sem_confirmacao'" : '') + ')').bind(String(c.id).slice(0, 80), p.chave, p.d, p.nome.slice(0, 80), String(c.titulo || '').slice(0, 120), quando);
+  const gravar = async (l) => { for (let i = 0; i < l.length; i += 50) await env.DB.batch(l.slice(i, i + 50)); };
+  const cancelar = (l) => gravar(l.map((x) => env.DB.prepare("DELETE FROM curso_aviso WHERE manual=? AND whats=? AND estado='pendente'").bind(x.manual, x.whats)));
+  const niveisAntes = {}; (Array.isArray(b.antes) ? b.antes : []).slice(0, 3).forEach((n) => { niveisAntes['manual_' + Number(n)] = true; niveisAntes.portal = true; });
+  if (perfil) {
+    const chave = perfilNorm_(perfil), avisos = [], tira = [];
+    let retrato = null;
+    if (b.retrato && typeof b.retrato === 'object') { retrato = new Map(); for (const [w, ns] of Object.entries(b.retrato).slice(0, 1000)) { const f = foneNormal_(w); if (f.ok) retrato.set(f.chave, Array.isArray(ns) ? ns.map(Number) : []); } }
+    const linhas = (await env.DB.prepare("SELECT manual, whats, estado FROM curso_aviso WHERE estado<>'falhou'").all()).results || [];
+    const porPessoa = new Map(); linhas.forEach((x) => { if (!porPessoa.has(x.whats)) porPessoa.set(x.whats, []); porPessoa.get(x.whats).push(x); });
+    for (const p of gente.pessoas) {
+      if (!p.perfis.includes(chave)) continue;
+      const abertos = recebe(p) ? cat.manuais.filter((c) => cursoAberto_(c.nivelMinimo, p.perms)) : [], ids = new Set(abertos.map((c) => String(c.id))), suas = porPessoa.get(p.chave) || [];
+      suas.forEach((x) => { if (x.estado === 'pendente' && !ids.has(x.manual)) tira.push(x); });
+      if (retrato && !retrato.has(p.chave)) continue;
+      const antes = retrato ? Object.fromEntries([['portal', retrato.get(p.chave).length > 0], ...retrato.get(p.chave).map((n) => ['manual_' + n, true])]) : { ...niveisAntes };   // o que os outros perfis dela já liberavam não é novidade
+      if (!retrato) p.perfis.forEach((n) => { if (n !== chave) { const o = gente.dosPerfis.get(n) || {}; ['portal', 'manual_1', 'manual_2', 'manual_3'].forEach((k) => { if (o[k]) antes[k] = true; }); } });
+      const ja = new Set(suas.map((x) => x.manual)), novos = abertos.filter((c) => !ja.has(String(c.id)) && !cursoAberto_(c.nivelMinimo, antes));
+      if (novos.length) avisos.push([p, novos]);
+    }
+    await cancelar(tira);
+    if (b.confirmar) await gravar(avisos.flatMap(([p, cs]) => cs.map((c) => guardar(c, p))));
+    return J({ ok: true, total: avisos.length, parcial: gente.parcial, agendado: !!(b.confirmar && avisos.length) });
+  }
+  if (manual) {
+    const c = cat.manuais.find((m) => String(m.id) === manual);
+    const abre = gente.pessoas.filter((p) => recebe(p) && cursoAberto_(c.nivelMinimo, p.perms)), podem = new Set(abre.map((p) => p.chave));
+    // subiu o nível: sai da fila quem veio na lista e não pode mais abrir. Quem não veio na lista
+    // (o RH não manda quem é só Cliente) fica como está.
+    const vieram = new Set(gente.pessoas.map((p) => p.chave));
+    const pend = (await env.DB.prepare("SELECT manual, whats FROM curso_aviso WHERE manual=? AND estado='pendente'").bind(manual).all()).results || [];
+    await cancelar(pend.filter((x) => vieram.has(x.whats) && !podem.has(x.whats)));
+    const avisadas = (await env.DB.prepare("SELECT whats, estado FROM curso_aviso WHERE manual=? AND estado<>'falhou'").bind(manual).all()).results || [];
+    const semConf = new Set(avisadas.filter((x) => x.estado === 'sem_confirmacao' && podem.has(x.whats)).map((x) => x.whats));
+    const ja = new Set(avisadas.filter((x) => !(b.incertos === true && semConf.has(x.whats))).map((x) => x.whats));
+    const temDe = b.de != null && Number.isFinite(Number(b.de));
+    const novas = abre.filter((p) => !ja.has(p.chave) && !(temDe && cursoAberto_(b.de, p.perms)));
+    if (!b.confirmar || !novas.length) return J({ ok: true, titulo: String(c.titulo || ''), total: novas.length, parcial: gente.parcial, emTeste: false, incertas: semConf.size });
+    await gravar(novas.map((p) => guardar(c, p)));
+    return J({ ok: true, titulo: String(c.titulo || ''), total: novas.length, parcial: gente.parcial, agendado: true });
+  }
+  const p = gente.pessoas.find((x) => x.chave === alvo.chave);
+  if (!p) {   // o RH respondeu e a pessoa não existe mais: nada dela sai
+    if (!gente.parcial) await env.DB.prepare("DELETE FROM curso_aviso WHERE whats=? AND estado='pendente'").bind(alvo.chave).run();
+    return J({ ok: true, total: 0 });
+  }
+  const abre = recebe(p) ? cat.manuais.filter((c) => cursoAberto_(c.nivelMinimo, p.perms)) : [], ids = new Set(abre.map((c) => String(c.id)));
+  const pend = (await env.DB.prepare("SELECT manual FROM curso_aviso WHERE whats=? AND estado='pendente'").bind(p.chave).all()).results || [];
+  await cancelar(pend.filter((x) => !ids.has(x.manual)).map((x) => ({ manual: x.manual, whats: p.chave })));
+  const ja = new Set(((await env.DB.prepare("SELECT manual FROM curso_aviso WHERE whats=? AND estado<>'falhou'").bind(p.chave).all()).results || []).map((x) => x.manual));
+  const novos = abre.filter((c) => !ja.has(String(c.id)) && !cursoAberto_(c.nivelMinimo, niveisAntes));
+  await gravar(novos.map((c) => guardar(c, p)));
+  return J({ ok: true, total: novos.length, titulos: novos.map((c) => String(c.titulo || '')).slice(0, 12), agendado: novos.length > 0, em: t });
+}
+/** Cron de 1 minuto: UMA pessoa por vez, com todos os cursos pendentes dela numa mensagem só. */
+export async function processarCursos_(env, agoraMs) {
+  const ms = agoraMs || Date.now(), hora = new Date(ms - 3 * 3600e3).getUTCHours();
+  if (hora < 8 || hora >= 20) return { enviadas: 0, fora: true };
+  await cursosTabela_(env);
+  const t = new Date(ms).toISOString();
+  // execução que caiu no meio: pode ter saído, então não repete; aparece como sem confirmação
+  await env.DB.prepare("UPDATE curso_aviso SET estado='sem_confirmacao' WHERE estado='enviando' AND quando<?").bind(new Date(ms - 600000).toISOString()).run();
+  const um = await env.DB.prepare("SELECT whats FROM curso_aviso WHERE estado='pendente' AND quando<=? ORDER BY tentativas, quando, whats LIMIT 1").bind(t).first();
+  if (!um) return { enviadas: 0 };
+  const itens = (await env.DB.prepare("UPDATE curso_aviso SET estado='enviando', tentativas=tentativas+1, quando=? WHERE whats=? AND estado='pendente' RETURNING manual, fone, nome, titulo, tentativas").bind(t, um.whats).all()).results || [];
+  if (!itens.length) return { enviadas: 0 };
+  let r; const passo = { nome: itens[0].nome, limite: 40000 };
+  try { r = await msgSisEnviar_(env, 'curso', itens[0].fone, textoCursoLiberado_(itens[0].nome, itens.map((x) => x.titulo)), passo); }
+  catch (e) { r = passo.resposta || { ok: false, incerto: !!passo.saiu }; }
+  // recusa clara: tenta de novo em 10 minutos, até 6 vezes. Sem confirmação: não repete, para ninguém receber dobrado.
+  const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : Math.max(...itens.map((x) => x.tentativas)) >= CURSO_TENTA_ ? 'falhou' : 'pendente';
+  const depois = new Date(ms + 600000).toISOString();
+  const fecha = () => env.DB.prepare("UPDATE curso_aviso SET estado=?, enviado_em=?, quando=? WHERE whats=? AND estado='enviando'").bind(estado, r.ok ? t : '', estado === 'pendente' ? depois : t, um.whats).run();
+  try { await fecha(); } catch (e) { await fecha(); }
+  // Wafly instável ou sem credencial: a fila espera 10 minutos em vez de gastar a vez de cada pessoa. Número recusado atrasa só o dono dele.
+  if (r.incerto || (!r.ok && /credenciais|Cadastre/.test(String(r.erro || '')))) await env.DB.prepare("UPDATE curso_aviso SET quando=? WHERE estado='pendente' AND quando<?").bind(depois, depois).run();
+  return { enviadas: r.ok ? 1 : 0, estado };
+}
+/** Nome e número do grupo (mesma pessoa) de cada automática. O número inteiro nunca sai daqui. */
+async function sisAgrupar_(env, linhas) {
+  let equipe = []; try { equipe = (await env.DB.prepare('SELECT whats, nome FROM eq_pessoa').all()).results || []; } catch (e) { equipe = []; }
+  const nomeDe = new Map();
+  for (const p of equipe) { const f = foneNormal_(p.whats); if (f.ok && p.nome) nomeDe.set(f.chave, p.nome); }
+  for (const x of linhas) if (x.contato && x.nome && !nomeDe.has(x.contato)) nomeDe.set(x.contato, x.nome);
+  const grupos = new Map();
+  return linhas.map((x) => {
+    const contato = x.contato || '', k =   // sem o contato guardado, o número escondido não prova quem é
+      contato || 'm:' + x.whats;
+    if (!grupos.has(k)) grupos.set(k, grupos.size + 1);
+    return { id: x.id, tipo: x.tipo, whats: x.whats, estado: x.estado, em: x.em, previa: x.previa || '', nome: nomeDe.get(contato) || '', grupo: grupos.get(k) };
+  });
+}
+/** GET /msg/sistema/conversa?id=N (Admin total): tudo o que saiu sozinho para esta pessoa e, se ela respondeu, as respostas. */
+export async function msgSisConversa_(env, id) {
+  await msgSisTabela_(env); await sisTextoTabela_(env);
+  const alvo = await env.DB.prepare('SELECT s.id, s.whats_mascarado AS whats, t.contato FROM msg_sistema s LEFT JOIN msg_sistema_texto t ON t.id=s.id WHERE s.id=?').bind(id).first();
+  if (!alvo) return { ok: false, erro: 'Não achei esta mensagem.' };
+  const todas = (await env.DB.prepare('SELECT s.id, s.tipo, s.whats_mascarado AS whats, s.estado, s.em, t.contato, t.nome, t.texto FROM msg_sistema s LEFT JOIN msg_sistema_texto t ON t.id=s.id WHERE s.whats_mascarado=? ORDER BY s.em DESC, s.id DESC LIMIT 200').bind(alvo.whats).all()).results || [];
+  const g = await sisAgrupar_(env, todas), meu = (g.find((x) => x.id === alvo.id) || {}).grupo, minhas = todas.filter((x, i) => g[i].grupo === meu);
+  const contato = alvo.contato || (minhas.find((x) => x.contato) || {}).contato || '';
+  const itens = minhas.map((x) => {
+    const padrao = !x.texto && x.tipo === 'boas_vindas';   // antes de 28/12 o texto não era guardado; o das boas-vindas era fixo
+    return { id: 's' + x.id, de: 'loja', auto: true, tipo: x.tipo, em: x.em, estado: x.estado, texto: x.texto || (padrao ? textoBoasVindasEstagio_('') : ''), padrao };
+  });
+  let conversa = 0, nome = (g.find((x) => x.grupo === meu && x.nome) || {}).nome || '';
+  if (contato && itens.length) {
+    try {
+      const cs = (await env.DB.prepare("SELECT id, contato, nome FROM msg_conversa WHERE canal='whatsapp1' AND grupo=0 AND contato LIKE ?").bind('%' + contato.slice(-8)).all()).results || [];
+      const c = cs.find((x) => { const f = foneNormal_(x.contato); return f.ok && f.chave === contato; });
+      if (c) {
+        conversa = c.id; nome = nome || c.nome || '';
+        const ms = (await env.DB.prepare('SELECT id, direcao, tipo, texto, enviada_em FROM msg_mensagem WHERE conversa_id=? AND enviada_em>=? ORDER BY enviada_em DESC LIMIT 100').bind(c.id, itens[itens.length - 1].em).all()).results || [];
+        ms.forEach((m) => itens.push({ id: 'm' + m.id, de: m.direcao === 'saida' ? 'loja' : 'pessoa', auto: false, tipo: m.tipo || 'texto', em: m.enviada_em, estado: '', texto: String(m.texto || '').slice(0, 2000), padrao: false }));
+      }
+    } catch (e) { /* sem respostas: mostra só o que saiu sozinho */ }
+  }
+  itens.sort((a, b) => String(a.em).localeCompare(String(b.em)));
+  return { ok: true, whats: alvo.whats, nome, conversa, itens };
 }
 export async function rotaMsgSistemaEnviar_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
@@ -4858,6 +5095,7 @@ export async function rotaMsgSistemaEnviar_(env, req, J) {
   const segredo = await msgSegredo_(env), eco = await msgSisEcoHash_(env, f.d, b.texto, segredo);
   const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(b.tipo, msgSisMascara_(f.d), new Date().toISOString(), eco).run();
   const id = ins.meta.last_row_id;
+  await sisGuardarTexto_(env, id, b.tipo, f.d, b.texto);
   const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: f.d }, '/send-text', { message: b.texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
   const estado = r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro';
   await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(estado, String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), id).run();
@@ -4870,8 +5108,8 @@ export async function msgSisListar_(env, url) {
   const desde = dias === 1 ? new Date(Math.floor((Date.now() - 3 * 3600e3) / 864e5) * 864e5 + 3 * 3600e3).toISOString() : new Date(Date.now() - dias * 864e5).toISOString();
   let sistema = [], automaticas = [];
   try {
-    await msgSisTabela_(env);
-    sistema = (await env.DB.prepare('SELECT id, tipo, whats_mascarado AS whats, estado, em FROM msg_sistema WHERE em>=? ORDER BY em DESC LIMIT 300').bind(desde).all()).results || [];
+    await msgSisTabela_(env); await sisTextoTabela_(env);
+    sistema = await sisAgrupar_(env, (await env.DB.prepare('SELECT s.id, s.tipo, s.whats_mascarado AS whats, s.estado, s.em, t.contato, t.nome, substr(t.texto, 1, 160) AS previa FROM msg_sistema s LEFT JOIN msg_sistema_texto t ON t.id=s.id WHERE s.em>=? ORDER BY s.em DESC, s.id DESC LIMIT 300').bind(desde).all()).results || []);
   } catch (e) { sistema = []; }
   try {
     const sql = "SELECT m.id, m.conversa_id AS conversa, m.canal, m.enviada_em AS em, substr(COALESCE(m.texto, ''), 1, 140) AS previa, COALESCE(c.nome, '') AS nome"
@@ -6692,6 +6930,7 @@ async function enviarAlertaSistema_(env, fone, texto, tipo = 'expediente_alerta'
     await msgSisTabela_(env);
     const eco = await msgSisEcoHash_(env, fone, texto);
     const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), agora(), eco).run();
+    await sisGuardarTexto_(env, ins.meta.last_row_id, tipo, fone, texto);
     const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
     await env.DB.prepare('UPDATE msg_sistema SET estado=?, ext_id=?, erro=? WHERE id=?').bind(r.ok ? 'enviado' : r.incerto ? 'sem_confirmacao' : 'erro', String(r.extId || '').slice(0, 200), r.ok ? '' : String(r.erro || '').slice(0, 200), ins.meta.last_row_id).run();
     return !!r.ok;
@@ -9473,6 +9712,7 @@ export default {
     ctx.waitUntil(processarEntradas_(env).catch(falhou_('cron:entradas')));
     ctx.waitUntil(processarAgenda_(env).catch(falhou_('cron:agenda')));
     ctx.waitUntil(processarSisAgenda_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:sis_agenda')));   // 20/12: mensagens do sistema com hora marcada
+    ctx.waitUntil(processarCursos_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:cursos')));   // 28/12: aviso de curso liberado, 1 pessoa por minuto
     ctx.waitUntil(processarDisjuntor_(env).catch(falhou_('cron:disjuntor')));
     ctx.waitUntil(processarExpediente_(env, ev && ev.scheduledTime ? Number(ev.scheduledTime) : Date.now()).catch(falhou_('cron:expediente')));   // 13/12: atendimento online — fila de avisos e alertas de 18h10/7h45   // 10/12: loja cheia — fila escalonada dos avisos e alerta de 3 h / 18 h                      // a cada minuto: mensagens agendadas que chegaram na hora
     ctx.waitUntil(dispararPostagens_(env));                                   // a cada minuto: publica o que está na hora
@@ -9560,6 +9800,7 @@ export default {
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/msg/sistema/puxar') { try { return await rotaMsgSistemaPuxar_(env, req, J); } catch (e) { return J({ ok: true, enviadas: 0 }); } }   // 20/12: código do "Esqueci a senha" buscado no RH
     if (url.pathname === '/msg/sistema/erp') { try { return await rotaMsgErp_(env, req, J); } catch (e) { return J({ ok: false, estado: 'falha', erro: 'O Mensageiro da loja falhou agora. Tente de novo em um minuto.' }, 503); } }   // não afirma se saiu: pode ser a repetição de um envio feito. 28/12: conector fixo do PDV (assinado)
+    if (url.pathname === '/cursos/avisar') { try { return await rotaCursosAvisar_(env, req, J); } catch (e) { return J({ ok: false, erro: 'Não consegui preparar o aviso do curso agora. Tente de novo.' }, 503); } }   // 28/12: curso liberado avisa cada pessoa no WhatsApp 1
     if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
@@ -9631,6 +9872,10 @@ export default {
           }
           const tipoAlvo=url.searchParams.get('tipo'),alvoConsulta=url.searchParams.get('alvo');
           return J({ok:true,regras:await msgRegras_(env),ferramentas:MSG_FERRAMENTAS_,alvo:alvoConsulta?(tipoAlvo==='perfil'?msgPerfil_(alvoConsulta):msgTelefone_(alvoConsulta)):undefined});
+        }
+        if (p === '/msg/sistema/conversa' && req.method === 'GET') {   // 28/12: automáticas lidas como conversa (só Admin total)
+          if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Esta área é exclusiva do Admin total.' }, 403);
+          const c = await msgSisConversa_(env, Number(url.searchParams.get('id')) || 0); return J(c, c.ok ? 200 : 404);
         }
         if (p === '/msg/sistema' && req.method === 'GET') {   // RH 3.44: aba Automáticos (só Admin total)
           if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Esta área é exclusiva do Admin total.' }, 403);

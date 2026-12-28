@@ -2495,6 +2495,8 @@ function wireTabEquipe(){
       });
       if (!resp || !resp.ok){ avisar(TKPadrao.erro(resp, 'Não foi possível atualizar o nível.')); return; }
       avisar('Nível atualizado.');
+      var nivelEra = parseInt((sel.querySelector('option[selected]') || {}).value, 10) || 0;
+      avisarPessoaCursos_(whats, sel.closest('tr').cells[0].textContent, nivelEra >= 10 ? [1, 2, 3] : [1, 2, 3].filter(function(n){ return n <= nivelEra; }));
       if (whats === state.user.whatsapp){ state.user.level = parseInt(sel.value, 10); }
       await loadRoster();
       fetchAdminData();
@@ -2514,6 +2516,7 @@ function wireTabEquipe(){
       });
       if (!resp || !resp.ok){ avisar(TKPadrao.erro(resp, 'Não foi possível alterar o status.')); return; }
       avisar(novoStatus === 'Ativo' ? 'Funcionário reativado.' : 'Funcionário desativado.');
+      statusMudouCursos_(whats, btn.closest('tr').cells[0].textContent, novoStatus === 'Ativo');
       await loadRoster();
       fetchAdminData();
     });
@@ -2781,6 +2784,7 @@ function renderTabConteudo(){
         '<div class="manual-card-actions">' +
           (m.docUrl ? '<a class="btn" href="' + esc(m.docUrl) + '" target="_blank" rel="noopener">📝 Abrir o manual no Google Docs</a>' : '') +
           '<button type="button" class="btn manual-sync-btn">🔄 Sincronizar manual</button>' +
+          (m.semente || !temPerm('gerir_acessos') ? '' : '<button type="button" class="btn manual-avisar-btn"' + (parseInt(m.nivelMinimo, 10) >= 10 ? ' style="display:none"' : '') + '>Avisar quem tem acesso</button>') +
           '<button type="button" class="btn manual-del-btn" style="color:var(--danger)">Excluir</button>' +
         '</div>' +
         '<div class="sub manual-atualizado">' + (m.atualizadoEm ? ('Atualizado em ' + TKPadrao.dataHora(m.atualizadoEm, 'completa')) : 'Ainda não sincronizado') + '</div>';
@@ -3001,16 +3005,29 @@ function wireTabConteudo(){
     input.addEventListener('change', async function(){
       var card = input.closest('.manual-card');
       var manualId = card.getAttribute('data-manual-id');
+      var atual = (state.manuaisList || []).filter(function(m){ return m.id === manualId; })[0];
+      var nivelAntes = atual ? parseInt(atual.nivelMinimo, 10) || 1 : 0, nivelNovo = parseInt(card.querySelector('.manual-nivel-sel').value, 10);
       var resp = await submitResult({
         action: 'atualizar_manual_config', whatsappAdmin: state.user.whatsapp, senhaAdmin: state.user.password,
         manualId: manualId,
         titulo: card.querySelector('.manual-titulo-input').value.trim(),
         blurb: card.querySelector('.manual-blurb-input').value.trim(),
-        nivelMinimo: parseInt(card.querySelector('.manual-nivel-sel').value, 10)
+        nivelMinimo: nivelNovo
       });
       if (!resp || !resp.ok){ avisar(TKPadrao.erro(resp, 'Não foi possível salvar.')); return; }
       avisar('Manual atualizado.');
+      var btAvisar = card.querySelector('.manual-avisar-btn'); if (btAvisar) btAvisar.style.display = nivelNovo >= 10 ? 'none' : '';   // curso em teste não avisa ninguém
+      if (atual) atual.nivelMinimo = nivelNovo;   // já vale aqui: voltar atrás em seguida precisa cancelar o aviso
+      if (nivelAntes && nivelNovo !== nivelAntes) avisarCurso_(manualId, nivelAntes);
       await recarregarManuais_();
+    });
+  });
+
+  document.querySelectorAll('.manual-avisar-btn').forEach(function(btnEl){
+    btnEl.addEventListener('click', async function(){
+      btnEl.disabled = true;
+      await avisarCurso_(btnEl.closest('.manual-card').getAttribute('data-manual-id'), null);
+      btnEl.disabled = false;
     });
   });
 
@@ -3070,6 +3087,7 @@ function wireTabConteudo(){
       });
       if (!resp || !resp.ok){ avisar(TKPadrao.erro(resp, 'Não foi possível remover.')); return; }
       avisar('Manual removido do site.');
+      cancelarAvisos_({ manualId: manualId });
       await recarregarManuais_();
       render();
     });
@@ -3140,7 +3158,7 @@ function renderSemAcesso(){
 }
 
 TKPermissoes.configurar({
-  req:function(d){return acessosReq(d);},
+  req:function(d){return permissoesReq_(d);},
   legados:function(){return msgAcessosReq_();},
   disponivel:function(){return servidorModelos;},
   verificar:async function(){await detectarServidor();},
@@ -3151,6 +3169,83 @@ TKPermissoes.configurar({
 // Campainha do ERP: só o assunto, sem dado de ninguém. Falha não atrapalha: o ERP confere sozinho a cada 2 minutos.
 function avisarErp_(assunto){
   try { fetch(INSTAGRAM_URL + '/avisos/tocar', { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ assunto: assunto }) }).catch(function(){}); } catch (e) { /* segue */ }
+}
+/* 28/12/2026 (Pablo): curso liberado avisa no WhatsApp 1. O servidor das Mensagens lê no RH o curso e as pessoas; a tela só diz o que mudou. */
+async function cursosAvisar_(dados){
+  try {
+    var r = await fetch(INSTAGRAM_URL + '/cursos/avisar', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ whatsapp: state.user.whatsapp, sessao: state.user.password }, dados)) });
+    return await r.json();
+  } catch (e) { return { ok: false, erro: 'Sem resposta do servidor das Mensagens.' }; }
+}
+function erroCurso_(r, padrao, resto){ TKAviso.erro(TKPadrao.erro(r, padrao) + (resto ? ' ' + resto : '')); }   // falha fica na tela até fechar
+var filaCursos_ = Promise.resolve();   // um pedido por vez: voltar atrás nunca passa na frente da liberação
+function naFilaCursos_(f){ var p = filaCursos_.then(f); filaCursos_ = p.catch(function(){}); return p; }
+function cancelarAvisos_(dados){
+  if (!temPerm(dados.manualId ? 'gerir_manuais' : 'gerir_acessos')) return;
+  naFilaCursos_(async function(){
+    var r = await cursosAvisar_(dados);
+    if (!r || (!r.ok && !/Não achei este curso|Só o Admin total/.test(r.erro || ''))) erroCurso_(r, 'Sem resposta do servidor.', 'Se havia aviso de curso na fila, ele ainda pode sair.');
+  });
+}
+function statusMudouCursos_(whats, nome, ativou){
+  if (!ativou) return cancelarAvisos_({ alvo: whats, antes: [1, 2, 3] });
+  if (temPerm('gerir_acessos') && confirm('Avisar ' + (String(nome || '').trim() || 'a pessoa') + ' pelo WhatsApp 1 sobre os cursos liberados para ela?')) avisarPessoaCursos_(whats, nome, []);
+}
+function pessoas_(n){ return n + (n === 1 ? ' pessoa' : ' pessoas'); }
+function avisarCurso_(manualId, de){
+  if (!temPerm('gerir_acessos')){ cancelarAvisos_({ manualId: manualId, de: de }); avisar('Peça ao Admin total para avisar as pessoas sobre este curso, em Conteúdo & Provas.'); return Promise.resolve(); }
+  return naFilaCursos_(function(){ return avisarCursoJa_(manualId, de); });
+}
+async function avisarCursoJa_(manualId, de){
+  var pedido = { manualId: manualId }; if (de != null) pedido.de = de;
+  var r = await cursosAvisar_(pedido);
+  if (!r || !r.ok){ erroCurso_(r, 'Não consegui preparar o aviso.', 'O curso está salvo. Para avisar depois, use "Avisar quem tem acesso" no card.'); return; }
+  if (!r.total && r.incertas && de == null){
+    if (!confirm('O WhatsApp não confirmou o aviso para ' + pessoas_(r.incertas) + '. Pode ter chegado ou não.\n\nMandar de novo?')) return;
+    pedido.incertos = true; r.total = r.incertas;
+  } else
+  if (!r.total){ if (de == null) avisar(r.emTeste ? 'Este curso está em teste: só a gestão vê.' : 'Todo mundo que tem acesso já foi avisado.'); return; }
+  if (!pedido.incertos && !confirm('Avisar ' + pessoas_(r.total) + ' pelo WhatsApp 1 que o curso "' + r.titulo + '" foi liberado?\n\nSai 1 mensagem por minuto, das 8h às 20h.' + (r.parcial ? '\n\nO RH não mandou a lista inteira: pode faltar alguém.' : ''))) return;
+  var c = await cursosAvisar_(Object.assign({ confirmar: true }, pedido));
+  if (c && c.ok) avisar('Aviso do curso na fila para ' + pessoas_(c.total) + '.'); else erroCurso_(c, 'O aviso não entrou na fila.', 'Use "Avisar quem tem acesso" no card.');
+}
+/** As permissões de um perfil mudaram (aba Permissões): avisa quem ganhou curso e tira da fila quem perdeu. */
+function avisarPerfilCursos_(perfil, antes, retrato){
+  naFilaCursos_(async function(){
+    var pedido = { perfil: perfil, antes: antes }; if (retrato) pedido.retrato = retrato;
+    var r = await cursosAvisar_(pedido);
+    if (!r || !r.ok) return erroCurso_(r, 'Não consegui preparar o aviso dos cursos.', 'O perfil está salvo.');
+    if (!r.total || !confirm(pessoas_(r.total) + (r.total === 1 ? ' ganhou' : ' ganharam') + ' acesso a cursos com esta mudança. Avisar pelo WhatsApp 1?\n\nSai 1 mensagem por minuto, das 8h às 20h.' + (r.parcial ? '\n\nO RH não mandou a lista inteira: pode faltar alguém.' : ''))) return;
+    var c = await cursosAvisar_(Object.assign({ confirmar: true }, pedido));
+    if (c && c.ok) avisar('Aviso dos cursos na fila para ' + pessoas_(c.total) + '.'); else erroCurso_(c, 'O aviso dos cursos não entrou na fila.');
+  });
+}
+var modelosRh_ = [];
+async function permissoesReq_(d){
+  var nivel = function(nome){ var m = modelosRh_.filter(function(x){ return x.nome === nome; })[0]; return m ? niveisCurso_(m.permissoes, true) : []; };
+  var antes = nivel(d.original), retrato = null, muda = false, destino = d.nome;
+  if (d.action === 'acessos_modelos_salvar' && d.original){ var o = {}; (d.permissoes || []).forEach(function(k){ o[k] = true; }); muda = niveisCurso_(o, true).join() !== antes.join(); }
+  if (d.action === 'acessos_modelos_excluir' && d.substituirPor){ muda = true; destino = d.substituirPor; antes = [1, 2, 3]; }
+  if (muda){   // o que cada pessoa já abria, com os ajustes individuais: quem já tinha o curso não recebe aviso
+    var l = await acessosReq({ action: 'acessos_listar', perfis: [d.original] });
+    if (l && l.ok && Array.isArray(l.pessoas)){ retrato = {}; l.pessoas.forEach(function(p){ if (!p.semAcesso) retrato[p.whatsapp] = niveisCurso_(p.permissoes, p.status !== 'Inativo'); }); }
+  }
+  var r = await acessosReq(d);
+  if (r && r.ok && Array.isArray(r.modelos)) modelosRh_ = JSON.parse(JSON.stringify(r.modelos));
+  if (r && r.ok && muda) avisarPerfilCursos_(destino, antes, retrato);
+  return r;
+}
+function niveisCurso_(perms, ativo){ var o = permObj(perms); return ativo && o.portal ? [1, 2, 3].filter(function(n){ return o['manual_' + n]; }) : []; }
+/** Níveis que a pessoa já abria, somando os que ela tinha quando a tela foi aberta: desmarcar e marcar de novo por engano não manda mensagem. */
+var niveisNoInicio_ = {};
+function niveisPessoa_(p){
+  var agora = niveisCurso_(p.permissoes, p.status !== 'Inativo'), inicio = niveisNoInicio_[p.whatsapp] || (niveisNoInicio_[p.whatsapp] = agora);
+  return [1, 2, 3].filter(function(n){ return agora.indexOf(n) !== -1 || inicio.indexOf(n) !== -1; });
+}
+async function avisarPessoaCursos_(whats, nome, antes){
+  var r = await naFilaCursos_(function(){ return cursosAvisar_({ alvo: whats, antes: antes }); }), primeiro = String(nome || '').trim().split(/\s+/)[0] || 'A pessoa';
+  if (r && r.ok && r.total) avisar(primeiro + ' vai receber no WhatsApp: ' + (r.total === 1 ? 'curso' : r.total + ' cursos') + ' liberado' + (r.total === 1 ? '' : 's') + '.');
+  else if (!r || !r.ok) erroCurso_(r, 'Não consegui avisar.', 'O acesso está salvo, mas ' + primeiro + ' não recebeu o aviso do curso.');
 }
 var ACESSOS_GRAVAM_ = /^(acessos_(criar|excluir|nome_erp|status|perfil|permissao|modelos_salvar|modelos_excluir)|atualizar_nivel_user|alterar_status_user)$/;
 async function acessosReq(extra){
@@ -3422,6 +3517,7 @@ function wireTabAcessos(){
     salvar.disabled = false;
     if (!r || !r.ok){ avisar(TKPadrao.erro(r, 'Não foi possível criar.')); return; }
     avisar('Pessoa criada. Passe a senha para ela.');
+    avisarPessoaCursos_(w, nome, []);
     a.criando = false; ['ac-n-nome', 'ac-n-whats', 'ac-n-senha'].forEach(function(i){ document.getElementById(i).value = ''; });
     await carregarAcessos();
   });
@@ -3470,6 +3566,7 @@ function wireTabAcessos(){
       var rex = await acessosReq({ action: 'acessos_excluir', whatsappAlvo: p.whatsapp });
       if (!rex || !rex.ok){ btn.disabled = false; avisar(TKAviso.textoErro(rex, 'Não foi possível excluir.')); return; }
       avisar('Pessoa excluída.');
+      cancelarAvisos_({ alvo: p.whatsapp, antes: [1, 2, 3] });
       await carregarAcessos();
       return;
     }
@@ -3508,7 +3605,9 @@ function wireTabAcessos(){
       if (ativoAgora && !confirm('Desativar ' + p.nome + '? A pessoa perde o acesso a tudo até ser reativada.')) return;
       var r = await acessosReq({ action: 'acessos_status', whatsappAlvo: p.whatsapp, novoStatus: ativoAgora ? 'Inativo' : 'Ativo' });
       if (!r || !r.ok){ avisar(TKPadrao.erro(r, 'Não foi possível alterar.')); return; }
-      avisar(ativoAgora ? 'Pessoa desativada.' : 'Pessoa reativada.'); carregarAcessos(); return;
+      avisar(ativoAgora ? 'Pessoa desativada.' : 'Pessoa reativada.');
+      statusMudouCursos_(p.whatsapp, p.nome, !ativoAgora);
+      carregarAcessos(); return;
     }
     if (btn.classList.contains('ac-reset')){
       var nova = await TKAviso.pedirSenha({ titulo: 'Nova senha', texto: 'Nova senha para ' + p.nome + ' (mínimo 8 caracteres). Ela é guardada sem aparecer na tela.' });
@@ -3537,6 +3636,7 @@ function wireTabAcessos(){
         avisar(msg); pintarAcessos(); return;
       }
       avisar('Perfis atualizados — permissões somadas automaticamente.');
+      avisarPessoaCursos_(p.whatsapp, p.nome, niveisPessoa_(p));
       await carregarAcessos();
       if (p.whatsapp === state.user.whatsapp) refrescarMinhas();
       return;
@@ -3551,6 +3651,7 @@ function wireTabAcessos(){
       if (chave === 'gerir_acessos' && !marcado && p.whatsapp === state.user.whatsapp && !confirm('Você vai tirar de você mesmo o acesso a este painel. Continuar?')){ e.target.checked = true; return; }
       var r3 = await acessosReq({ action: 'acessos_permissao', whatsappAlvo: p.whatsapp, chave: chave, valor: marcado });
       if (!r3 || !r3.ok){ avisar(TKAviso.textoErro(r3, 'Não foi possível alterar.')); e.target.checked = !marcado; return; }
+      if (chave === 'portal' || /^manual_\d$/.test(chave)) avisarPessoaCursos_(p.whatsapp, p.nome, niveisPessoa_(p));
       var o = permObj(p.permissoes); o[chave] = marcado; p.permissoes = o;
       if (marcado && chave.indexOf('msg_') === 0){ await carregarAcessos(); if (p.whatsapp === state.user.whatsapp) refrescarMinhas(); return; }   // Mensageiro e Mensageiro treino: o servidor desliga o outro; recarrega para mostrar
       pintarAcessos();

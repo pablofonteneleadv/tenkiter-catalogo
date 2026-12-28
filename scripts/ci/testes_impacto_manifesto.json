@@ -512,6 +512,14 @@
       "mensagens",
       "infra"
     ],
+    "tests/worker_cursos_aviso.js": [
+      "mensagens",
+      "treinamentos",
+      "infra"
+    ],
+    "tests/cursos_aviso_ui.py": [
+      "treinamentos"
+    ],
     "tests/worker_msg_sistema.js": [
       "mensagens",
       "infra"
