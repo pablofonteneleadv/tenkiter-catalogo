@@ -21,6 +21,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("rh_modelos.py", lambda o: "OK jornada RH 320" in o),
     ("backend_modelos.js", lambda o: "FALHAS=0" in o),
     ("worker_acessos_modelos.js", lambda o: "0 falhas" in o),
+    ("worker_conector_erp.js", lambda o: "0 falha(s)" in o),   # 8.17.0: conector do PDV assinado e sessão sem espera
     ("worker_msg_sistema.js", lambda o: "0 falha(s)" in o),   # RH 3.44: /msg/sistema/enviar (bilhete/segredo), msg_sistema, eco ignorado, GET só Admin total
     ("worker_credenciais.py", lambda out: True),
     ("estoque_opcional.js", lambda out: "PASS estoque opcional:" in out),
