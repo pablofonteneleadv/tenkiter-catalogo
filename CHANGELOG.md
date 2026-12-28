@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.16.23 — Tela fechada no meio não derruba mais as outras
+
+- Quando alguém fechava a tela bem na hora em que o servidor preparava o banco, os pedidos seguintes daquele servidor falhavam em sequência (Mensagens, Esteira e Postagens com erro 500; nomes de tecidos com 503). Agora cada pedido espera no próprio relógio e, se o primeiro sumiu, assume o preparo.
+- A mesma proteção vale para a lista do catálogo usada nos links, no mapa do site e nos feeds.
+- Permissões, prazos de sessão e dados não mudaram. Sem cancelamento, o banco recebe o mesmo número de consultas de antes.
+
 ## 8.16.22 — Mudança de acesso chega na hora ao ERP
 
 - Ao demitir, descartar, trocar função ou mudar permissão, a tela avisa o ERP na hora; antes ele só via na conferência de 2 em 2 minutos, que continua como reserva.
