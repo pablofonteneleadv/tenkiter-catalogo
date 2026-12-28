@@ -374,9 +374,9 @@ async function sessaoRegistrar_(env, chave, v, inicio) {
  * e o resultado é sempre o do servidor: nada aqui aceita sessão sem conferir. Só vive dentro da própria requisição. */
 export const SESSAO_SEGUNDA_MS_ = 3500;
 export async function sessaoPerguntar_(url, corpo, segundaMs = SESSAO_SEGUNDA_MS_) {
-  const corte = new AbortController(), teto = setTimeout(() => corte.abort(), 15000);
+  const corte = new AbortController(), sinal = AbortSignal.any([corte.signal, AbortSignal.timeout(15000)]);
   const pedir = async () => {
-    const r = await fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: corte.signal, body: JSON.stringify(corpo) });
+    const r = await fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: sinal, body: JSON.stringify(corpo) });
     return r.json();
   };
   let relogio = 0;
@@ -388,7 +388,7 @@ export async function sessaoPerguntar_(url, corpo, segundaMs = SESSAO_SEGUNDA_MS
       primeira.catch((e) => { if (!saiu) falha(e); });   // a primeira caiu antes da hora da segunda: falha na hora, como sempre foi
     });
     return await Promise.any([primeira, segunda]);
-  } finally { clearTimeout(relogio); clearTimeout(teto); corte.abort(); }
+  } finally { clearTimeout(relogio); corte.abort(); }
 }
 /** Conferência ao vivo no Apps Script (e no RH, se o catálogo for mais antigo). 'indisponivel' = backend fora do ar. */
 async function permissoesAoVivo_(env, whats, sessao, medir = (_, executar) => executar()) {
