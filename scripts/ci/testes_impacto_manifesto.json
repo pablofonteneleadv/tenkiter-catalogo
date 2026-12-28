@@ -641,6 +641,13 @@
     "tests/worker_pontuacao_canais.js": [
       "mensagens"
     ],
+    "tests/worker_promessa_presa_runtime.cjs": [
+      "catalogo",
+      "esteira",
+      "infra",
+      "mensagens",
+      "postagens"
+    ],
     "tests/worker_prioridade_clientes.js": [
       "mensagens"
     ],

@@ -91,6 +91,24 @@ const DDL = [
 ];
 /* colunas acrescentadas depois (v3.7: leitura das fotos por IA) */
 const COLUNAS_NOVAS = ["ia_status TEXT DEFAULT ''", "ia_json TEXT DEFAULT ''", "ia_tent INTEGER DEFAULT 0", "ia_em TEXT DEFAULT ''", "preco_foto TEXT DEFAULT ''"];
+/* 8.16.23: preparo do banco uma vez por processo, SEM guardar a promessa. Uma promessa criada por uma requisição que o cliente cancelou nunca termina;
+ * guardada no módulo, ela prendia todas as requisições seguintes daquele processo (500 em rajada em 25/12/2026).
+ * No módulo ficam só valores: `true` (pronto) ou { em } (alguém preparando desde quando). Quem chega no meio confere no PRÓPRIO relógio; se o
+ * dono sumiu, assume. Todo preparo é repetível (IF NOT EXISTS / coluna repetida tolerada), então dois ao mesmo tempo não estragam nada. */
+const PREPARO_DONO_MS_ = 2000, PREPARO_ESPERA_MS_ = 4000, PREPARO_PASSO_MS_ = 25;
+async function prepararUmaVez_(estados, db, executar) {
+  const chegada = Date.now();
+  for (;;) {
+    const e = estados.get(db);
+    if (e === true) return;
+    if (!e || Date.now() - e.em >= PREPARO_DONO_MS_ || Date.now() - chegada >= PREPARO_ESPERA_MS_) break;
+    await new Promise((resolve) => setTimeout(resolve, PREPARO_PASSO_MS_));
+  }
+  const minha = { em: Date.now() };
+  estados.set(db, minha);
+  try { await executar(); estados.set(db, true); }
+  catch (e) { if (estados.get(db) === minha) estados.delete(db); throw e; }
+}
 const inicializacoes_ = new WeakMap();
 const ESQUEMA_ = '20261213-expediente-1';
 export async function garantirEsquemaFotoIA_(env) {
@@ -115,9 +133,8 @@ async function garantirColunasPostagem_(env) {
     catch (e) { if (!/duplicate column/i.test(String(e))) throw e; }
   }
 }
-async function iniciar(env) {
-  if (inicializacoes_.has(env.DB)) return inicializacoes_.get(env.DB);
-  const promessa = (async()=>{
+const iniciar = (env) => prepararUmaVez_(inicializacoes_, env.DB, () => iniciarBanco_(env));
+async function iniciarBanco_(env) {
     await garantirEsquemaFotoIA_(env);
     // Referências do WhatsApp são aditivas, inclusive para bancos já na versão atual.
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS postagem_status_ref (canal TEXT NOT NULL, ext_id TEXT NOT NULL, postagem_id INTEGER NOT NULL, PRIMARY KEY(canal,ext_id))').run();
@@ -128,7 +145,7 @@ async function iniciar(env) {
     if (versao === ESQUEMA_) { await garantirColunasPostagem_(env); return; }
     await migrarEsquema_(env);
     const postCols=new Set((await env.DB.prepare('PRAGMA table_info(postagem)').all()).results.map(c=>c.name));
-    for(const [nome,tipo] of [['serie',"TEXT NOT NULL DEFAULT ''"],['parte','INTEGER NOT NULL DEFAULT 0'],['partes','INTEGER NOT NULL DEFAULT 0'],['origem_midia',"TEXT NOT NULL DEFAULT ''"],['intervalo_ms','INTEGER NOT NULL DEFAULT 0']])if(!postCols.has(nome))await env.DB.prepare('ALTER TABLE postagem ADD COLUMN '+nome+' '+tipo).run();
+    for(const [nome,tipo] of [['serie',"TEXT NOT NULL DEFAULT ''"],['parte','INTEGER NOT NULL DEFAULT 0'],['partes','INTEGER NOT NULL DEFAULT 0'],['origem_midia',"TEXT NOT NULL DEFAULT ''"],['intervalo_ms','INTEGER NOT NULL DEFAULT 0']])if(!postCols.has(nome)){try{await env.DB.prepare('ALTER TABLE postagem ADD COLUMN '+nome+' '+tipo).run();}catch(e){if(!/duplicate column/i.test(String(e)))throw e;}}
     /* v7.48.3: estado da perna do WhatsApp (Status 1/2) guardado à parte — no canal "ambos" o Instagram não espera por ela.
        Colunas aditivas (nada é migrado nem apagado): zap_estado = ''|aguardando|confirmado|sem_confirmacao|erro. */
     for(const [nome,tipo] of [['zap_estado',"TEXT NOT NULL DEFAULT ''"],['zap_req',"TEXT NOT NULL DEFAULT ''"],['zap_desde',"TEXT NOT NULL DEFAULT ''"],['zap_tent','INTEGER NOT NULL DEFAULT 0'],['zap_erro',"TEXT NOT NULL DEFAULT ''"],['zap_consulta',"TEXT NOT NULL DEFAULT ''"],['fotos_origem',"TEXT NOT NULL DEFAULT ''"],['atencao',"TEXT NOT NULL DEFAULT ''"],['atencao_em',"TEXT NOT NULL DEFAULT ''"]])if(!postCols.has(nome)){try{await env.DB.prepare('ALTER TABLE postagem ADD COLUMN '+nome+' '+tipo).run();}catch(e){if(!/duplicate column/i.test(String(e)))throw e;}}
@@ -169,9 +186,6 @@ async function iniciar(env) {
       if (!cols.every(c=>existentes.has(c))) throw new Error('Esquema de Mensagens incompleto. Tente novamente.');
     }
     await cfgSet(env,'schema_ig_version',ESQUEMA_);
-  })();
-  inicializacoes_.set(env.DB,promessa);
-  try { await promessa; } catch(e) { inicializacoes_.delete(env.DB); throw e; }
 }
 async function migrarEsquema_(env) {
   await env.DB.batch(DDL.map((s) => env.DB.prepare(s)));
@@ -10470,17 +10484,7 @@ const estDias_ = (iso, agoraMs) => { const t = Date.parse(iso || ''); return Num
 const estFone_ = (s) => String(s || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 13);
 const EST_ROTAS_MEDIDAS_ = new Set(['/esteira/menu', '/esteira/sincronizar', '/esteira/aquecer', '/esteira/hoje', '/esteira/hoje/primeiros', '/esteira/hoje/tarefas', '/esteira/preparacao', '/esteira/fotos', '/esteira/caixa', '/esteira/pedidos', '/esteira/painel', '/esteira/config', '/esteira/config/categorias']);
 const EST_INICIALIZACOES_ = new WeakMap();
-function estIniciar_(env) {
-  let inicializacao = EST_INICIALIZACOES_.get(env.DB);
-  if (!inicializacao) {
-    inicializacao = estCriarEsquema_(env).catch((erro) => {
-      EST_INICIALIZACOES_.delete(env.DB);
-      throw erro;
-    });
-    EST_INICIALIZACOES_.set(env.DB, inicializacao);
-  }
-  return inicializacao;
-}
+const estIniciar_ = (env) => prepararUmaVez_(EST_INICIALIZACOES_, env.DB, () => estCriarEsquema_(env));
 async function estGarantirColunas_(env, tabela, colunas) {
   const info = await env.DB.prepare('PRAGMA table_info(' + tabela + ')').all();
   const existentes = new Set((info.results || []).map(x => x.name));
@@ -10581,14 +10585,7 @@ async function estCriarEsquema_(env) {
   await famIniciar_(env);
 }
 const EST_REVISOES_PRONTAS_ = new WeakMap();
-function estPrepararRevisoes_(env) {
-  let pronta = EST_REVISOES_PRONTAS_.get(env.DB);
-  if (!pronta) {
-    pronta = estInstalarRevisoes_(env).catch(e => { EST_REVISOES_PRONTAS_.delete(env.DB); throw e; });
-    EST_REVISOES_PRONTAS_.set(env.DB, pronta);
-  }
-  return pronta;
-}
+const estPrepararRevisoes_ = (env) => prepararUmaVez_(EST_REVISOES_PRONTAS_, env.DB, () => estInstalarRevisoes_(env));
 async function estCfg_(env) {
   let c = {}; try { c = JSON.parse((await cfgGet(env, 'est_cfg_v1')) || '{}') || {}; } catch (e) { c = {}; }
   const out = Object.assign({}, EST_CFG_PADRAO_, c); out.pesos = Object.assign({}, EST_CFG_PADRAO_.pesos, c.pesos || {});

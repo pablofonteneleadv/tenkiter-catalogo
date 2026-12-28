@@ -24,18 +24,29 @@ const PAGINAS_FIXAS = ['', 'privacidade.html', 'curriculo.html'];
 
 // Compartilha somente a consulta em andamento neste isolate. Não guarda resposta
 // depois de concluída nem amplia a validade do KV/cache HTTP existente.
-let consultaProdutosEmCurso = null;
-function produtos() {
-  if (!consultaProdutosEmCurso) {
-    consultaProdutosEmCurso = (async () => {
-      const r = await fetch(API_URL + '?action=list', { redirect: 'follow', signal: AbortSignal.timeout(10000), cf: { cacheTtl: 60, cacheEverything: true } });
-      if (!r.ok) throw new Error('catálogo indisponível');
-      const j = await r.json();
-      if (!(j && j.ok === true && Array.isArray(j.produtos))) throw new Error('lista inválida');
-      return j.produtos;
-    })().finally(() => { consultaProdutosEmCurso = null; });
+// 8.16.23: no módulo fica só um registro com valores, nunca a promessa: a promessa de uma requisição cancelada nunca termina e
+// prenderia as seguintes. Quem espera confere no próprio relógio e, se o dono sumiu, faz a própria consulta.
+const LISTA_ESPERA_MS = 6000, LISTA_PASSO_MS = 25;
+let consultaProdutosEmCurso = null;   // { em, produtos, falhou }
+async function buscarProdutos() {
+  const r = await fetch(API_URL + '?action=list', { redirect: 'follow', signal: AbortSignal.timeout(10000), cf: { cacheTtl: 60, cacheEverything: true } });
+  if (!r.ok) throw new Error('catálogo indisponível');
+  const j = await r.json();
+  if (!(j && j.ok === true && Array.isArray(j.produtos))) throw new Error('lista inválida');
+  return j.produtos;
+}
+async function produtos() {
+  const outra = consultaProdutosEmCurso;
+  while (outra && Date.now() - outra.em < LISTA_ESPERA_MS) {
+    await new Promise((resolve) => setTimeout(resolve, LISTA_PASSO_MS));
+    if (outra.produtos) return outra.produtos;
+    if (outra.falhou) throw new Error('catálogo indisponível');
   }
-  return consultaProdutosEmCurso;
+  const minha = { em: Date.now(), produtos: null, falhou: false };
+  consultaProdutosEmCurso = minha;
+  try { minha.produtos = await buscarProdutos(); return minha.produtos; }
+  catch (e) { minha.falhou = true; throw e; }
+  finally { if (consultaProdutosEmCurso === minha) consultaProdutosEmCurso = null; }
 }
 
 /* ---- v3.10 (FE-01): cache de borda da lista no Workers KV ----

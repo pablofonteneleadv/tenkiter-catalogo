@@ -25,6 +25,7 @@ SUITES = [  # (arquivo, como saber que passou)
     ("worker_credenciais.py", lambda out: True),
     ("estoque_opcional.js", lambda out: "PASS estoque opcional:" in out),
     ("worker_og_runtime.cjs", lambda out: "PASS OG runtime:" in out),
+    ("worker_promessa_presa_runtime.cjs", lambda out: "PASS promessa presa:" in out),
     ("worker_og_resiliencia.js", lambda out: "PASS OG resiliente:" in out),
     ("auditoria_interna.py", lambda out: True),
     ("saude_publica.py", lambda out: True),
