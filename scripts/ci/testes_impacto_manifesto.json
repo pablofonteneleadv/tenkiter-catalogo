@@ -508,6 +508,10 @@
       "treinamentos",
       "infra"
     ],
+    "tests/worker_conector_erp.js": [
+      "mensagens",
+      "infra"
+    ],
     "tests/worker_msg_sistema.js": [
       "mensagens",
       "infra"

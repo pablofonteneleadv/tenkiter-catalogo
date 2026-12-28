@@ -1285,7 +1285,7 @@
    * boas-vindas (msg_sistema), respostas automáticas/IA e as pausas do modo loja cheia (/msg/pausas: 404 = lista vazia).
    * Nunca mostra código. A lista anterior fica na tela enquanto o novo período carrega (sem texto provisório). */
   let autoDias_=1,autoSeq_=0;
-  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online',aviso_espera:'Aviso de cliente esperando'};
+  const AUTO_TIPO_={senha:'Código de "Esqueci a senha"',boas_vindas:'Boas-vindas de estágio',expediente_alerta:'Lembrete de abrir/fechar o online',aviso_espera:'Aviso de cliente esperando',pdv_codigo:'Código do PDV (confirmar celular)'};
   const AUTO_ESTADO_={enviado:'Enviada',erro:'Falhou',sem_confirmacao:'Sem confirmação do WhatsApp',enviando:'Enviando'};
   const AUTO_CANAL_={whatsapp1:'WhatsApp 1',whatsapp2:'WhatsApp 2',instagram:'Instagram'};
   async function abrirAutomaticos_(){
@@ -1331,7 +1331,7 @@
       else{const ul=el('ul','ms-auto-ul');itens.forEach(x=>ul.appendChild(linha(x)));s.appendChild(ul);}lista.appendChild(s);};
     const item=(titulo,sub,quando,estado,ruim)=>{const li=el('li','ms-auto-item');const topo=el('div','ms-auto-topo');topo.append(el('b','',titulo),el('span','ms-auto-hora',hora(quando)));li.appendChild(topo);if(sub)li.appendChild(el('p','ms-auto-sub',sub));if(estado){const e=el('span','ms-auto-estado'+(ruim?' ruim':''),estado);li.appendChild(e);}return li;};
     if(r.assistente)lista.appendChild(secaoAssistente_(r.assistente,item));
-    secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||'Mensagem do sistema','WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
+    secao('Atendimentos de senha e boas-vindas',r.sistema||[],x=>item(AUTO_TIPO_[x.tipo]||(/^pdv_/.test(x.tipo)?'Mensagem do PDV':'Mensagem do sistema'),'WhatsApp '+(x.whats||''),x.em,AUTO_ESTADO_[x.estado]||x.estado,x.estado!=='enviado'));
     secao('Respostas automáticas',r.automaticas||[],x=>item(x.nome||'Contato',(AUTO_CANAL_[x.canal]||x.canal||'')+(x.previa?' · '+x.previa:''),x.em,'',false));
     const pausas=p&&p.ok&&Array.isArray(p.pausas)?p.pausas:[];
     const turnos=ex&&ex.ok&&Array.isArray(ex.turnos)?ex.turnos:[];   // 13/12: Atendimento online Aberto/Fechado

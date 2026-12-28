@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.17.0 — Conector fixo do PDV com o Mensageiro e tela sem espera de 15 segundos
+
+- O PDV ganhou uma ligação própria e permanente com o WhatsApp 1 (`/msg/sistema/erp`). Serve para qualquer tipo de mensagem do PDV: tipo novo não precisa mexer no site, no RH nem no Apps Script.
+- Só o servidor do PDV consegue usar: cada pedido vai assinado, vence em 5 minutos e tem uma chave única, então repetir não manda a mensagem de novo. Há limite por número e por minuto. Não ficam guardados o texto, o código nem o número inteiro.
+- Começa em piloto: só manda para o WhatsApp do Pablo.
+- Mensagens e Esteira não ficam mais presas quando o Apps Script demora em uma resposta: depois de 3,5 s sai uma segunda conferência e vale a que chegar antes. Ao conferir o acesso às Mensagens, a tela espera no máximo 2,5 s se já houver uma conferência de até 10 minutos; a resposta nova é gravada em seguida.
+- Sessão inválida ou acesso retirado continuam recusados. Sem conferência recente e com o Apps Script fora, a tela continua fechada.
+
 ## 8.16.23 — Tela fechada no meio não derruba mais as outras
 
 - Quando alguém fechava a tela bem na hora em que o servidor preparava o banco, os pedidos seguintes daquele servidor falhavam em sequência (Mensagens, Esteira e Postagens com erro 500; nomes de tecidos com 503). Agora cada pedido espera no próprio relógio e, se o primeiro sumiu, assume o preparo.
