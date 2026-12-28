@@ -75,14 +75,20 @@ with sync_playwright() as p:
     for w, h_, pausas_existe in [(390, 844, False), (1366, 900, True)]:
         ctx = b.new_context(viewport={"width": w, "height": h_}, service_workers="block"); ctx.add_init_script(SESSION)
         st = install(ctx, perms=PERMS_ALL, versao='7.40.42'); st['ig'].setdefault('msg', mock_msg.novo_estado())
-        pedidos = []
+        pedidos = []; conversas = []
         agora = "2026-12-10T15:00:00Z"
         def api(route, _pedido=None, pausas_existe=pausas_existe):   # o Playwright passa (route, request)
             req = route.request; path = urlparse(req.url).path
+            if path.endswith('/msg/sistema/conversa'):   # 28/12: automáticas lidas como conversa
+                conversas.append(urlparse(req.url).query)
+                return route.fulfill(json={"ok": True, "whats": "(88) 9****-4444", "nome": "Ana Souza", "conversa": 5, "itens": [
+                    {"id": "s2", "de": "loja", "auto": True, "tipo": "boas_vindas", "em": agora, "estado": "erro", "texto": "Oi, Ana! Parabéns por começar.\nOs cursos liberados para você são:\n- Iniciando na loja", "padrao": False},
+                    {"id": "s3", "de": "loja", "auto": True, "tipo": "senha", "em": agora, "estado": "enviado", "texto": "", "padrao": False},
+                    {"id": "m1", "de": "pessoa", "auto": False, "tipo": "texto", "em": "2026-12-10T15:05:00Z", "estado": "", "texto": "Consegui entrar <b>obrigada</b>", "padrao": False}]})
             if path.endswith('/msg/sistema'):
                 q = urlparse(req.url).query; pedidos.append(q)
                 dias = 30 if 'dias=30' in q else 1
-                sis = [{"id": 1, "tipo": "senha", "whats": "(88) 9****-2748", "estado": "enviado", "em": agora}, {"id": 2, "tipo": "boas_vindas", "whats": "(88) 9****-4444", "estado": "erro", "em": agora}]
+                sis = [{"id": 1, "tipo": "senha", "whats": "(88) 9****-2748", "estado": "enviado", "em": agora}, {"id": 2, "tipo": "boas_vindas", "whats": "(88) 9****-4444", "estado": "erro", "em": agora, "grupo": 2, "nome": "Ana Souza", "previa": "Oi, Ana! Parabéns por começar."}, {"id": 4, "tipo": "curso", "whats": "(88) 9****-4444", "estado": "enviado", "em": agora, "grupo": 2, "nome": "Ana Souza", "previa": "Um curso foi liberado"}]
                 if dias == 30: sis.append({"id": 3, "tipo": "senha", "whats": "(88) 9****-1111", "estado": "sem_confirmacao", "em": "2026-11-20T12:00:00Z"})
                 return route.fulfill(json={"ok": True, "dias": dias, "sistema": sis, "automaticas": [{"id": 9, "conversa": 1, "canal": "whatsapp1", "em": agora, "previa": "Olá! Já já respondemos.", "nome": "Cliente Auto"}]})
             if path.endswith('/msg/pausas'):
@@ -96,8 +102,8 @@ with sync_playwright() as p:
         chk(f'[{w}] item Automáticos no grupo Gestão do menu Mais', pg.locator('[data-ms=automaticos]').count() == 1)
         pg.click('[data-ms=automaticos]'); pg.wait_for_function("document.querySelector('#ms-auto-lista') && !document.querySelector('#ms-auto-lista').hasAttribute('aria-busy') && document.querySelector('#ms-auto-lista').children.length>0")
         t = pg.inner_text('#ms-gaveta')
-        chk(f'[{w}] abre em Hoje e lista senha e boas-vindas com número mascarado', 'dias=1' in pedidos[0] and 'Código de "Esqueci a senha"' in t and 'Boas-vindas de estágio' in t and '(88) 9****-2748' in t, t[:300])
-        chk(f'[{w}] estado legível (Enviada / Falhou)', 'Enviada' in t and 'Falhou' in t)
+        chk(f'[{w}] abre em Hoje e lista senha e boas-vindas com número mascarado', 'dias=1' in pedidos[0] and 'Código de "Esqueci a senha"' in t and 'Boas-vindas de estágio: Oi, Ana!' in t and 'Ana Souza' in t and '(88) 9****-2748' in t, t[:300])
+        chk(f'[{w}] estado legível (Enviada / Falhou)', '1 mensagem · Enviada' in t and '2 mensagens · 1 com falha' in t, t[:400])
         chk(f'[{w}] respostas automáticas aparecem', 'Cliente Auto' in t and 'Já já respondemos' in t)
         if pausas_existe: chk(f'[{w}] pausas do modo loja cheia aparecem', 'Loja cheia' in t and 'Por Karla' in t, t[-300:])
         else: chk(f'[{w}] /msg/pausas ainda não existe (404): seção vazia, sem erro', 'Pausas do modo loja cheia (0)' in t and 'Nada neste período' in t, t)
@@ -111,6 +117,28 @@ with sync_playwright() as p:
             v = pg.evaluate("async()=>{const r=await axe.run(document.querySelector('#ms-gaveta'));return r.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>v.id)}")
             chk(f'[{w}] axe sem violação séria na gaveta', not v, v)
         pg.screenshot(path=os.path.join(SAIDA, f'automaticos-{w}.png'))
+        pg.locator('.ms-auto-bt', has_text='Ana Souza').click(); pg.wait_for_selector('#ms-auto-conversa .ms-bolha')
+        c = pg.inner_text('#ms-auto-conversa')
+        chk(f'[{w}] toque na pessoa abre a conversa com o texto das mensagens', conversas and 'id=2' in conversas[0] and 'Iniciando na loja' in c and 'Boas-vindas de estágio' in c and 'Falhou' in c, c)
+        chk(f'[{w}] resposta da pessoa do outro lado, sem virar HTML', pg.locator('#ms-auto-conversa .ms-bolha.entrada').count() == 1 and '<b>obrigada</b>' in c, c)
+        chk(f'[{w}] mensagem antiga sem texto explica', 'Texto não guardado' in c)
+        chk(f'[{w}] a lista some enquanto a conversa está aberta', not pg.locator('#ms-auto-lista').is_visible())
+        chk(f'[{w}] conversa sem rolagem horizontal e Voltar com 44 px', pg.evaluate('document.documentElement.scrollWidth<=innerWidth') and pg.locator('#ms-auto-conversa .ms-btn').bounding_box()['height'] >= 44)
+        if AXE:
+            v = pg.evaluate("async()=>{const r=await axe.run(document.querySelector('#ms-gaveta'));return r.violations.filter(v=>['critical','serious'].includes(v.impact)).map(v=>v.id)}")
+            chk(f'[{w}] axe sem violação séria na conversa', not v, v)
+        pg.screenshot(path=os.path.join(SAIDA, f'automaticos-conversa-{w}.png'))
+        pg.go_back(); pg.wait_for_timeout(400)
+        chk(f'[{w}] voltar do celular volta para a lista, com o foco na pessoa', pg.locator('#ms-auto-lista').is_visible() and pg.locator('#ms-auto-conversa').count() == 0 and pg.evaluate("document.activeElement.classList.contains('ms-auto-bt')"))
+        pg.locator('.ms-auto-bt', has_text='Ana Souza').click(); pg.wait_for_selector('#ms-auto-conversa .ms-bolha'); pg.click('#ms-auto-conversa .ms-btn'); pg.wait_for_timeout(400)
+        chk(f'[{w}] botão Voltar também', pg.locator('#ms-auto-lista').is_visible() and pg.locator('#ms-gaveta').count() == 1)
+        pg.locator('.ms-auto-bt', has_text='Ana Souza').click(); pg.wait_for_selector('#ms-auto-conversa .ms-bolha'); pg.click('#ms-gaveta .tk-fechar'); pg.wait_for_timeout(500)
+        chk(f'[{w}] fechar com a conversa aberta fecha tudo', pg.locator('#ms-gaveta').count() == 0 and pg.locator('#ms-lista .ms-conv').first.is_visible())
+        pg.click('#ms-nav [data-ms=menu-geral]'); pg.wait_for_timeout(300); pg.click('[data-ms=automaticos]'); pg.wait_for_selector('.ms-auto-bt')
+        pg.locator('.ms-auto-bt', has_text='Ana Souza').click(); pg.wait_for_selector('#ms-auto-conversa .ms-bolha'); pg.go_back(); pg.wait_for_timeout(400)
+        chk(f'[{w}] depois de fechar e reabrir, voltar ainda volta só para a lista', pg.locator('#ms-auto-lista').is_visible() and pg.locator('#ms-auto-conversa').count() == 0)
+        pg.locator('.ms-auto-bt', has_text='Ana Souza').click(); pg.wait_for_selector('#ms-auto-conversa .ms-bolha'); pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
+        chk(f'[{w}] Esc na conversa volta para a lista', pg.locator('#ms-auto-lista').is_visible() and pg.locator('#ms-auto-conversa').count() == 0)
         pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
         chk(f'[{w}] Esc fecha a gaveta', pg.locator('#ms-gaveta').count() == 0)
         chk(f'[{w}] sem erro de JS (Mensagens)', not erros, erros); ctx.close()
