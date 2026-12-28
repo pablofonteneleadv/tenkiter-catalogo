@@ -81,7 +81,8 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   DB.prepare = (sql) => { const o = real(sql); if (quebra && quebra.test(sql) && vezes-- > 0) { for (const k of ['run', 'first', 'all']) o[k] = async () => { throw new Error('D1 fora'); }; return o; } if (atraso) { const f = o.first; o.first = async () => { const v = await f(); await dorme(atraso); return v; }; } return o; };
   const caso = async (re, n = 1) => { quebra = re; vezes = n; const m = M({ whats: '889' + String(Math.random()).slice(2, 10) }), a = wafly.length, p = await manda(m); quebra = null; const q = await manda(m); return { p, q, n: wafly.length - a }; };
   x = await caso(/INSERT INTO msg_sistema/); chk('banco falha antes do envio: diz que nada saiu e a mesma chave ainda manda', x.p.s === 503 && x.p.j.estado === 'nao_enviado' && x.q.j.estado === 'enviado' && x.n === 1, x);
-  x = await caso(/SELECT valor FROM cfg/); chk('banco falha ao ler o segredo: 503, não recusa', x.p.s === 503 && x.q.j.ok && x.n === 1, x);
+  x = await caso(/SELECT valor FROM cfg/); chk('banco falha ao ler o segredo: 503, não recusa', x.p.s === 503 && x.p.j.estado === 'falha' && x.q.j.ok && x.n === 1, x);
+  x = await caso(/SELECT valor FROM cfg/, 0); { const m = M({ whats: '88912341234' }); quebra = /INSERT INTO msg_sistema|DELETE FROM msg_erp_envio/; vezes = 2; await manda(m); quebra = null; const a = wafly.length, q = await manda(m); chk('soltar a chave falha uma vez: tenta de novo e a chave volta', q.j.estado === 'enviado' && wafly.length === a + 1, q); quebra = /SELECT estado/; vezes = 1; const r = await manda(m); quebra = null; chk('repetição com banco fora não afirma que nada saiu', r.j.estado === 'falha' && wafly.length === a + 1, r); }
   x = await caso(/UPDATE msg_erp_envio/); chk('gravação do estado falha uma vez: tenta de novo e guarda', x.p.j.estado === 'enviado' && x.q.j.estado === 'enviado' && x.n === 1, x);
   x = await caso(/UPDATE msg_sistema/); chk('registro falha depois do envio: devolve o resultado verdadeiro, sem repetir', x.p.j.estado === 'enviado' && x.n === 1, x);
   x = await caso(/UPDATE msg_erp_envio/, 2); chk('estado que não gravou: resposta certa e nunca manda duas', x.p.j.estado === 'enviado' && x.q.j.estado === 'enviando' && x.n === 1, x);
@@ -116,6 +117,16 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
   const f1 = globalThis.fetch; globalThis.fetch = async (u, i) => { if (String(u).endsWith('/rh')) await dorme(2500); return f1(u, i); };
   t = Date.now(); x = await acesso('tk3.rh'); chk('RH lento no disjuntor: a tela segue em até 1,2 s', x.s === 200 && Date.now() - t < 1900, { ms: Date.now() - t }); await esperar();
   t = Date.now(); x = await acesso('tk3.rh'); chk('a resposta do RH ficou guardada', x.s === 200 && Date.now() - t < 500, { ms: Date.now() - t });
+
+  // Quem abre e fecha o online: nunca perde o botão nem a ação por demora do RH
+  const comRh = async (metodo, rota, ses, corpo) => { const r = await w.fetch(new Request('https://ig.test' + rota, { method: metodo, headers: { 'X-TK-Whats': '88911110000', 'X-TK-Sessao': ses, 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined }), env, ctx); return { s: r.status, j: await r.json() }; };
+  const f2 = globalThis.fetch; let rhPode = true; globalThis.fetch = async (u, i) => { if (String(u).endsWith('/rh')) { await dorme(1500); return new Response(JSON.stringify({ ok: true, usuario: { nome: 'E', permissoes: ['msg_acessar'].concat(rhPode ? ['msg_disjuntor'] : []) } })); } return f2(u, i); };
+  x = await comRh('GET', '/msg/disjuntor', 'tk3.enc'); chk('RH lento sem nada guardado: o botão não some', x.j.disjuntor.podeAlternar === true, x);
+  cacheMem.clear(); x = await comRh('POST', '/msg/disjuntor', 'tk3.enc', { acao: 'nada' }); chk('RH lento: pausar não vira 403', x.s === 400, x);
+  cacheMem.clear(); x = await comRh('POST', '/msg/expediente', 'tk3.enc', { acao: 'nada' }); chk('RH lento: abrir/fechar não vira recusa de permissão', !/encarregado/.test(x.j.erro || ''), x);
+  for (const [k, v] of cacheMem) if (/disjuntor/.test(k)) cacheMem.set(k, v.replace(/\|.*/, '|' + (Date.now() - 600000)));
+  rhPode = false; t = Date.now(); x = await comRh('GET', '/msg/disjuntor', 'tk3.enc'); chk('resposta de 10 min atrás abre a tela na hora', x.j.disjuntor.podeAlternar === true && Date.now() - t < 700, { x, ms: Date.now() - t }); await esperar();
+  x = await comRh('GET', '/msg/disjuntor', 'tk3.enc'); chk('e a troca feita no RH chega na consulta seguinte', x.j.disjuntor.podeAlternar === false, x);
 
   console.log('\n' + ok + ' ok, ' + falhas.length + ' falha(s)' + (falhas.length ? ': ' + falhas.join(' | ') : '')); process.exit(falhas.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

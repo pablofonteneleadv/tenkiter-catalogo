@@ -4734,6 +4734,7 @@ async function msgSisEnviar_(env, tipo, fone, texto, passo = {}) {   // passo.sa
   const ins = await env.DB.prepare("INSERT INTO msg_sistema (tipo, whats_mascarado, estado, em, eco) VALUES (?, ?, 'enviando', ?, ?)").bind(tipo, msgSisMascara_(fone), new Date().toISOString(), eco).run();
   const id = ins.meta.last_row_id;
   if (tipo === 'boas_vindas') { try { await equipeFoneTabela_(env); await env.DB.prepare('INSERT OR REPLACE INTO msg_equipe_fone (fim, origem, em) VALUES (?, ?, ?)').bind(String(fone).replace(/\D/g, '').slice(-8), 'boas_vindas', new Date().toISOString()).run(); } catch (e) { /* conforto */ } }   // 20/12: quem entra na equipe não recebe resposta automática de cliente
+  if (!await cfgGet(env, 'wafly_1')) return Object.assign({ id }, { ok: false, erro: 'Cadastre o Wafly 1 em Conexões.' });   // banco fora sobe daqui: ainda não saiu nada
   passo.saiu = true;
   const r = await enviarWaflyGenerico_(env, { canal: 'whatsapp1', contato: fone }, '/send-text', { message: texto }, 20000).catch(() => ({ ok: false, incerto: true, erro: 'Sem confirmação da Wafly.' }));
   passo.resposta = r;
@@ -4789,7 +4790,8 @@ export async function rotaMsgErp_(env, req, J, agora = Date.now()) {
   const passo = { saiu: false };
   let r; try { r = await msgSisEnviar_(env, 'pdv_' + tipo, f.d, texto, passo); } catch (e) {
     if (!passo.saiu) {   // o banco falhou antes de falar com o WhatsApp: nada foi enviado, então a chave volta a valer
-      await env.DB.prepare('DELETE FROM msg_erp_envio WHERE id=?').bind(id).run().catch(() => {});
+      const soltar = () => env.DB.prepare('DELETE FROM msg_erp_envio WHERE id=?').bind(id).run();
+      await soltar().catch(soltar).catch(falhou_('erp:soltar'));
       return J(ERP_NAO_SAIU_, 503);
     }
     r = passo.resposta || { ok: false, incerto: true };
@@ -6076,17 +6078,29 @@ async function disjuntorEsquema_(env) {
 }
 /** 13/12: "Disjuntor do online" (msg_disjuntor) é do RH 3.44 e o catálogo 4.35 não a devolve. Confere no RH (fonte oficial dos acessos)
  *  e guarda a resposta 5 min por sessão no cache do Worker (uma consulta ao RH por pessoa a cada 5 min, no máximo). */
-async function disjuntorNoRh_(env, req) {
+async function disjuntorNoRh_(env, req, url, ctx) {
   const whats = (req.headers.get('X-TK-Whats') || '').replace(/\D/g, '').slice(0, 20), sessao = (req.headers.get('X-TK-Sessao') || '').slice(0, 400);
   if (!whats || !sessao || !env.RH_URL) return false;
-  const chave = new Request('https://disjuntor.cache/v1/' + (await sha(whats + '|' + sessao)));
-  try { const g = await caches.default.match(chave); if (g) return (await g.text()) === '1'; } catch (e) { /* sem cache */ }
-  const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sessao', whatsapp: whats, sessao }) });
-  const j = await r.json().catch(() => null);
-  if (!j || !j.ok || !j.usuario || !Array.isArray(j.usuario.permissoes)) return false;   // falha do RH não concede e não fica guardada
-  const pode = j.usuario.permissoes.includes('msg_disjuntor');
-  try { await caches.default.put(chave, new Response(pode ? '1' : '0', { headers: { 'Cache-Control': 'max-age=300' } })); } catch (e) { /* cache é conforto */ }
-  return pode;
+  const chave = new Request('https://disjuntor.cache/v2/' + (await sha(whats + '|' + sessao)));
+  const perguntar = async () => {
+    const r = await fetch(env.RH_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8', 'User-Agent': UA }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ token: RH_TOKEN_, action: 'sessao', whatsapp: whats, sessao }) });
+    const j = await r.json().catch(() => null);
+    if (!j || !j.ok || !j.usuario || !Array.isArray(j.usuario.permissoes)) return false;   // falha do RH não concede e não fica guardada
+    const pode = j.usuario.permissoes.includes('msg_disjuntor');
+    try { await caches.default.put(chave, new Response((pode ? '1|' : '0|') + Date.now(), { headers: { 'Cache-Control': 'max-age=7200' } })); } catch (e) { /* cache é conforto */ }
+    return pode;
+  };
+  let guardado = null;
+  try { const g = await caches.default.match(chave); if (g) { const [v, em] = (await g.text()).split('|'); guardado = { pode: v === '1', idade: Date.now() - Number(em) }; } } catch (e) { /* sem cache */ }
+  if (guardado && guardado.idade < 300000) return guardado.pode;
+  if (req.method === 'POST' || typeof ctx?.waitUntil !== 'function') return perguntar();   // ação decide sempre com resposta conferida
+  // 28/12: em leitura, o RH lento não segura a tela. Vale a última resposta (até 2 h) e a nova chega em segundo plano.
+  const nova = perguntar().catch(() => false);
+  if (guardado) { ctx.waitUntil(nova); return guardado.pode; }
+  if (url.pathname !== '/msg/acesso') return nova;   // sem nada guardado, quem mostra o botão espera: "não pode" falso o faria sumir
+  let relogio = 0;
+  const pode = await Promise.race([nova, new Promise((ok) => { relogio = setTimeout(() => { ctx.waitUntil(nova); ok(false); }, 1200); })]);
+  clearTimeout(relogio); return pode;
 }
 const disjuntorPode_ = (perms) => Array.isArray(perms) && (perms.includes('msg_disjuntor') || perms.includes('gerir_acessos'));
 function disjuntorLer_(raw) { let d = null; try { d = JSON.parse(raw || 'null'); } catch (e) { d = null; } return d && d.ligado === true && d.pausaId ? d : { ligado: false }; }
@@ -9545,7 +9559,7 @@ export default {
     if (url.pathname === '/avisos/tocar' || url.pathname === '/avisos/estado') { try { return await rotaAvisos_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Aviso indisponível agora.' }, 503); } }   // 22/12: campainha do ERP
     if (url.pathname === '/msg/sistema/enviar') { try { return await rotaMsgSistemaEnviar_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de tentar de novo.' }, 500); } }   // RH 3.44: só o RH (bilhete conferido)
     if (url.pathname === '/msg/sistema/puxar') { try { return await rotaMsgSistemaPuxar_(env, req, J); } catch (e) { return J({ ok: true, enviadas: 0 }); } }   // 20/12: código do "Esqueci a senha" buscado no RH
-    if (url.pathname === '/msg/sistema/erp') { try { return await rotaMsgErp_(env, req, J); } catch (e) { return J(ERP_NAO_SAIU_, 503); } }   // só falha do banco ANTES do envio chega aqui. 28/12: conector fixo do PDV (assinado)
+    if (url.pathname === '/msg/sistema/erp') { try { return await rotaMsgErp_(env, req, J); } catch (e) { return J({ ok: false, estado: 'falha', erro: 'O Mensageiro da loja falhou agora. Tente de novo em um minuto.' }, 503); } }   // não afirma se saiu: pode ser a repetição de um envio feito. 28/12: conector fixo do PDV (assinado)
     if (url.pathname === '/cv/boas-vindas') { try { return await rotaCvBoasVindas_(env, req, J); } catch (e) { return J({ ok: false, incerto: true, erro: 'O servidor das Mensagens falhou ao enviar. Confira no WhatsApp antes de mandar de novo.' }, 500); } }   // 19/12: boas-vindas do estágio pela tela de Currículos
     if (url.pathname === '/cv/ig') { try { return await rotaCvIg_(env, req, url, J); } catch (e) { return J({ ok: false, erro: 'Não consegui conferir o Instagram agora. Tente de novo.' }, 503); } }   // v7.91.0: pública (candidata)
     if (url.pathname.indexOf('/wh/zernio/') === 0 && req.method === 'POST') { try { const rz = await rotaZernio_(env, req, url, ctx); if (rz.status >= 500) await anotarFalha_(env, url.pathname, rz.status); return rz; } catch (e) { await anotarFalha_(env, url.pathname, 500); return new Response('{"ok":false}', { status: 500, headers: { 'Content-Type': 'application/json' } }); } }
@@ -9563,13 +9577,7 @@ export default {
     if (perms === 'sem_sessao') return J({ ok: false, erro: 'Entre na sua conta de administrador.' }, 401);
     if (perms === 'indisponivel') return J({ ok: false, erro: 'Nao consegui confirmar sua sessao agora. Tente de novo.' }, 503);
     if (url.pathname.startsWith('/msg/') && Array.isArray(perms) && !perms.includes('msg_disjuntor') && !perms.includes('gerir_acessos')) { try {
-      const noRh = disjuntorNoRh_(env, req).catch(() => false);
-      // 8.17.0: só quem vai ligar/desligar espera o RH. Nas outras telas são 1,2 s no máximo; a resposta termina em segundo plano e fica guardada 5 min.
-      let relogio = 0;
-      const pode = (url.pathname === '/msg/disjuntor' && req.method === 'POST') || typeof ctx?.waitUntil !== 'function' ? await noRh
-        : await Promise.race([noRh, new Promise((ok) => { relogio = setTimeout(() => { ctx.waitUntil(noRh); ok(false); }, 1200); })]);
-      clearTimeout(relogio);
-      if (pode) perms.push('msg_disjuntor');
+      if (await disjuntorNoRh_(env, req, url, ctx)) perms.push('msg_disjuntor');
     } catch (e) { /* sem RH: fica como veio */ } }   // 13/12: a permissão nova vive no RH 3.44 (o catálogo 4.35 não a conhece)
     if (url.pathname === '/app/pin' || url.pathname === '/app/pin/tentativa') { try { return await appPin_(env, req, url, J, perms); } catch (e) { return J({ ok: false, erro: 'Não consegui falar com o servidor do PIN agora. Tente de novo.' }, 500); } }   // app 2.6
     if (url.pathname.startsWith('/equipe/')) { try {
