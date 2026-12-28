@@ -3181,10 +3181,10 @@ function erroCurso_(r, padrao, resto){ TKAviso.erro(TKPadrao.erro(r, padrao) + (
 var filaCursos_ = Promise.resolve();   // um pedido por vez: voltar atrás nunca passa na frente da liberação
 function naFilaCursos_(f){ var p = filaCursos_.then(f); filaCursos_ = p.catch(function(){}); return p; }
 function cancelarAvisos_(dados){
-  if (!temPerm('gerir_acessos')) return;
+  if (!temPerm(dados.manualId ? 'gerir_manuais' : 'gerir_acessos')) return;
   naFilaCursos_(async function(){
     var r = await cursosAvisar_(dados);
-    if (!r || (!r.ok && !/Não achei este curso/.test(r.erro || ''))) erroCurso_(r, 'Sem resposta do servidor.', 'Se havia aviso de curso na fila, ele ainda pode sair.');
+    if (!r || (!r.ok && !/Não achei este curso|Só o Admin total/.test(r.erro || ''))) erroCurso_(r, 'Sem resposta do servidor.', 'Se havia aviso de curso na fila, ele ainda pode sair.');
   });
 }
 function statusMudouCursos_(whats, nome, ativou){
@@ -3193,7 +3193,7 @@ function statusMudouCursos_(whats, nome, ativou){
 }
 function pessoas_(n){ return n + (n === 1 ? ' pessoa' : ' pessoas'); }
 function avisarCurso_(manualId, de){
-  if (!temPerm('gerir_acessos')){ avisar('Peça ao Admin total para avisar as pessoas sobre este curso, em Conteúdo & Provas.'); return Promise.resolve(); }
+  if (!temPerm('gerir_acessos')){ cancelarAvisos_({ manualId: manualId, de: de }); avisar('Peça ao Admin total para avisar as pessoas sobre este curso, em Conteúdo & Provas.'); return Promise.resolve(); }
   return naFilaCursos_(function(){ return avisarCursoJa_(manualId, de); });
 }
 async function avisarCursoJa_(manualId, de){
@@ -3210,10 +3210,10 @@ async function avisarCursoJa_(manualId, de){
   if (c && c.ok) avisar('Aviso do curso na fila para ' + pessoas_(c.total) + '.'); else erroCurso_(c, 'O aviso não entrou na fila.', 'Use "Avisar quem tem acesso" no card.');
 }
 /** As permissões de um perfil mudaram (aba Permissões): avisa quem ganhou curso e tira da fila quem perdeu. */
-function avisarPerfilCursos_(perfil, antes, depois){
-  if (antes.join() === depois.join()) return;
+function avisarPerfilCursos_(perfil, antes, retrato){
   naFilaCursos_(async function(){
-    var pedido = { perfil: perfil, antes: antes }, r = await cursosAvisar_(pedido);
+    var pedido = { perfil: perfil, antes: antes }; if (retrato) pedido.retrato = retrato;
+    var r = await cursosAvisar_(pedido);
     if (!r || !r.ok) return erroCurso_(r, 'Não consegui preparar o aviso dos cursos.', 'O perfil está salvo.');
     if (!r.total || !confirm(pessoas_(r.total) + (r.total === 1 ? ' ganhou' : ' ganharam') + ' acesso a cursos com esta mudança. Avisar pelo WhatsApp 1?\n\nSai 1 mensagem por minuto, das 8h às 20h.' + (r.parcial ? '\n\nO RH não mandou a lista inteira: pode faltar alguém.' : ''))) return;
     var c = await cursosAvisar_(Object.assign({ confirmar: true }, pedido));
@@ -3223,14 +3223,25 @@ function avisarPerfilCursos_(perfil, antes, depois){
 var modelosRh_ = [];
 async function permissoesReq_(d){
   var nivel = function(nome){ var m = modelosRh_.filter(function(x){ return x.nome === nome; })[0]; return m ? niveisCurso_(m.permissoes, true) : []; };
-  var antes = nivel(d.original), r = await acessosReq(d);
-  if (r && r.ok && Array.isArray(r.modelos)){
-    modelosRh_ = JSON.parse(JSON.stringify(r.modelos));
-    if (d.action === 'acessos_modelos_salvar' && d.original) avisarPerfilCursos_(d.nome, antes, nivel(d.nome));
+  var antes = nivel(d.original), retrato = null, muda = false, destino = d.nome;
+  if (d.action === 'acessos_modelos_salvar' && d.original){ var o = {}; (d.permissoes || []).forEach(function(k){ o[k] = true; }); muda = niveisCurso_(o, true).join() !== antes.join(); }
+  if (d.action === 'acessos_modelos_excluir' && d.substituirPor){ muda = true; destino = d.substituirPor; antes = [1, 2, 3]; }
+  if (muda){   // o que cada pessoa já abria, com os ajustes individuais: quem já tinha o curso não recebe aviso
+    var l = await acessosReq({ action: 'acessos_listar', perfis: [d.original] });
+    if (l && l.ok && Array.isArray(l.pessoas)){ retrato = {}; l.pessoas.forEach(function(p){ if (!p.semAcesso) retrato[p.whatsapp] = niveisCurso_(p.permissoes, p.status !== 'Inativo'); }); }
   }
+  var r = await acessosReq(d);
+  if (r && r.ok && Array.isArray(r.modelos)) modelosRh_ = JSON.parse(JSON.stringify(r.modelos));
+  if (r && r.ok && muda) avisarPerfilCursos_(destino, antes, retrato);
   return r;
 }
 function niveisCurso_(perms, ativo){ var o = permObj(perms); return ativo && o.portal ? [1, 2, 3].filter(function(n){ return o['manual_' + n]; }) : []; }
+/** Níveis que a pessoa já abria, somando os que ela tinha quando a tela foi aberta: desmarcar e marcar de novo por engano não manda mensagem. */
+var niveisNoInicio_ = {};
+function niveisPessoa_(p){
+  var agora = niveisCurso_(p.permissoes, p.status !== 'Inativo'), inicio = niveisNoInicio_[p.whatsapp] || (niveisNoInicio_[p.whatsapp] = agora);
+  return [1, 2, 3].filter(function(n){ return agora.indexOf(n) !== -1 || inicio.indexOf(n) !== -1; });
+}
 async function avisarPessoaCursos_(whats, nome, antes){
   var r = await naFilaCursos_(function(){ return cursosAvisar_({ alvo: whats, antes: antes }); }), primeiro = String(nome || '').trim().split(/\s+/)[0] || 'A pessoa';
   if (r && r.ok && r.total) avisar(primeiro + ' vai receber no WhatsApp: ' + (r.total === 1 ? 'curso' : r.total + ' cursos') + ' liberado' + (r.total === 1 ? '' : 's') + '.');
@@ -3625,7 +3636,7 @@ function wireTabAcessos(){
         avisar(msg); pintarAcessos(); return;
       }
       avisar('Perfis atualizados — permissões somadas automaticamente.');
-      avisarPessoaCursos_(p.whatsapp, p.nome, niveisCurso_(p.permissoes, p.status !== 'Inativo'));
+      avisarPessoaCursos_(p.whatsapp, p.nome, niveisPessoa_(p));
       await carregarAcessos();
       if (p.whatsapp === state.user.whatsapp) refrescarMinhas();
       return;
@@ -3640,7 +3651,7 @@ function wireTabAcessos(){
       if (chave === 'gerir_acessos' && !marcado && p.whatsapp === state.user.whatsapp && !confirm('Você vai tirar de você mesmo o acesso a este painel. Continuar?')){ e.target.checked = true; return; }
       var r3 = await acessosReq({ action: 'acessos_permissao', whatsappAlvo: p.whatsapp, chave: chave, valor: marcado });
       if (!r3 || !r3.ok){ avisar(TKAviso.textoErro(r3, 'Não foi possível alterar.')); e.target.checked = !marcado; return; }
-      if (chave === 'portal' || /^manual_\d$/.test(chave)) avisarPessoaCursos_(p.whatsapp, p.nome, niveisCurso_(p.permissoes, p.status !== 'Inativo'));
+      if (chave === 'portal' || /^manual_\d$/.test(chave)) avisarPessoaCursos_(p.whatsapp, p.nome, niveisPessoa_(p));
       var o = permObj(p.permissoes); o[chave] = marcado; p.permissoes = o;
       if (marcado && chave.indexOf('msg_') === 0){ await carregarAcessos(); if (p.whatsapp === state.user.whatsapp) refrescarMinhas(); return; }   // Mensageiro e Mensageiro treino: o servidor desliga o outro; recarrega para mostrar
       pintarAcessos();

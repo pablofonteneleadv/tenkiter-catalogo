@@ -85,7 +85,7 @@ with sync_playwright() as p:
     avisos.clear(); pg.click('[data-tab="permissoes"]'); pg.wait_for_selector(".rp-linha")
     pg.locator(".rp-linha", has_text="Funcionário").click(); pg.evaluate("document.querySelectorAll('.rp-grupo').forEach(d => d.open = true)")
     pg.locator('[data-rp-chave="manual_2"]').check(); pg.get_by_role("button", name="Salvar acesso", exact=True).click(); pg.wait_for_selector(".rp-sucesso"); pg.wait_for_timeout(500)
-    chk("perfil ganhou curso: consulta, pergunta e confirma", len(avisos) == 2 and avisos[0]["perfil"] == "Funcionário" and avisos[0]["antes"] == [1] and avisos[1].get("confirmar") and "2 pessoas ganharam acesso" in dialogos[-1], (avisos, dialogos[-1]))
+    chk("perfil ganhou curso: consulta, pergunta e confirma", len(avisos) == 2 and avisos[0]["perfil"] == "Funcionário" and avisos[0]["antes"] == [1] and "88988887777" in avisos[0]["retrato"] and avisos[1].get("confirmar") and "2 pessoas ganharam acesso" in dialogos[-1], (avisos, dialogos[-1]))
     avisos.clear(); pg.locator(".rp-linha", has_text="Funcionário").click(); pg.locator("#rp-nome").fill("Funcionário da loja"); pg.get_by_role("button", name="Salvar acesso", exact=True).click(); pg.wait_for_selector(".rp-sucesso"); pg.wait_for_timeout(400)
     chk("perfil salvo sem mexer nos cursos: nada", not avisos, avisos)
     chk("sem erro de JavaScript", not erros, erros)

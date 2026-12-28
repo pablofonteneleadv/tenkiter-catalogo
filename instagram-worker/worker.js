@@ -4916,15 +4916,25 @@ async function cursosPessoas_(env, quem, sessao, busca, perfil) {
  *  {whatsapp, sessao, manualId, de?, confirmar?}: curso mudou de nível (de = nível antes; sem "de" = quem ainda não foi avisado).
  *  {whatsapp, sessao, alvo, antes:[1,2]}: os acessos de UMA pessoa mudaram (antes = níveis de curso que ela já abria).
  *  {whatsapp, sessao, perfil, antes:[1,2], confirmar?}: as permissões de um PERFIL mudaram (antes = níveis que o perfil já abria).
+ *     retrato {whats:[níveis]} = o que cada pessoa do perfil já abria antes de salvar (vale mais que `antes`; quem não está nele não ganhou nada).
+ *  {whatsapp, sessao, alvo, cancelar:true}: a pessoa saiu (Currículos); tira da fila tudo dela. Basta dados_pessoais.
  *  incertos:true (só com manualId) inclui quem ficou sem confirmação do WhatsApp; a tela pergunta antes.
  *  Quem perdeu o acesso, foi desativado ou excluído, e curso excluído ou de volta para teste: o aviso que ainda não saiu é cancelado. */
 export async function rotaCursosAvisar_(env, req, J) {
   if (req.method !== 'POST') return J({ ok: false, erro: 'Use POST.' }, 405);
-  let b = null; try { b = JSON.parse((await req.text()).slice(0, 4000)); } catch (e) { b = null; }
+  let b = null; try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch (e) { b = null; }
   if (!b || typeof b !== 'object') return J({ ok: false, erro: 'Pedido inválido.' }, 400);
   const quem = String(b.whatsapp || '').replace(/\D/g, '').slice(0, 20), sessao = String(b.sessao || '').slice(0, 400);
   const manual = String(b.manualId || '').slice(0, 80), perfil = manual || b.alvo ? '' : String(b.perfil || '').trim().slice(0, 80), alvo = b.alvo ? foneNormal_(String(b.alvo).replace(/\D/g, '').slice(0, 15)) : null;
   if (!quem || !sessao || (!manual && !perfil && !(alvo && alvo.ok && alvo.br))) return J({ ok: false, erro: 'Pedido inválido.' }, 400);
+  if (alvo && b.cancelar === true) {
+    const ps = await rhPermsSessao_(env, quem, sessao).catch(() => null);
+    if (!ps) return J({ ok: false, erro: 'Não consegui conferir sua conta agora. Tente de novo.' }, 401);
+    if (!ps.includes('dados_pessoais') && !ps.includes('gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode mudar este aviso.' }, 403);
+    await iniciar(env); await cursosTabela_(env);
+    await env.DB.prepare("DELETE FROM curso_aviso WHERE whats=? AND estado='pendente'").bind(alvo.chave).run();
+    return J({ ok: true, total: 0 });
+  }
   const [perms, cat, gente] = await Promise.all([
     rhPermsSessao_(env, quem, sessao).catch(() => null),
     rhPedir_(env, { action: 'treinamento_conteudo', whatsapp: quem, sessao }),
@@ -4932,6 +4942,15 @@ export async function rotaCursosAvisar_(env, req, J) {
   ]);
   if (!perms) return J({ ok: false, erro: 'Não consegui conferir sua conta agora. Tente de novo.' }, 401);
   if (!perms.includes(manual ? 'gerir_manuais' : 'gerir_acessos')) return J({ ok: false, erro: 'Sua conta não pode enviar este aviso.' }, 403);
+  if (manual && cat && cat.ok && Array.isArray(cat.manuais)) {   // antes de exigir a lista de pessoas: quem edita cursos também cancela
+    const c = cat.manuais.find((m) => String(m.id) === manual), nivel = c ? parseInt(c.nivelMinimo, 10) || 1 : 99;
+    if (nivel >= 10 || (!gente.ok && b.de != null && nivel > Number(b.de))) {
+      await iniciar(env); await cursosTabela_(env);
+      await env.DB.prepare("DELETE FROM curso_aviso WHERE manual=? AND estado='pendente'").bind(manual).run();
+      if (!c) return J({ ok: false, erro: 'Não achei este curso no RH.' }, 404);
+      if (nivel >= 10) return J({ ok: true, titulo: String(c.titulo || ''), total: 0, parcial: false, emTeste: true, incertas: 0 });
+    }
+  }
   if (!gente.ok) return perms.includes('gerir_acessos') ? J({ ok: false, erro: 'O RH não respondeu a lista de pessoas. Tente de novo.' }, 503) : J({ ok: false, erro: 'Só o Admin total envia o aviso de curso liberado.' }, 403);
   if (!cat || !cat.ok || !Array.isArray(cat.manuais)) return J({ ok: false, erro: 'O RH não respondeu a lista de cursos. Tente de novo.' }, 503);
   await iniciar(env); await cursosTabela_(env);
@@ -4943,14 +4962,17 @@ export async function rotaCursosAvisar_(env, req, J) {
   const niveisAntes = {}; (Array.isArray(b.antes) ? b.antes : []).slice(0, 3).forEach((n) => { niveisAntes['manual_' + Number(n)] = true; niveisAntes.portal = true; });
   if (perfil) {
     const chave = perfilNorm_(perfil), avisos = [], tira = [];
+    let retrato = null;
+    if (b.retrato && typeof b.retrato === 'object') { retrato = new Map(); for (const [w, ns] of Object.entries(b.retrato).slice(0, 1000)) { const f = foneNormal_(w); if (f.ok) retrato.set(f.chave, Array.isArray(ns) ? ns.map(Number) : []); } }
     const linhas = (await env.DB.prepare("SELECT manual, whats, estado FROM curso_aviso WHERE estado<>'falhou'").all()).results || [];
     const porPessoa = new Map(); linhas.forEach((x) => { if (!porPessoa.has(x.whats)) porPessoa.set(x.whats, []); porPessoa.get(x.whats).push(x); });
     for (const p of gente.pessoas) {
       if (!p.perfis.includes(chave)) continue;
       const abertos = recebe(p) ? cat.manuais.filter((c) => cursoAberto_(c.nivelMinimo, p.perms)) : [], ids = new Set(abertos.map((c) => String(c.id))), suas = porPessoa.get(p.chave) || [];
       suas.forEach((x) => { if (x.estado === 'pendente' && !ids.has(x.manual)) tira.push(x); });
-      const antes = { ...niveisAntes };   // o que os outros perfis dela já liberavam não é novidade
-      p.perfis.forEach((n) => { if (n !== chave) { const o = gente.dosPerfis.get(n) || {}; ['portal', 'manual_1', 'manual_2', 'manual_3'].forEach((k) => { if (o[k]) antes[k] = true; }); } });
+      if (retrato && !retrato.has(p.chave)) continue;
+      const antes = retrato ? Object.fromEntries([['portal', retrato.get(p.chave).length > 0], ...retrato.get(p.chave).map((n) => ['manual_' + n, true])]) : { ...niveisAntes };   // o que os outros perfis dela já liberavam não é novidade
+      if (!retrato) p.perfis.forEach((n) => { if (n !== chave) { const o = gente.dosPerfis.get(n) || {}; ['portal', 'manual_1', 'manual_2', 'manual_3'].forEach((k) => { if (o[k]) antes[k] = true; }); } });
       const ja = new Set(suas.map((x) => x.manual)), novos = abertos.filter((c) => !ja.has(String(c.id)) && !cursoAberto_(c.nivelMinimo, antes));
       if (novos.length) avisos.push([p, novos]);
     }
@@ -4960,20 +4982,18 @@ export async function rotaCursosAvisar_(env, req, J) {
   }
   if (manual) {
     const c = cat.manuais.find((m) => String(m.id) === manual);
-    if (!c) { await env.DB.prepare("DELETE FROM curso_aviso WHERE manual=? AND estado='pendente'").bind(manual).run(); return J({ ok: false, erro: 'Não achei este curso no RH.' }, 404); }
-    const emTeste = (parseInt(c.nivelMinimo, 10) || 1) >= 10;
     const abre = gente.pessoas.filter((p) => recebe(p) && cursoAberto_(c.nivelMinimo, p.perms)), podem = new Set(abre.map((p) => p.chave));
-    // voltou para teste: ninguém recebe. Subiu o nível: sai da fila quem veio na lista e não pode mais abrir. Quem não veio na lista
+    // subiu o nível: sai da fila quem veio na lista e não pode mais abrir. Quem não veio na lista
     // (o RH não manda quem é só Cliente) fica como está.
     const vieram = new Set(gente.pessoas.map((p) => p.chave));
     const pend = (await env.DB.prepare("SELECT manual, whats FROM curso_aviso WHERE manual=? AND estado='pendente'").bind(manual).all()).results || [];
-    await cancelar(pend.filter((x) => emTeste || (vieram.has(x.whats) && !podem.has(x.whats))));
+    await cancelar(pend.filter((x) => vieram.has(x.whats) && !podem.has(x.whats)));
     const avisadas = (await env.DB.prepare("SELECT whats, estado FROM curso_aviso WHERE manual=? AND estado<>'falhou'").bind(manual).all()).results || [];
     const semConf = new Set(avisadas.filter((x) => x.estado === 'sem_confirmacao' && podem.has(x.whats)).map((x) => x.whats));
     const ja = new Set(avisadas.filter((x) => !(b.incertos === true && semConf.has(x.whats))).map((x) => x.whats));
     const temDe = b.de != null && Number.isFinite(Number(b.de));
     const novas = abre.filter((p) => !ja.has(p.chave) && !(temDe && cursoAberto_(b.de, p.perms)));
-    if (!b.confirmar || !novas.length) return J({ ok: true, titulo: String(c.titulo || ''), total: novas.length, parcial: gente.parcial, emTeste, incertas: semConf.size });
+    if (!b.confirmar || !novas.length) return J({ ok: true, titulo: String(c.titulo || ''), total: novas.length, parcial: gente.parcial, emTeste: false, incertas: semConf.size });
     await gravar(novas.map((p) => guardar(c, p)));
     return J({ ok: true, titulo: String(c.titulo || ''), total: novas.length, parcial: gente.parcial, agendado: true });
   }
@@ -4998,7 +5018,7 @@ export async function processarCursos_(env, agoraMs) {
   const t = new Date(ms).toISOString();
   // execução que caiu no meio: pode ter saído, então não repete; aparece como sem confirmação
   await env.DB.prepare("UPDATE curso_aviso SET estado='sem_confirmacao' WHERE estado='enviando' AND quando<?").bind(new Date(ms - 600000).toISOString()).run();
-  const um = await env.DB.prepare("SELECT whats FROM curso_aviso WHERE estado='pendente' AND quando<=? ORDER BY quando, whats LIMIT 1").bind(t).first();
+  const um = await env.DB.prepare("SELECT whats FROM curso_aviso WHERE estado='pendente' AND quando<=? ORDER BY tentativas, quando, whats LIMIT 1").bind(t).first();
   if (!um) return { enviadas: 0 };
   const itens = (await env.DB.prepare("UPDATE curso_aviso SET estado='enviando', tentativas=tentativas+1, quando=? WHERE whats=? AND estado='pendente' RETURNING manual, fone, nome, titulo, tentativas").bind(t, um.whats).all()).results || [];
   if (!itens.length) return { enviadas: 0 };
@@ -5010,8 +5030,8 @@ export async function processarCursos_(env, agoraMs) {
   const depois = new Date(ms + 600000).toISOString();
   const fecha = () => env.DB.prepare("UPDATE curso_aviso SET estado=?, enviado_em=?, quando=? WHERE whats=? AND estado='enviando'").bind(estado, r.ok ? t : '', estado === 'pendente' ? depois : t, um.whats).run();
   try { await fecha(); } catch (e) { await fecha(); }
-  // Wafly instável: a fila espera 10 minutos em vez de gastar a vez de cada pessoa
-  if (!r.ok) await env.DB.prepare("UPDATE curso_aviso SET quando=? WHERE estado='pendente' AND quando<?").bind(depois, depois).run();
+  // Wafly instável ou sem credencial: a fila espera 10 minutos em vez de gastar a vez de cada pessoa. Número recusado atrasa só o dono dele.
+  if (r.incerto || (!r.ok && /credenciais|Cadastre/.test(String(r.erro || '')))) await env.DB.prepare("UPDATE curso_aviso SET quando=? WHERE estado='pendente' AND quando<?").bind(depois, depois).run();
   return { enviadas: r.ok ? 1 : 0, estado };
 }
 /** Nome e número do grupo (mesma pessoa) de cada automática. O número inteiro nunca sai daqui. */

@@ -106,6 +106,16 @@ function d1() {
   pessoas[0].permissoes.manual_2 = false; await avisa({ perfil: 'Funcionario', antes: [1, 2] }); chk('perfil perdeu o curso: cancela', (await fila()).length === 0);
   chk('perfil sem gerir acessos: 403', (await avisa({ perfil: 'Funcionario', antes: [] }, 'tk3.manuais')).s === 403);
 
+  await limpa(); zera(); pessoas[0].perfil = 'Funcionário'; pessoas[0].permissoes.manual_2 = true; pessoas[1].perfil = 'Funcionário';
+  x = await avisa({ perfil: 'Funcionario', antes: [1], retrato: { '88988880001': [1, 2], '88988880002': [1] }, confirmar: true }); f = await fila();
+  chk('quem já tinha o curso por ajuste individual não recebe', x.j.total === 1 && f.length === 1 && f[0].nome === 'Bia Lima', { x, f });
+  x = await avisa({ perfil: 'Funcionario', antes: [1, 2, 3], retrato: {} }); chk('quem não está no retrato não conta como novidade', x.j.total === 0, x);
+  console.log('--- quem tem menos acesso também cancela ---');
+  manuais[1].nivelMinimo = 10; x = await avisa({ manualId: 'mB', de: 2 }, 'tk3.manuais'); chk('gestor de cursos volta para teste: cancela', x.j.ok && (await fila()).length === 0, x);
+  zera(); await avisa({ manualId: 'mA', confirmar: true }); manuais[0].nivelMinimo = 3; x = await avisa({ manualId: 'mA', de: 1 }, 'tk3.manuais'); chk('gestor de cursos sobe o nível: cancela', x.s === 403 && (await fila()).length === 0, x);
+  zera(); await avisa({ alvo: '88988880002', antes: [] }); chk('aluna não cancela nada', (await avisa({ alvo: '88988880002', cancelar: true }, 'tk3.aluna')).s === 403 && (await fila()).length === 2);
+  chk('RH (Currículos) tira da fila quem saiu', (await avisa({ alvo: '88988880002', cancelar: true }, 'tk3.rh')).j.ok && (await fila()).length === 0);
+
   console.log('--- envio ---');
   await limpa(); zera();
   await avisa({ alvo: '88988880002', antes: [] }); await avisa({ alvo: '88988880001', antes: [] });
@@ -129,6 +139,8 @@ function d1() {
   await limpa(); await avisa({ alvo: '88988880001', antes: [] }); await DB.prepare("UPDATE curso_aviso SET estado='enviando', quando=?").bind(new Date(dia(9)).toISOString()).run();
   await W.processarCursos_(env, dia(9, 5)); const meio = (await fila())[0].estado; await W.processarCursos_(env, dia(9, 12));
   chk('envio que caiu no meio vira "sem confirmação" depois de 10 min, sem repetir', meio === 'enviando' && (await fila())[0].estado === 'sem_confirmacao' && wafly.length === 0);
+  await limpa(); await avisa({ manualId: 'mA', confirmar: true }); modo = 'recusa'; await W.processarCursos_(env, dia(9)); modo = 'ok'; r = await W.processarCursos_(env, dia(9, 1));
+  chk('número recusado não segura os outros', r.enviadas === 1 && /Bia/.test(wafly[0].message), wafly);
   await limpa(); await avisa({ alvo: '88988880001', antes: [] }); modo = 'recusa'; for (let i = 0; i < 8; i++) r = await W.processarCursos_(env, dia(9 + i)); modo = 'ok';
   chk('para depois de 6 recusas', (await fila())[0].estado === 'falhou', await fila());
 
