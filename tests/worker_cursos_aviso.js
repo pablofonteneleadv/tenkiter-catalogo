@@ -118,7 +118,7 @@ function d1() {
 
   console.log('--- envio ---');
   await limpa(); zera();
-  await avisa({ alvo: '88988880002', antes: [] }); await avisa({ alvo: '88988880001', antes: [] });
+  await avisa({ alvo: '88988880002', antes: [] }); await new Promise((ok_) => setTimeout(ok_, 20)); await avisa({ alvo: '88988880001', antes: [] });   // 20 ms: a ordem da fila não pode depender da velocidade da máquina
   chk('antes de 2 minutos não sai', (await W.processarCursos_(env, Date.now())).enviadas === 0 && wafly.length === 0);
   chk('de madrugada não sai', (await W.processarCursos_(env, dia(3))).fora === true && (await W.processarCursos_(env, dia(20))).fora === true && wafly.length === 0);
   await W.processarCursos_(env, dia(9));
