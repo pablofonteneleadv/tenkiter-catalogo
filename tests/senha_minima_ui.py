@@ -57,6 +57,10 @@ with sync_playwright() as p:
     conferir(pg, "#conta-senha", "Minha conta")
     pg.fill("#conta-nome", "Maria"); pg.fill("#conta-whats", "88999990009"); pg.fill("#conta-senha", "1234"); pg.click("#conta-ok"); pg.wait_for_timeout(300)
     chk("Criar conta com 4 explica o mínimo de 8", "8 caracteres" in pg.inner_text("#conta-erro"), pg.inner_text("#conta-erro"))
+    pg.fill("#conta-senha", "12345678")
+    for n in ("55", "999990009"):
+        pg.fill("#conta-whats", n); pg.click("#conta-ok"); pg.wait_for_timeout(200)
+        chk(f"Loja: WhatsApp incompleto '{n}' explica", "Confira o WhatsApp" in pg.inner_text("#conta-erro"), pg.inner_text("#conta-erro"))
     chk("sem erro de JavaScript", not erros, erros); ctx.close()
 
     print("== Treinamento: cadastro ==")
@@ -67,6 +71,14 @@ with sync_playwright() as p:
     conferir(pg, "#cad-senha", "Treinamento")
     pg.fill("#cad-nome", "Bia Souza"); pg.fill("#cad-whats", "88977776666"); pg.fill("#cad-senha", "123456"); pg.click("#cad-btn"); pg.wait_for_timeout(300)
     chk("Cadastrar com 6 explica o mínimo de 8", "8 caracteres" in pg.inner_text("#login-error"), pg.inner_text("#login-error"))
+    # 8.18.1: conta criada só com "55" guardou a leitura longe do cadastro de verdade
+    pedidos = []; pg.on("request", lambda r: pedidos.append(r.post_data or "") if r.method == "POST" else None)
+    pg.fill("#cad-senha", "12345678")
+    for n in ("55", "+55 ", "999990009", "5588999"):
+        pg.fill("#cad-whats", n); pg.click("#cad-btn"); pg.wait_for_timeout(200)
+        chk(f"WhatsApp incompleto '{n}' não cria conta e explica", "Confira o WhatsApp" in pg.inner_text("#login-error") and not any("registrar" in x for x in pedidos), pg.inner_text("#login-error"))
+    pg.fill("#cad-whats", "+55 (88) 97777-6666"); pg.fill("#cad-senha", "123456"); pg.click("#cad-btn"); pg.wait_for_timeout(200)
+    chk("número completo com +55 passa", "8 caracteres" in pg.inner_text("#login-error"), pg.inner_text("#login-error"))
     pg.screenshot(path=str(AQUI / "saida" / "senha_treinamento.png"))
     chk("sem erro de JavaScript", not erros, erros); ctx.close()
     b.close()
