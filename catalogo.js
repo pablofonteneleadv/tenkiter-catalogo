@@ -1567,6 +1567,7 @@ try { tkSelExpirar_(); } catch (e) {}
       async function enviar() {
         const erroEl = document.getElementById('conta-erro');
         if (!whats.value || !senha.value || (aba === 'criar' && !nome.value.trim())) { erroEl.textContent = 'Preencha todos os campos.'; return; }
+        if (aba === 'criar' && !/^(55)?0?[1-9]{2}9?\d{8}$/.test(whats.value.replace(/\D/g, ''))) { erroEl.textContent = 'Confira o WhatsApp: coloque o DDD e o número completo. Exemplo: 88 99999-9999.'; whats.focus(); return; }
         if (aba === 'criar' && senha.value.length < 8) { erroEl.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; senha.focus(); return; }
         if (aba === 'criar' && cpfNovo.value && window.TKConta && !TKConta.cpfValido(cpfNovo.value)) { erroEl.textContent = 'CPF inválido. Confira os 11 números (ou deixe em branco).'; return; }
         ok.disabled = true; const rotulo = ok.textContent; ok.textContent = 'Aguarde…';

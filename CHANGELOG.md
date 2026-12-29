@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.18.1 — Criar conta exige o WhatsApp completo
+
+- O cadastro do Treinamento e o da loja aceitavam número incompleto. Uma pessoa criou a conta só com "55", estudou nela, e a ficha do currículo continuou em zero. Agora a tela pede o DDD e o número completo antes de criar a conta.
+
 ## 8.18.0 — Curso liberado avisa no WhatsApp e automáticas lidas como conversa
 
 - Curso liberado avisa cada pessoa que passou a ter acesso, pelo WhatsApp 1. Ao baixar o nível de um curso, a tela diz quantas pessoas vão receber e pede confirmação. Ao dar acesso a uma pessoa, o aviso dela sai sozinho.

@@ -1293,6 +1293,8 @@ async function doCadastro(){
   var err = document.getElementById('login-error');
   err.style.display = 'none';
   if(!nome || !whatsapp || !senha){ err.textContent = 'Preencha nome, WhatsApp e senha.'; err.style.display='block'; return; }
+  // O número é a chave da conta: incompleto, a leitura e as provas ficam longe do cadastro de verdade.
+  if(!/^[1-9]{2}9\d{8}$/.test(whatsapp)){ err.textContent = 'Confira o WhatsApp: coloque o DDD e o número completo. Exemplo: 88 99999-9999.'; err.style.display='block'; document.getElementById('cad-whats').focus(); return; }
   if(senha.length < 8){ err.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; err.style.display='block'; document.getElementById('cad-senha').focus(); return; }
   if(dataNascimento && !dataNascimentoValida(dataNascimento)){
     err.textContent = 'Data de nascimento inválida. Use o formato dd/mm/aaaa.'; err.style.display='block'; return;
