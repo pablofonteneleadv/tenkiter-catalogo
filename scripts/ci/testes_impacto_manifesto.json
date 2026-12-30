@@ -1,827 +1,850 @@
 {
-  "schema": 1,
-  "descricao": "Manifesto explícito de testes originalmente presentes no CI e extras; cada arquivo possui módulos de impacto. Não remova testes sem substituição.",
-  "modules": [
-    "catalogo",
-    "mensagens",
-    "postagens",
-    "esteira",
-    "fotoia",
-    "midia",
-    "treinamentos",
-    "push",
-    "infra",
-    "padroes",
-    "ci"
+ "schema": 1,
+ "descricao": "Manifesto explícito de testes originalmente presentes no CI e extras; cada arquivo possui módulos de impacto. Não remova testes sem substituição.",
+ "modules": [
+  "catalogo",
+  "mensagens",
+  "postagens",
+  "esteira",
+  "fotoia",
+  "midia",
+  "treinamentos",
+  "push",
+  "infra",
+  "padroes",
+  "ci"
+ ],
+ "tests": {
+  "tests/mensagens_revogacao_ui.py": [
+   "mensagens"
   ],
-  "tests": {
-    "tests/mensagens_revogacao_ui.py": ["mensagens"],
-    "tests/nav_sem_rodape_ui.py": ["catalogo", "mensagens", "treinamentos", "infra"],
-    "tests/rh_erp_ui.py": ["treinamentos"],
-    "tests/acessos_perfis.py": [
-      "treinamentos"
-    ],
-    "tests/agendamentos_painel_ui.py": [
-      "mensagens"
-    ],
-    "tests/agendar_acompanhar_ui.py": [
-      "mensagens"
-    ],
-    "tests/android_manifest_release.py": [
-      "push"
-    ],
-    "tests/axe_telas_b.py": [
-      "treinamentos"
-    ],
-    "tests/aparencia_aprovada_ui.py": [
-      "catalogo",
-      "mensagens"
-    ],
-    "tests/avisos_padrao.py": [
-      "catalogo",
-      "treinamentos",
-      "infra",
-      "padroes"
-    ],
-    "tests/caixa_fotos_recuperacao.js": [
-      "catalogo",
-      "esteira",
-      "ci"
-    ],
-    "tests/cadastro_vinculos.js": [
-      "catalogo",
-      "ci"
-    ],
-    "tests/catalogo_tecido.js": [
-      "catalogo",
-      "ci"
-    ],
-    "tests/app_atualizacao_obrigatoria_ui.py": [
-      "push",
-      "catalogo"
-    ],
-    "tests/sem_troca_inicio_ui.py": [
-      "treinamentos"
-    ],
-    "tests/curriculo_perfil_unificado_ui.py": [
-      "treinamentos"
-    ],
-    "tests/senha_minima_ui.py": [
-      "catalogo",
-      "treinamentos"
-    ],
-    "tests/curriculo_instagram_ui.py": [
-      "treinamentos",
-      "mensagens"
-    ],
-    "tests/curriculo_foto_trava_ui.py": [
-      "treinamentos"
-    ],
-    "tests/curriculos_lento.py": [
-      "treinamentos"
-    ],
-    "tests/disponibilidade_rapida.py": [
-      "mensagens"
-    ],
-    "tests/equipe_catalogo1.py": [
-      "catalogo",
-      "mensagens"
-    ],
-    "tests/esteira_continuidade_edicao_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_envios_fundo_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_fluidez_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_aquecer_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_fotos_revisao_ui.py": [
-      "esteira"
-    ],
-    "tests/telas_enxutas_ui.py": [
-      "catalogo",
-      "esteira",
-      "treinamentos"
-    ],
-    "tests/conta_topo_ui.py": [
-      "catalogo",
-      "esteira",
-      "treinamentos"
-    ],
-    "tests/esteira_fotos_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_sessao_renovada_ui.py": [
-      "esteira"
-    ],
-    "tests/sessao_renovada_telas_ui.py": [
-      "catalogo",
-      "mensagens",
-      "postagens",
-      "treinamentos"
-    ],
-    "tests/esteira_lote_arquivo_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_primeiro_item_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_processos_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_processos_rede.py": [
-      "esteira"
-    ],
-    "tests/esteira_retomada_fotos_ui.py": [
-      "esteira"
-    ],
-    "tests/esteira_retomada_rapida_ui.py": [
-      "esteira"
-    ],
-    "tests/expediente_acompanhamento.js": [
-      "mensagens"
-    ],
-    "tests/expediente_config_ui.py": [
-      "mensagens"
-    ],
-    "tests/filas_atendimento_ui.py": [
-      "mensagens"
-    ],
-    "tests/filtros_tecido.py": [
-      "catalogo"
-    ],
-    "tests/foto_ia.py": [
-      "fotoia"
-    ],
-    "tests/foto_ia_catalogo.py": [
-      "catalogo",
-      "fotoia"
-    ],
-    "tests/foto_ia_lotes.py": [
-      "fotoia"
-    ],
-    "tests/fotoia_plano.js": [
-      "fotoia"
-    ],
-    "tests/fotos_postadas_ui.py": [
-      "esteira",
-      "postagens"
-    ],
-    "tests/familias_varias_ui.py": [
-      "catalogo"
-    ],
-    "tests/gestao_unioes.py": [
-      "esteira"
-    ],
-    "tests/inventario_cobertura_teste.py": [
-      "ci"
-    ],
-    "tests/jornada_funcionaria.py": [
-      "treinamentos"
-    ],
-    "tests/jornada_pedido.py": [
-      "catalogo"
-    ],
-    "tests/juntar_admin.py": [
-      "catalogo"
-    ],
-    "tests/manual_fidelidade.js": [
-      "treinamentos",
-      "ci"
-    ],
-    "tests/manual_fidelidade_ui.py": [
-      "treinamentos"
-    ],
-    "tests/manual_rico.py": [
-      "treinamentos"
-    ],
-    "tests/mensagens_acesso_equipe.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_acessos_rh.py": [
-      "mensagens",
-      "treinamentos"
-    ],
-    "tests/mensagens_camera_menu.py": [
-      "mensagens",
-      "midia"
-    ],
-    "tests/mensagens_audio_ogg.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_canais_selecao.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_citacao_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_clareza.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_edicao_rapida.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_equipe_inicio_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_ritmo_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_eventos_cliente.js": [
-      "mensagens"
-    ],
-    "tests/mensagens_eventos_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_ficha_ui.js": [
-      "mensagens"
-    ],
-    "tests/mensagens_funil.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_gavetas_proposta.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_gestor_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_exportar_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_transcricao_ui.py": [
-      "mensagens"
-    ],
-    "tests/nav_sessao_trocada_ui.py": [
-      "catalogo",
-      "infra"
-    ],
-    "tests/lote_sessao_fora_url.py": [
-      "catalogo",
-      "infra"
-    ],
-    "tests/treinamentos_troca_conta.py": [
-      "treinamentos"
-    ],
-    "tests/passagem_turno_ui.py": [
-      "catalogo",
-      "esteira",
-      "mensagens"
-    ],
-    "tests/mensagens_grupos_busca_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_layout_compacto.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_lista_secoes_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_foto_perfil_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_abre_no_fim_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_aguardando_espera_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_pendentes_espiar.js": [
-      "mensagens",
-      "ci"
-    ],
-    "tests/mensagens_instagram_janela_ui.py": [
-      "mensagens"
-    ],
-    "tests/worker_instagram_janela.js": [
-      "mensagens"
-    ],
-    "tests/mensagens_registros_fundo_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_fila_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_receber_rapido.py": [
-      "mensagens"
-    ],
-    "tests/painel_simples_ferramentas.py": [
-      "esteira",
-      "fotoia",
-      "mensagens",
-      "postagens"
-    ],
-    "tests/app_mensagens_acesso_lento.py": [
-      "mensagens"
-    ],
-    "tests/app_notificacao_espiar_abre.py": [
-      "mensagens"
-    ],
-    "tests/app_link_espiar_whats.py": [
-      "mensagens"
-    ],
-    "tests/app_espiar_tempo.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_velocidade_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_relacionamento_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_saude_entrada.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_solicitacoes_excluir_ui.py": [
-      "mensagens"
-    ],
-    "tests/mensagens_solicitacoes_retomada_ui.py": [
-      "esteira",
-      "mensagens"
-    ],
-    "tests/mensagens_solicitacoes_ui.py": [
-      "esteira",
-      "mensagens"
-    ],
-    "tests/mensagens_tamanhos.js": [
-      "mensagens"
-    ],
-    "tests/mensagens_tamanhos_resumo.js": [
-      "mensagens"
-    ],
-    "tests/menu_selecao_ia.py": [
-      "fotoia"
-    ],
-    "tests/padrao_vocabulario.py": [
-      "catalogo",
-      "mensagens",
-      "postagens",
-      "esteira",
-      "fotoia",
-      "treinamentos",
-      "push",
-      "infra",
-      "padroes"
-    ],
-    "tests/pedir_fotos_lote.py": [
-      "esteira"
-    ],
-    "tests/postagens_agora_selecao_ui.py": [
-      "postagens"
-    ],
-    "tests/postagens_fila.py": [
-      "postagens"
-    ],
-    "tests/postagens_fila_midia.py": [
-      "midia",
-      "postagens"
-    ],
-    "tests/postagens_fila_midia_cards.py": [
-      "midia",
-      "postagens"
-    ],
-    "tests/janelas_sem_estouro.py": [
-      "postagens"
-    ],
-    "tests/postagens_multi_sem_limite.py": [
-      "postagens"
-    ],
-    "tests/postagens_prova_falhas_ui.py": [
-      "postagens"
-    ],
-    "tests/postagens_retomar_limites.py": [
-      "postagens"
-    ],
-    "tests/postagens_video_status.py": [
-      "midia",
-      "postagens"
-    ],
-    "tests/produtos_busca_esteira_ia.py": [
-      "esteira"
-    ],
-    "tests/prova_resiliente.py": [
-      "treinamentos"
-    ],
-    "tests/reparos_integrados_ui.py": [
-      "esteira",
-      "mensagens",
-      "postagens"
-    ],
-    "tests/rh_modelos.py": [
-      "treinamentos"
-    ],
-    "tests/selecao_botoes.py": [
-      "catalogo",
-      "mensagens"
-    ],
-    "tests/tecidos_gestao.py": [
-      "catalogo"
-    ],
-    "tests/tempo_presenca_ui.py": [
-      "mensagens"
-    ],
-    "tests/transcode_profiles.py": [
-      "midia"
-    ],
-    "tests/video_camera_90s.py": [
-      "midia"
-    ],
-    "tests/video_lote_limites.py": [
-      "midia"
-    ],
-    "tests/video_partes_encoder.py": [
-      "midia"
-    ],
-    "tests/video_processor_http.py": [
-      "midia"
-    ],
-    "tests/video_upload_feedback.py": [
-      "midia"
-    ],
-    "tests/cadastro_feedback_ui.py": [
-      "catalogo",
-      "midia"
-    ],
-    "tests/video_validacao.py": [
-      "midia"
-    ],
-    "tests/worker_acessos_modelos.js": [
-      "mensagens",
-      "treinamentos"
-    ],
-    "tests/worker_acompanhamento.js": [
-      "mensagens"
-    ],
-    "tests/worker_canal.js": [
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_citar_mensagem.js": [
-      "mensagens"
-    ],
-    "tests/worker_contatos_r2.js": [
-      "mensagens"
-    ],
-    "tests/worker_encerramento_regras.js": [
-      "mensagens"
-    ],
-    "tests/worker_entrada_duravel.js": [
-      "mensagens"
-    ],
-    "tests/worker_equipe_inicio.js": [
-      "mensagens"
-    ],
-    "tests/worker_esteira.js": [
-      "esteira"
-    ],
-    "tests/worker_sessao_cache.js": [
-      "esteira",
-      "mensagens"
-    ],
-    "tests/fronteiras_mensageiro_equipe.py": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/sessao_estavel.js": [
-      "mensagens",
-      "treinamentos",
-      "catalogo",
-      "infra"
-    ],
-    "tests/worker_app_medida.js": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/medida_abertura_ui.py": [
-      "mensagens",
-      "esteira",
-      "infra"
-    ],
-    "tests/app_voltar_conversa_ui.py": [
-      "catalogo",
-      "mensagens"
-    ],
-    "tests/worker_avisos_erp.js": [
-      "treinamentos",
-      "infra"
-    ],
-    "tests/worker_conector_erp.js": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/worker_cursos_aviso.js": [
-      "mensagens",
-      "treinamentos",
-      "infra"
-    ],
-    "tests/cursos_aviso_ui.py": [
-      "treinamentos"
-    ],
-    "tests/worker_msg_sistema.js": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/recuperar_senha_codigo_ui.py": [
-      "catalogo",
-      "treinamentos"
-    ],
-    "tests/rh344_automaticos_ui.py": [
-      "mensagens",
-      "treinamentos"
-    ],
-    "tests/worker_app_pin.js": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/worker_equipe.js": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/equipe_ui.py": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/equipe_sessao_ui.py": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/app_troca_pessoa_ui.py": [
-      "mensagens",
-      "esteira",
-      "treinamentos",
-      "catalogo",
-      "infra"
-    ],
-    "tests/workers_timeouts.js": [
-      "infra"
-    ],
-    "tests/worker_esteira_fotos.js": [
-      "esteira"
-    ],
-    "tests/worker_equipe_aovivo_runtime.cjs": [
-      "infra",
-      "mensagens"
-    ],
-    "tests/equipe_aovivo_ui.py": [
-      "mensagens",
-      "infra"
-    ],
-    "tests/worker_eventos_runtime.cjs": [
-      "infra",
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_familias.js": [
-      "catalogo"
-    ],
-    "tests/worker_fila_originais.js": [
-      "midia",
-      "postagens"
-    ],
-    "tests/worker_fotoia_catalogo.js": [
-      "catalogo",
-      "fotoia"
-    ],
-    "tests/worker_fotoia_migracao.js": [
-      "fotoia"
-    ],
-    "tests/worker_fotos_postadas.js": [
-      "esteira",
-      "postagens"
-    ],
-    "tests/worker_gestor.js": [
-      "esteira",
-      "mensagens"
-    ],
-    "tests/worker_google_nome_prioridade.js": [
-      "mensagens",
-      "ci"
-    ],
-    "tests/worker_grupo.js": [
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_grupos_busca.js": [
-      "mensagens"
-    ],
-    "tests/worker_ig.js": [
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_mensagens.js": [
-      "mensagens"
-    ],
-    "tests/worker_mensagens_conversa.js": [
-      "mensagens"
-    ],
-    "tests/worker_midia.js": [
-      "midia"
-    ],
-    "tests/worker_mobile_push.js": [
-      "push"
-    ],
-    "tests/worker_og.js": [
-      "catalogo"
-    ],
-    "tests/worker_og_resiliencia.js": [
-      "catalogo"
-    ],
-    "tests/worker_og_runtime.cjs": [
-      "catalogo",
-      "infra"
-    ],
-    "tests/worker_postagens_coordenacao.js": [
-      "postagens"
-    ],
-    "tests/worker_postagens_limites.js": [
-      "postagens"
-    ],
-    "tests/worker_postagens_prova_falhas.js": [
-      "postagens"
-    ],
-    "tests/worker_teto_instagram.js": [
-      "postagens"
-    ],
-    "tests/worker_postagens_runtime.cjs": [
-      "infra",
-      "midia",
-      "postagens"
-    ],
-    "tests/worker_pontuacao_canais.js": [
-      "mensagens"
-    ],
-    "tests/worker_promessa_presa_runtime.cjs": [
-      "catalogo",
-      "esteira",
-      "infra",
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_prioridade_clientes.js": [
-      "mensagens"
-    ],
-    "tests/worker_relacionamento_atendente.js": [
-      "mensagens"
-    ],
-    "tests/worker_ritmo_atendimento.js": [
-      "mensagens"
-    ],
-    "tests/worker_solicitacoes_excluir.js": [
-      "mensagens"
-    ],
-    "tests/worker_solicitacoes.js": [
-      "esteira",
-      "mensagens"
-    ],
-    "tests/worker_tempo_atendimento.js": [
-      "mensagens"
-    ],
-    "tests/worker_video_disparo.js": [
-      "midia"
-    ],
-    "tests/worker_video_partes.js": [
-      "midia"
-    ],
-    "tests/worker_video_preparo.js": [
-      "midia"
-    ],
-    "tests/worker_wafly.js": [
-      "mensagens",
-      "postagens"
-    ],
-    "tests/worker_wame.js": [
-      "mensagens"
-    ],
-    "tests/worker_zap_proativo.js": [
-      "mensagens",
-      "postagens"
-    ],
-    "tests/padrao_regras_dados.py": [
-      "catalogo",
-      "esteira",
-      "postagens",
-      "treinamentos",
-      "push",
-      "padroes"
-    ],
-    "tests/postagens_chave_ui.py": [
-      "postagens"
-    ],
-    "tests/postagens_teto_ig_ui.py": [
-      "postagens"
-    ],
-    "tests/worker_post_chave.js": [
-      "postagens"
-    ],
-    "tests/worker_mensagens_rapido.js": [
-      "mensagens"
-    ],
-    "tests/worker_mensageiro_treino.js": [
-      "mensagens"
-    ],
-    "tests/worker_loja_cheia.js": [
-      "mensagens"
-    ],
-    "tests/worker_assistente_loja_cheia.js": [
-      "mensagens"
-    ],
-    "tests/assistente_ensaio_ui.py": [
-      "mensagens",
-      "catalogo"
-    ],
-    "tests/troca_conta_ui.py": [
-      "mensagens",
-      "catalogo"
-    ],
-    "tests/loja_cheia_ui.py": [
-      "mensagens",
-      "catalogo"
-    ],
-    "tests/worker_expediente.js": [
-      "mensagens",
-      "esteira"
-    ],
-    "tests/expediente_ui.py": [
-      "mensagens",
-      "catalogo"
-    ],
-    "tests/mensagens_treino_ui.py": [
-      "mensagens",
-      "treinamentos"
-    ],
-    "tests/janelas_padrao.py": [
-      "catalogo",
-      "mensagens",
-      "esteira",
-      "treinamentos",
-      "push",
-      "infra",
-      "padroes"
-    ],
-    "tests/abas_visiveis.py": [
-      "postagens",
-      "push",
-      "catalogo"
-    ],
-    "tests/textos_visual.py": [
-      "catalogo",
-      "mensagens",
-      "postagens",
-      "esteira"
-    ],
-    "tests/fotos_mini_script.py": [
-      "midia"
-    ],
-    "tests/midia_r2.py": [
-      "midia",
-      "catalogo"
-    ],
-    "tests/painel_leve.py": [
-      "catalogo",
-      "midia"
-    ],
-    "tests/worker_midia_mini.js": [
-      "midia",
-      "catalogo"
-    ],
-    "tests/padrao_aparencia_ui.py": [
-      "catalogo",
-      "mensagens",
-      "postagens",
-      "esteira",
-      "fotoia",
-      "treinamentos"
-    ]
-  },
-  "evidencias": {
-    "tests/cadastro_feedback_ui.py": "tests/saida/cadastro-feedback",
-    "tests/mensagens_citacao_ui.py": "tests/saida/reparos/citacao",
-    "tests/mensagens_equipe_inicio_ui.py": "tests/saida/reparos/equipe",
-    "tests/mensagens_ritmo_ui.py": "tests/saida/ritmo",
-    "tests/postagens_retomar_limites.py": "tests/saida/postagens-retomar",
-    "tests/fotos_postadas_ui.py": "tests/saida/fotos-postadas",
-    "tests/esteira_fotos_ui.py": "tests/saida/esteira-fotos",
-    "tests/conta_topo_ui.py": "tests/saida/conta-topo",
-    "tests/familias_varias_ui.py": "tests/saida/familias-varias",
-    "tests/telas_enxutas_ui.py": "tests/saida/telas-enxutas",
-    "tests/esteira_retomada_fotos_ui.py": "tests/saida/esteira-fluidez/fotos-retomada",
-    "tests/esteira_retomada_rapida_ui.py": "tests/saida/esteira-fluidez/retomada-rapida",
-    "tests/esteira_primeiro_item_ui.py": "tests/saida/esteira-primeiro-item",
-    "tests/esteira_fotos_revisao_ui.py": "tests/saida/esteira-fotos-revisao",
-    "tests/esteira_continuidade_edicao_ui.py": "tests/saida/esteira-fotos/continuidade",
-    "tests/pedir_fotos_lote.py": "tests/saida/pedir-fotos-lote",
-    "tests/recuperar_senha_codigo_ui.py": "tests/saida/recuperar-codigo",
-    "tests/rh344_automaticos_ui.py": "tests/saida/rh344-automaticos"
-  },
-  "sql_fixture": [
-    "tests/mensagens_solicitacoes_ui.py",
-    "tests/mensagens_solicitacoes_excluir_ui.py",
-    "tests/mensagens_solicitacoes_retomada_ui.py",
-    "tests/mensagens_registros_fundo_ui.py",
-    "tests/postagens_agora_selecao_ui.py",
-    "tests/esteira_lote_arquivo_ui.py"
+  "tests/nav_sem_rodape_ui.py": [
+   "catalogo",
+   "mensagens",
+   "treinamentos",
+   "infra"
+  ],
+  "tests/rh_erp_ui.py": [
+   "treinamentos"
+  ],
+  "tests/acessos_perfis.py": [
+   "treinamentos"
+  ],
+  "tests/agendamentos_painel_ui.py": [
+   "mensagens"
+  ],
+  "tests/agendar_acompanhar_ui.py": [
+   "mensagens"
+  ],
+  "tests/android_manifest_release.py": [
+   "push"
+  ],
+  "tests/axe_telas_b.py": [
+   "treinamentos"
+  ],
+  "tests/aparencia_aprovada_ui.py": [
+   "catalogo",
+   "mensagens"
+  ],
+  "tests/avisos_padrao.py": [
+   "catalogo",
+   "treinamentos",
+   "infra",
+   "padroes"
+  ],
+  "tests/caixa_fotos_recuperacao.js": [
+   "catalogo",
+   "esteira",
+   "ci"
+  ],
+  "tests/cadastro_vinculos.js": [
+   "catalogo",
+   "ci"
+  ],
+  "tests/catalogo_tecido.js": [
+   "catalogo",
+   "ci"
+  ],
+  "tests/app_atualizacao_obrigatoria_ui.py": [
+   "push",
+   "catalogo"
+  ],
+  "tests/sem_troca_inicio_ui.py": [
+   "treinamentos"
+  ],
+  "tests/curriculo_perfil_unificado_ui.py": [
+   "treinamentos"
+  ],
+  "tests/senha_minima_ui.py": [
+   "catalogo",
+   "treinamentos"
+  ],
+  "tests/curriculo_instagram_ui.py": [
+   "treinamentos",
+   "mensagens"
+  ],
+  "tests/curriculo_foto_trava_ui.py": [
+   "treinamentos"
+  ],
+  "tests/curriculos_lento.py": [
+   "treinamentos"
+  ],
+  "tests/disponibilidade_rapida.py": [
+   "mensagens"
+  ],
+  "tests/equipe_catalogo1.py": [
+   "catalogo",
+   "mensagens"
+  ],
+  "tests/esteira_continuidade_edicao_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_envios_fundo_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_fluidez_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_aquecer_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_fotos_revisao_ui.py": [
+   "esteira"
+  ],
+  "tests/telas_enxutas_ui.py": [
+   "catalogo",
+   "esteira",
+   "treinamentos"
+  ],
+  "tests/conta_topo_ui.py": [
+   "catalogo",
+   "esteira",
+   "treinamentos"
+  ],
+  "tests/esteira_fotos_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_sessao_renovada_ui.py": [
+   "esteira"
+  ],
+  "tests/sessao_renovada_telas_ui.py": [
+   "catalogo",
+   "mensagens",
+   "postagens",
+   "treinamentos"
+  ],
+  "tests/esteira_lote_arquivo_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_primeiro_item_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_processos_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_processos_rede.py": [
+   "esteira"
+  ],
+  "tests/esteira_retomada_fotos_ui.py": [
+   "esteira"
+  ],
+  "tests/esteira_retomada_rapida_ui.py": [
+   "esteira"
+  ],
+  "tests/expediente_acompanhamento.js": [
+   "mensagens"
+  ],
+  "tests/expediente_config_ui.py": [
+   "mensagens"
+  ],
+  "tests/filas_atendimento_ui.py": [
+   "mensagens"
+  ],
+  "tests/filtros_tecido.py": [
+   "catalogo"
+  ],
+  "tests/foto_ia.py": [
+   "fotoia"
+  ],
+  "tests/foto_ia_catalogo.py": [
+   "catalogo",
+   "fotoia"
+  ],
+  "tests/foto_ia_lotes.py": [
+   "fotoia"
+  ],
+  "tests/fotoia_plano.js": [
+   "fotoia"
+  ],
+  "tests/fotos_postadas_ui.py": [
+   "esteira",
+   "postagens"
+  ],
+  "tests/familias_varias_ui.py": [
+   "catalogo"
+  ],
+  "tests/gestao_unioes.py": [
+   "esteira"
+  ],
+  "tests/inventario_cobertura_teste.py": [
+   "ci"
+  ],
+  "tests/jornada_funcionaria.py": [
+   "treinamentos"
+  ],
+  "tests/jornada_pedido.py": [
+   "catalogo"
+  ],
+  "tests/juntar_admin.py": [
+   "catalogo"
+  ],
+  "tests/manual_fidelidade.js": [
+   "treinamentos",
+   "ci"
+  ],
+  "tests/manual_fidelidade_ui.py": [
+   "treinamentos"
+  ],
+  "tests/manual_rico.py": [
+   "treinamentos"
+  ],
+  "tests/mensagens_acesso_equipe.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_acessos_rh.py": [
+   "mensagens",
+   "treinamentos"
+  ],
+  "tests/mensagens_camera_menu.py": [
+   "mensagens",
+   "midia"
+  ],
+  "tests/mensagens_audio_ogg.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_canais_selecao.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_citacao_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_clareza.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_edicao_rapida.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_equipe_inicio_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_ritmo_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_eventos_cliente.js": [
+   "mensagens"
+  ],
+  "tests/mensagens_eventos_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_ficha_ui.js": [
+   "mensagens"
+  ],
+  "tests/mensagens_funil.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_gavetas_proposta.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_gestor_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_exportar_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_transcricao_ui.py": [
+   "mensagens"
+  ],
+  "tests/nav_sessao_trocada_ui.py": [
+   "catalogo",
+   "infra"
+  ],
+  "tests/lote_sessao_fora_url.py": [
+   "catalogo",
+   "infra"
+  ],
+  "tests/treinamentos_troca_conta.py": [
+   "treinamentos"
+  ],
+  "tests/passagem_turno_ui.py": [
+   "catalogo",
+   "esteira",
+   "mensagens"
+  ],
+  "tests/mensagens_grupos_busca_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_layout_compacto.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_lista_secoes_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_foto_perfil_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_abre_no_fim_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_aguardando_espera_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_pendentes_espiar.js": [
+   "mensagens",
+   "ci"
+  ],
+  "tests/mensagens_instagram_janela_ui.py": [
+   "mensagens"
+  ],
+  "tests/worker_instagram_janela.js": [
+   "mensagens"
+  ],
+  "tests/mensagens_registros_fundo_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_fila_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_receber_rapido.py": [
+   "mensagens"
+  ],
+  "tests/painel_simples_ferramentas.py": [
+   "esteira",
+   "fotoia",
+   "mensagens",
+   "postagens"
+  ],
+  "tests/app_mensagens_acesso_lento.py": [
+   "mensagens"
+  ],
+  "tests/app_notificacao_espiar_abre.py": [
+   "mensagens"
+  ],
+  "tests/app_link_espiar_whats.py": [
+   "mensagens"
+  ],
+  "tests/app_espiar_tempo.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_velocidade_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_relacionamento_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_saude_entrada.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_solicitacoes_excluir_ui.py": [
+   "mensagens"
+  ],
+  "tests/mensagens_solicitacoes_retomada_ui.py": [
+   "esteira",
+   "mensagens"
+  ],
+  "tests/mensagens_solicitacoes_ui.py": [
+   "esteira",
+   "mensagens"
+  ],
+  "tests/mensagens_tamanhos.js": [
+   "mensagens"
+  ],
+  "tests/mensagens_tamanhos_resumo.js": [
+   "mensagens"
+  ],
+  "tests/menu_selecao_ia.py": [
+   "fotoia"
+  ],
+  "tests/padrao_vocabulario.py": [
+   "catalogo",
+   "mensagens",
+   "postagens",
+   "esteira",
+   "fotoia",
+   "treinamentos",
+   "push",
+   "infra",
+   "padroes"
+  ],
+  "tests/pedir_fotos_lote.py": [
+   "esteira"
+  ],
+  "tests/postagens_agora_selecao_ui.py": [
+   "postagens"
+  ],
+  "tests/postagens_fila.py": [
+   "postagens"
+  ],
+  "tests/postagens_fila_midia.py": [
+   "midia",
+   "postagens"
+  ],
+  "tests/postagens_fila_midia_cards.py": [
+   "midia",
+   "postagens"
+  ],
+  "tests/janelas_sem_estouro.py": [
+   "postagens"
+  ],
+  "tests/postagens_multi_sem_limite.py": [
+   "postagens"
+  ],
+  "tests/postagens_prova_falhas_ui.py": [
+   "postagens"
+  ],
+  "tests/postagens_retomar_limites.py": [
+   "postagens"
+  ],
+  "tests/postagens_video_status.py": [
+   "midia",
+   "postagens"
+  ],
+  "tests/produtos_busca_esteira_ia.py": [
+   "esteira"
+  ],
+  "tests/prova_resiliente.py": [
+   "treinamentos"
+  ],
+  "tests/reparos_integrados_ui.py": [
+   "esteira",
+   "mensagens",
+   "postagens"
+  ],
+  "tests/rh_modelos.py": [
+   "treinamentos"
+  ],
+  "tests/selecao_botoes.py": [
+   "catalogo",
+   "mensagens"
+  ],
+  "tests/tecidos_gestao.py": [
+   "catalogo"
+  ],
+  "tests/tempo_presenca_ui.py": [
+   "mensagens"
+  ],
+  "tests/transcode_profiles.py": [
+   "midia"
+  ],
+  "tests/video_camera_90s.py": [
+   "midia"
+  ],
+  "tests/video_lote_limites.py": [
+   "midia"
+  ],
+  "tests/video_partes_encoder.py": [
+   "midia"
+  ],
+  "tests/video_processor_http.py": [
+   "midia"
+  ],
+  "tests/video_upload_feedback.py": [
+   "midia"
+  ],
+  "tests/cadastro_feedback_ui.py": [
+   "catalogo",
+   "midia"
+  ],
+  "tests/video_validacao.py": [
+   "midia"
+  ],
+  "tests/worker_acessos_modelos.js": [
+   "mensagens",
+   "treinamentos"
+  ],
+  "tests/worker_acompanhamento.js": [
+   "mensagens"
+  ],
+  "tests/worker_canal.js": [
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_citar_mensagem.js": [
+   "mensagens"
+  ],
+  "tests/worker_contatos_r2.js": [
+   "mensagens"
+  ],
+  "tests/worker_encerramento_regras.js": [
+   "mensagens"
+  ],
+  "tests/worker_entrada_duravel.js": [
+   "mensagens"
+  ],
+  "tests/worker_equipe_inicio.js": [
+   "mensagens"
+  ],
+  "tests/worker_esteira.js": [
+   "esteira"
+  ],
+  "tests/worker_sessao_cache.js": [
+   "esteira",
+   "mensagens"
+  ],
+  "tests/fronteiras_mensageiro_equipe.py": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/sessao_estavel.js": [
+   "mensagens",
+   "treinamentos",
+   "catalogo",
+   "infra"
+  ],
+  "tests/worker_app_medida.js": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/medida_abertura_ui.py": [
+   "mensagens",
+   "esteira",
+   "infra"
+  ],
+  "tests/app_voltar_conversa_ui.py": [
+   "catalogo",
+   "mensagens"
+  ],
+  "tests/worker_avisos_erp.js": [
+   "treinamentos",
+   "infra"
+  ],
+  "tests/worker_conector_erp.js": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/worker_cursos_aviso.js": [
+   "mensagens",
+   "treinamentos",
+   "infra"
+  ],
+  "tests/cursos_aviso_ui.py": [
+   "treinamentos"
+  ],
+  "tests/worker_msg_sistema.js": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/recuperar_senha_codigo_ui.py": [
+   "catalogo",
+   "treinamentos"
+  ],
+  "tests/rh344_automaticos_ui.py": [
+   "mensagens",
+   "treinamentos"
+  ],
+  "tests/worker_app_pin.js": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/worker_equipe.js": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/equipe_ui.py": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/equipe_sessao_ui.py": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/app_troca_pessoa_ui.py": [
+   "mensagens",
+   "esteira",
+   "treinamentos",
+   "catalogo",
+   "infra"
+  ],
+  "tests/workers_timeouts.js": [
+   "infra"
+  ],
+  "tests/worker_esteira_fotos.js": [
+   "esteira"
+  ],
+  "tests/worker_equipe_aovivo_runtime.cjs": [
+   "infra",
+   "mensagens"
+  ],
+  "tests/equipe_aovivo_ui.py": [
+   "mensagens",
+   "infra"
+  ],
+  "tests/worker_eventos_runtime.cjs": [
+   "infra",
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_familias.js": [
+   "catalogo"
+  ],
+  "tests/worker_fila_originais.js": [
+   "midia",
+   "postagens"
+  ],
+  "tests/worker_fotoia_catalogo.js": [
+   "catalogo",
+   "fotoia"
+  ],
+  "tests/worker_fotoia_migracao.js": [
+   "fotoia"
+  ],
+  "tests/worker_fotos_postadas.js": [
+   "esteira",
+   "postagens"
+  ],
+  "tests/worker_gestor.js": [
+   "esteira",
+   "mensagens"
+  ],
+  "tests/worker_google_nome_prioridade.js": [
+   "mensagens",
+   "ci"
+  ],
+  "tests/worker_grupo.js": [
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_grupos_busca.js": [
+   "mensagens"
+  ],
+  "tests/worker_ig.js": [
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_mensagens.js": [
+   "mensagens"
+  ],
+  "tests/worker_mensagens_conversa.js": [
+   "mensagens"
+  ],
+  "tests/worker_midia.js": [
+   "midia"
+  ],
+  "tests/worker_mobile_push.js": [
+   "push"
+  ],
+  "tests/worker_og.js": [
+   "catalogo"
+  ],
+  "tests/worker_og_resiliencia.js": [
+   "catalogo"
+  ],
+  "tests/worker_og_runtime.cjs": [
+   "catalogo",
+   "infra"
+  ],
+  "tests/worker_postagens_coordenacao.js": [
+   "postagens"
+  ],
+  "tests/worker_postagens_limites.js": [
+   "postagens"
+  ],
+  "tests/worker_postagens_prova_falhas.js": [
+   "postagens"
+  ],
+  "tests/worker_teto_instagram.js": [
+   "postagens"
+  ],
+  "tests/worker_postagens_runtime.cjs": [
+   "infra",
+   "midia",
+   "postagens"
+  ],
+  "tests/worker_pontuacao_canais.js": [
+   "mensagens"
+  ],
+  "tests/worker_promessa_presa_runtime.cjs": [
+   "catalogo",
+   "esteira",
+   "infra",
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_prioridade_clientes.js": [
+   "mensagens"
+  ],
+  "tests/worker_relacionamento_atendente.js": [
+   "mensagens"
+  ],
+  "tests/worker_ritmo_atendimento.js": [
+   "mensagens"
+  ],
+  "tests/worker_solicitacoes_excluir.js": [
+   "mensagens"
+  ],
+  "tests/worker_solicitacoes.js": [
+   "esteira",
+   "mensagens"
+  ],
+  "tests/worker_tempo_atendimento.js": [
+   "mensagens"
+  ],
+  "tests/worker_video_disparo.js": [
+   "midia"
+  ],
+  "tests/worker_video_partes.js": [
+   "midia"
+  ],
+  "tests/worker_video_preparo.js": [
+   "midia"
+  ],
+  "tests/worker_wafly.js": [
+   "mensagens",
+   "postagens"
+  ],
+  "tests/worker_wame.js": [
+   "mensagens"
+  ],
+  "tests/worker_zap_proativo.js": [
+   "mensagens",
+   "postagens"
+  ],
+  "tests/padrao_regras_dados.py": [
+   "catalogo",
+   "esteira",
+   "postagens",
+   "treinamentos",
+   "push",
+   "padroes"
+  ],
+  "tests/postagens_chave_ui.py": [
+   "postagens"
+  ],
+  "tests/postagens_teto_ig_ui.py": [
+   "postagens"
+  ],
+  "tests/worker_post_chave.js": [
+   "postagens"
+  ],
+  "tests/worker_mensagens_rapido.js": [
+   "mensagens"
+  ],
+  "tests/worker_mensageiro_treino.js": [
+   "mensagens"
+  ],
+  "tests/worker_loja_cheia.js": [
+   "mensagens"
+  ],
+  "tests/worker_assistente_loja_cheia.js": [
+   "mensagens"
+  ],
+  "tests/assistente_ensaio_ui.py": [
+   "mensagens",
+   "catalogo"
+  ],
+  "tests/troca_conta_ui.py": [
+   "mensagens",
+   "catalogo"
+  ],
+  "tests/loja_cheia_ui.py": [
+   "mensagens",
+   "catalogo"
+  ],
+  "tests/worker_expediente.js": [
+   "mensagens",
+   "esteira"
+  ],
+  "tests/expediente_ui.py": [
+   "mensagens",
+   "catalogo"
+  ],
+  "tests/mensagens_treino_ui.py": [
+   "mensagens",
+   "treinamentos"
+  ],
+  "tests/janelas_padrao.py": [
+   "catalogo",
+   "mensagens",
+   "esteira",
+   "treinamentos",
+   "push",
+   "infra",
+   "padroes"
+  ],
+  "tests/abas_visiveis.py": [
+   "postagens",
+   "push",
+   "catalogo"
+  ],
+  "tests/textos_visual.py": [
+   "catalogo",
+   "mensagens",
+   "postagens",
+   "esteira"
+  ],
+  "tests/fotos_mini_script.py": [
+   "midia"
+  ],
+  "tests/midia_r2.py": [
+   "midia",
+   "catalogo"
+  ],
+  "tests/painel_leve.py": [
+   "catalogo",
+   "midia"
+  ],
+  "tests/worker_midia_mini.js": [
+   "midia",
+   "catalogo"
+  ],
+  "tests/padrao_aparencia_ui.py": [
+   "catalogo",
+   "mensagens",
+   "postagens",
+   "esteira",
+   "fotoia",
+   "treinamentos"
+  ],
+  "tests/worker_envio_niveis.js": [
+   "mensagens"
+  ],
+  "tests/fila_offline_dono.js": [
+   "catalogo",
+   "mensagens",
+   "infra"
+  ],
+  "tests/catalogo_ver_mais.py": [
+   "catalogo"
+  ],
+  "tests/gestao_nota_rascunho.py": [
+   "catalogo"
   ]
+ },
+ "evidencias": {
+  "tests/cadastro_feedback_ui.py": "tests/saida/cadastro-feedback",
+  "tests/mensagens_citacao_ui.py": "tests/saida/reparos/citacao",
+  "tests/mensagens_equipe_inicio_ui.py": "tests/saida/reparos/equipe",
+  "tests/mensagens_ritmo_ui.py": "tests/saida/ritmo",
+  "tests/postagens_retomar_limites.py": "tests/saida/postagens-retomar",
+  "tests/fotos_postadas_ui.py": "tests/saida/fotos-postadas",
+  "tests/esteira_fotos_ui.py": "tests/saida/esteira-fotos",
+  "tests/conta_topo_ui.py": "tests/saida/conta-topo",
+  "tests/familias_varias_ui.py": "tests/saida/familias-varias",
+  "tests/telas_enxutas_ui.py": "tests/saida/telas-enxutas",
+  "tests/esteira_retomada_fotos_ui.py": "tests/saida/esteira-fluidez/fotos-retomada",
+  "tests/esteira_retomada_rapida_ui.py": "tests/saida/esteira-fluidez/retomada-rapida",
+  "tests/esteira_primeiro_item_ui.py": "tests/saida/esteira-primeiro-item",
+  "tests/esteira_fotos_revisao_ui.py": "tests/saida/esteira-fotos-revisao",
+  "tests/esteira_continuidade_edicao_ui.py": "tests/saida/esteira-fotos/continuidade",
+  "tests/pedir_fotos_lote.py": "tests/saida/pedir-fotos-lote",
+  "tests/recuperar_senha_codigo_ui.py": "tests/saida/recuperar-codigo",
+  "tests/rh344_automaticos_ui.py": "tests/saida/rh344-automaticos"
+ },
+ "sql_fixture": [
+  "tests/mensagens_solicitacoes_ui.py",
+  "tests/mensagens_solicitacoes_excluir_ui.py",
+  "tests/mensagens_solicitacoes_retomada_ui.py",
+  "tests/mensagens_registros_fundo_ui.py",
+  "tests/postagens_agora_selecao_ui.py",
+  "tests/esteira_lote_arquivo_ui.py"
+ ]
 }
