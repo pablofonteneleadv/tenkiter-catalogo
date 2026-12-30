@@ -7602,12 +7602,13 @@ async function enviarZernio_(env, z, conv, corpo, podeHumano=true) {
 }
 const MSG_ANEXO_RE_ = /^out\/\d{6}\/[a-f0-9]{24}\.[a-z0-9]{2,4}$/;
 const MSG_TIPO_DE_MIME_ = (mime) => /^image\/(jpeg|png|webp)$/.test(mime) ? 'imagem' : /^video\/(mp4|quicktime)$/.test(mime) ? 'vídeo' : /^audio\//.test(mime) ? 'áudio' : '';
-async function responderMensagem_(env, whats, d) {
+async function responderMensagem_(env, whats, d, perms) {
   const id = Number(d.conversa), texto = String(d.texto == null ? '' : d.texto).replace(/\r\n/g, '\n').trim(), idLocal = String(d.idLocal || ''), chaveAnexo = String(d.anexo || '');
   if (!id) return [400, { ok: false, erro: 'Escolha uma conversa.' }];
   if (!texto && !chaveAnexo) return [400, { ok: false, erro: 'Escreva a mensagem antes de enviar.' }];
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(idLocal)) return [400, { ok: false, erro: 'Atualize a página e tente de novo.' }];
-  if (whats !== 'auto' && (await disjuntor_(env)).ligado) return [423, { ok: false, pausado: true, erro: DISJ_ERRO_ }];   // 10/12: loja cheia — só as automáticas saem
+  // 10/12: loja cheia — só as automáticas saem; 30/12: e quem o nível escolhido em Configurações permitir (sem perms, segue barrado, como as agendadas).
+  if (whats !== 'auto' && (await disjuntor_(env)).ligado && !envioPermitido_(await envioNivelPausado_(env), perms)) return [423, { ok: false, pausado: true, erro: DISJ_ERRO_ }];
   const conv = await env.DB.prepare('SELECT id, canal, contato, nome, grupo, ult_entrada_em FROM msg_conversa WHERE id=?').bind(id).first();
   if (!conv) return [404, { ok: false, erro: 'Conversa não encontrada.' }];
   let anexo = null;
@@ -9531,7 +9532,7 @@ async function iniciarConversa_(env, req, d) {
      gravação da bolha). Nunca sai duas vezes, mesmo com toque duplo ou nova tentativa. */
   if (texto.length > MSG_TEXTO_MAX) return { ok: false, cod: 400, erro: 'Mensagem grande demais. Divida em duas.' };
   const idLocal = String((d && d.idLocal) || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || ('nc' + crypto.randomUUID().replace(/-/g, ''));
-  const [cod, corpo] = await responderMensagem_(env, req.headers.get('X-TK-Whats') || '', { conversa: conversa.id, texto: texto, idLocal: idLocal });
+  const [cod, corpo] = await responderMensagem_(env, req.headers.get('X-TK-Whats') || '', { conversa: conversa.id, texto: texto, idLocal: idLocal }, perms);
   if (cod !== 200 || !corpo) return { ok: false, cod: cod || 409, conversa: conversa.id, erro: (corpo && corpo.erro) || 'Não foi possível enviar agora. Tente de novo.' };
   if (!corpo.ok) return { ok: false, cod: 409, conversa: conversa.id, incerto: !!corpo.incerto, erro: corpo.erro };
   try { await env.DB.prepare("UPDATE msg_conversa SET dono=?,dono_id=? WHERE id=? AND (dono IS NULL OR dono='')").bind(await meuNomeAtendente_(env, req),msgTelefone_(req.headers.get('X-TK-Whats')), conversa.id).run(); } catch (e) { /* dono é conforto */ }
@@ -10389,7 +10390,7 @@ export default {
         const d = await req.json().catch(() => ({}));delete d._acompanhamento;delete d._janelaAutomatica;
         if (treino) { const ct = await env.DB.prepare('SELECT contato, grupo FROM msg_conversa WHERE id=?').bind(Number(d.conversa) || 0).first(); if (!ct || ct.grupo || !msgTreinoPode_(treino, ct.contato)) return J(msgTreinoErro_(treino), 403); }
         if(!perms.includes('gerir_acessos') && String(d.texto||'').trim()){const c=await env.DB.prepare('SELECT canal FROM msg_conversa WHERE id=?').bind(Number(d.conversa)||0).first();if(c)d.texto=await textoAssinadoEquipe_(env,req,c.canal,d.texto);}
-        const [cod, corpo] = await responderMensagem_(env, req.headers.get('X-TK-Whats') || '', d);
+        const [cod, corpo] = await responderMensagem_(env, req.headers.get('X-TK-Whats') || '', d, perms);
         if (cod === 200 && corpo && corpo.ok && Number(d.conversa)) {   // v7.40.6: quem responde primeiro vira o responsável
           // v7.56.4: é conforto — não faz a pessoa esperar por ele (segue em segundo plano; sem ctx, como nos testes, espera)
           const donoTarefa = (async () => { try { await env.DB.prepare("UPDATE msg_conversa SET dono=?,dono_id=? WHERE id=? AND (dono IS NULL OR dono='')").bind(await meuNomeAtendente_(env, req), msgTelefone_(req.headers.get('X-TK-Whats')), Number(d.conversa)).run(); } catch (e) { /* dono é conforto */ } })();
