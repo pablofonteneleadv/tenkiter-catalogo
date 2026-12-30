@@ -1086,6 +1086,14 @@
         if (r.ok) { versaoPerfil_++;cfgLeitura=Object.assign({},cfgLeitura,r);guardarPerfil_(); aviso_(r.config.assinatura ? 'O nome do atendente vai antes das respostas.' : 'Suas respostas saem sem assinatura.'); desenharAssina_(false); } else { ass.checked = !ass.checked; aviso_(r.erro || 'Não foi possível salvar agora.'); }
         return;
       }
+      const sel = ev.target && ev.target.dataset && ev.target.dataset.cfgEnvio ? ev.target : null;
+      if (sel && cfgLeitura) {   // 30/12: quem responde com o atendimento pausado ou fechado
+        const antes = (cfgLeitura.config && cfgLeitura.config[sel.dataset.cfgEnvio]) || sel.value;
+        sel.disabled = true; const r = await worker_('/msg/config', 'POST', { [sel.dataset.cfgEnvio]: sel.value }); sel.disabled = false;
+        if (r.ok) { cfgLeitura.config = r.config || cfgLeitura.config; aviso_('Salvo.'); }
+        else { sel.value = antes; aviso_(r.erro || 'Não foi possível salvar agora.'); }
+        return;
+      }
       const chk = ev.target && ev.target.dataset && ev.target.dataset.cfgCanal ? ev.target : null; if (!chk || !cfgLeitura) return;
       const novo = Object.assign({}, cfgLeitura.config.lerCelular, { [chk.dataset.cfgCanal]: chk.checked });
       chk.disabled = true; const r = await worker_('/msg/config', 'POST', { lerCelular: novo }); chk.disabled = false;
@@ -1457,6 +1465,25 @@
     return caixa;
   }
   /* v7.21: configuração "marcar como lida no celular" por canal + o resultado da última tentativa */
+  /* 30/12: quem pode responder cliente com o atendimento online pausado (loja cheia) ou fechado. Só o Admin total muda. */
+  const ENVIO_OPCOES_ = [['ninguem', 'Ninguém responde'], ['admin', 'Só o Admin total'], ['admin_encarregado', 'Admin total e encarregado'], ['todos', 'Todo mundo responde']];
+  function blocoEnvioParado_() {
+    const caixa = el('div');
+    caixa.appendChild(el('p', 'ms-cfg-tit', 'Quem responde com o atendimento parado'));
+    const pode = !!(cfgLeitura && cfgLeitura.config && cfgLeitura.config.podeMudarEnvio);
+    caixa.appendChild(el('p', '', pode
+      ? 'Vale para a conversa individual. Grupos e mensagem automática não mudam.'
+      : 'Só o Admin total muda estas duas opções. Elas valem para a conversa individual.'));
+    [['envioPausado', 'Com o atendimento PAUSADO (loja cheia)', 'ninguem'], ['envioFechado', 'Com o atendimento FECHADO', 'admin']].forEach(([campo, rotulo, padrao]) => {
+      const lab = el('label', 'ms-cfg-linha'), sel = document.createElement('select');
+      sel.className = 'ms-copia'; sel.dataset.cfgEnvio = campo; sel.disabled = !pode;
+      const atual = (cfgLeitura && cfgLeitura.config && cfgLeitura.config[campo]) || padrao;
+      ENVIO_OPCOES_.forEach(([valor, texto]) => { const o = document.createElement('option'); o.value = valor; o.textContent = texto; if (valor === atual) o.selected = true; sel.appendChild(o); });
+      lab.append(document.createTextNode(rotulo + ' '), sel);
+      caixa.appendChild(lab);
+    });
+    return caixa;
+  }
   function caixaLeitura_() {
     const caixa = el('div', 'ms-caixa');
     caixa.appendChild(el('p', 'ms-cfg-tit ms-cfg-tit1', 'Leitura no celular'));
@@ -1477,6 +1504,7 @@
     caixa.appendChild(el('p', 'ms-cfg-res', 'Sai assim: “' + (nomeAtendente_() || 'Pablo') + ': Temos sim!” (no WhatsApp, o nome vai em negrito).'));
     const ln = el('div', 'ms-linha'), inp = el('input', 'ms-copia'); inp.id = 'ms-meu-nome'; inp.type = 'text'; inp.maxLength = 30; inp.autocomplete = 'off'; inp.value = cfgLeitura.meuNome || ''; inp.placeholder = nomePadrao_() ? 'Seu nome (padrão: ' + nomePadrao_() + ')' : 'Seu nome nas respostas'; inp.setAttribute('aria-label', 'Seu nome nas respostas');
     inp.style.flex = '1 1 160px'; inp.style.width = 'auto'; ln.append(inp, botao('ms-btn', 'Salvar nome', 'nome-salvar-cfg')); caixa.appendChild(ln);
+    caixa.appendChild(blocoEnvioParado_());
     caixa.appendChild(blocoContatos_());
     const l = el('div', 'ms-linha'); l.appendChild(botao('ms-btn', 'Fechar', 'leitura-cfg')); caixa.appendChild(l);
     return caixa;

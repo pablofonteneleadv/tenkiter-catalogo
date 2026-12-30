@@ -60,9 +60,37 @@
     }
     pedidos = r.pedidos || [];
     contagemPed = r.contagem || {};
-    // atualização automática não pode apagar uma nota que alguém está digitando
-    if (silencioso && $('ped-lista').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { desenharFiltrosPed_(); atualizarResumoPed_(); return; }
+    // Capturar na chegada da resposta, inclusive o que foi digitado durante a consulta.
+    // Os rascunhos pertencem somente a este redesenho, nunca aos pedidos gravados.
+    const rascunhos = new Map();
+    const visitarNotas = (fn) => {
+      for (const card of $('ped-lista').querySelectorAll('[data-card-ped]')) {
+        card.querySelectorAll('input:not([type]), input[type="text"], textarea').forEach((campo, i) => {
+          fn(card.dataset.cardPed + ':' + i, campo);
+        });
+      }
+    };
+    visitarNotas((chave, campo) => {
+      const alterado = campo.value !== campo.defaultValue;
+      const ativo = campo === document.activeElement;
+      if (!alterado && !ativo) return;
+      rascunhos.set(chave, {
+        texto: alterado ? campo.value : null,
+        selecao: ativo ? [campo.selectionStart, campo.selectionEnd, campo.selectionDirection] : null
+      });
+    });
     desenharPedidos_();
+    if (!rascunhos.size) return;
+    // Restaurar sincronamente, antes da pintura, sem alterar o valor gravado.
+    visitarNotas((chave, campo) => {
+      const edicao = rascunhos.get(chave);
+      if (!edicao) return;
+      if (edicao.texto !== null) campo.value = edicao.texto;
+      if (edicao.selecao) {
+        campo.focus({ preventScroll: true });
+        campo.setSelectionRange(...edicao.selecao);
+      }
+    });
   }
 
   function atualizarResumoPed_() {

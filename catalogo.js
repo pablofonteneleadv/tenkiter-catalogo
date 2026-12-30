@@ -756,7 +756,27 @@ try { tkSelExpirar_(); } catch (e) {}
     vazio.style.display = 'none';
 
     const visiveis = lista.slice(0, itensVisiveis);
-    grid.innerHTML = visiveis.map((p, pos) => {
+    // Ver mais acrescenta ao fim: os cartões que já estão na tela não são recriados (não pisca, não perde a rolagem).
+    const atuais = Array.from(grid.children);
+    const mesmoInicio = atuais.length > 0 && atuais.length <= visiveis.length
+      && atuais.every((el, i) => el.dataset && el.dataset.id === String(visiveis[i].ID));
+    const htmlDe_ = (ini) => visiveis.slice(ini).map((p, k) => cartaoCatalogo_(p, ini + k)).join('');
+    let novosCartoes;
+    if (mesmoInicio && atuais.length === visiveis.length) {
+      novosCartoes = [];
+    } else if (mesmoInicio) {
+      grid.insertAdjacentHTML('beforeend', htmlDe_(atuais.length));
+      novosCartoes = Array.from(grid.children).slice(atuais.length);
+    } else {
+      grid.innerHTML = htmlDe_(0);
+      novosCartoes = Array.from(grid.children);
+    }
+    btnMais.style.display = lista.length > itensVisiveis ? 'block' : 'none';
+    vigiarMais_(); atualizarBarraFiltros_();
+    ligarCartoes_(novosCartoes);
+  }
+
+  function cartaoCatalogo_(p, pos) {
       const avista = Number(p.Preco) * (1 - DESCONTO_AVISTA);
       const esgotado = estaEsgotado(p);
       const disp = nivelDisponibilidade(p);
@@ -788,35 +808,38 @@ try { tkSelExpirar_(); } catch (e) {}
           </div>
         </div>
       `;
-    }).join('');
+  }
 
-    btnMais.style.display = lista.length > itensVisiveis ? 'block' : 'none';
-    vigiarMais_(); atualizarBarraFiltros_();
-    grid.querySelectorAll('.card').forEach(el => el.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-favorito-card, .acoes-card, .x-equipe')) return;
-      abrirDetalhe(el.dataset.id);
-    }));
-    grid.querySelectorAll('.x-equipe').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); arquivarProdutoX_(b.dataset.xProd); }));
-    grid.querySelectorAll('.btn-favorito-card').forEach(btn => btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = btn.dataset.favId;
-      const agoraFavorito = toggleFavorito(id);
-      btn.innerHTML = coracao_(agoraFavorito);
-      btn.setAttribute('aria-pressed', String(agoraFavorito));
-      btn.setAttribute('aria-label', (agoraFavorito ? 'Remover dos favoritos' : 'Favoritar') + ': ' + (btn.closest('.card').querySelector('.abrir-peca') || {}).textContent);
-      atualizarBadges();
-      if (apenasFavoritos) aplicarFiltros();
-    }));
-    grid.querySelectorAll('.ac-sacola').forEach(btn => btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const p = produtos.find(x => String(x.ID) === String(btn.dataset.sacId));
-      if (p) alternarSacola_(p);
-    }));
-    grid.querySelectorAll('.ac-pedir').forEach(btn => btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const p = produtos.find(x => String(x.ID) === String(btn.dataset.pedirId));
-      if (p) abrirWhatsApp(p);
-    }));
+  function ligarCartoes_(cartoes) {
+    cartoes.forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-favorito-card, .acoes-card, .x-equipe')) return;
+        abrirDetalhe(el.dataset.id);
+      });
+      el.querySelectorAll('.x-equipe').forEach(b => b.addEventListener('click', (e) => {
+        e.stopPropagation(); arquivarProdutoX_(b.dataset.xProd);
+      }));
+      el.querySelectorAll('.btn-favorito-card').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.favId;
+        const agoraFavorito = toggleFavorito(id);
+        btn.innerHTML = coracao_(agoraFavorito);
+        btn.setAttribute('aria-pressed', String(agoraFavorito));
+        btn.setAttribute('aria-label', (agoraFavorito ? 'Remover dos favoritos' : 'Favoritar') + ': ' + (btn.closest('.card').querySelector('.abrir-peca') || {}).textContent);
+        atualizarBadges();
+        if (apenasFavoritos) aplicarFiltros();
+      }));
+      el.querySelectorAll('.ac-sacola').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = produtos.find(x => String(x.ID) === String(btn.dataset.sacId));
+        if (p) alternarSacola_(p);
+      }));
+      el.querySelectorAll('.ac-pedir').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = produtos.find(x => String(x.ID) === String(btn.dataset.pedirId));
+        if (p) abrirWhatsApp(p);
+      }));
+    });
   }
 
   function atualizarBadges() {
