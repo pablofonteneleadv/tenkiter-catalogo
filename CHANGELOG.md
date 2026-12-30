@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.19.1 — Aplicativo 2.7.5
+
+- Aplicativo Android 2.7.5 (versionCode 53): leva o common.js da 8.19.0, com a fila offline que respeita o dono da ação. Sem o aumento de versão o instalador assinado não pode ser republicado, e sem ele as páginas do site não publicam.
+
 ## 8.19.0 — Quem responde com o atendimento pausado ou fechado
 
 - Antes: com o atendimento online FECHADO, só o Admin total conseguia responder; com ele PAUSADO ("loja cheia"), ninguém conseguia, nem o Admin total. Agora cada uma das duas situações tem a sua regra, escolhida em Mensagens → ⋯ → Configurações de leitura e nome → "Quem responde com o atendimento parado": Ninguém responde, Só o Admin total, Admin total e encarregado, ou Todo mundo responde.
