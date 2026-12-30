@@ -9502,7 +9502,7 @@ export async function msgTreino_(env, perms) {
 }
 export function msgTreinoPode_(treino, contato) { const f = foneNormal_(contato); return !!treino && f.ok && treino.chaves.includes(f.chave); }
 export const msgTreinoErro_ = (treino) => ({ ok: false, treino: true, conversaTreino: treino ? treino.conversa : 0, erro: 'Modo treino: você vê e simula, mas só envia para o Pablo. Use a conversa com o Pablo para treinar o envio.' });
-async function iniciarConversa_(env, req, d) {
+async function iniciarConversa_(env, req, d, perms) {
   const canal = String((d && d.canal) || '');
   if (!MSG_CANAIS.includes(canal)) return { ok: false, cod: 400, erro: 'Escolha WhatsApp 1, WhatsApp 2 ou Instagram.' };
   const texto = String((d && d.texto) == null ? '' : d.texto).replace(/\r\n/g, '\n').trim();
@@ -10100,7 +10100,7 @@ export default {
         const d=await req.json().catch(()=>({}));
         if (treino && (String(d.canal||'')==='instagram' || !msgTreinoPode_(treino, d.destino))) return J(msgTreinoErro_(treino), 403);
         auditarAtividade_=Promise.resolve(d);
-        const r=await iniciarConversa_(env,req,d),cod=r.cod||200;delete r.cod;return J(r,cod);
+        const r=await iniciarConversa_(env,req,d,perms),cod=r.cod||200;delete r.cod;return J(r,cod);
       }
       if (p === '/msg/resumo' && req.method === 'GET') return J(await resumoMensagens_(env, url.origin));
       if (p === '/msg/conversas' && req.method === 'GET') {
