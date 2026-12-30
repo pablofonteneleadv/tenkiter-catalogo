@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.19.0 — Quem responde com o atendimento pausado ou fechado
+
+- Antes: com o atendimento online FECHADO, só o Admin total conseguia responder; com ele PAUSADO ("loja cheia"), ninguém conseguia, nem o Admin total. Agora cada uma das duas situações tem a sua regra, escolhida em Mensagens → ⋯ → Configurações de leitura e nome → "Quem responde com o atendimento parado": Ninguém responde, Só o Admin total, Admin total e encarregado, ou Todo mundo responde.
+- Só o Admin total muda a regra; os demais veem qual está valendo. Vale para conversa individual: grupo e mensagem automática continuam como eram. Sem escolha registrada, tudo segue como antes (pausado: ninguém; fechado: só o Admin total).
+- Auditoria de 28/12: a fila de ações offline passou a reconhecer o dono do pedido pelos dois formatos de credencial e, quando o dono não bate, guarda e bloqueia em vez de reenviar com a credencial de quem está logado agora.
+- Catálogo: "ver mais" acrescenta os produtos novos ao fim sem recriar os cartões que já estão na tela (no celular parava de piscar e de perder a rolagem).
+- Gestão: a nota do pedido que está sendo digitada não some mais quando a lista se atualiza sozinha, quando troca o filtro ou ao voltar para o aplicativo.
+
 ## 8.18.1 — Criar conta exige o WhatsApp completo
 
 - O cadastro do Treinamento e o da loja aceitavam número incompleto. Uma pessoa criou a conta só com "55", estudou nela, e a ficha do currículo continuou em zero. Agora a tela pede o DDD e o número completo antes de criar a conta.

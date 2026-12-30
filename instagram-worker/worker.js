@@ -6302,6 +6302,20 @@ async function enviarAutoTexto_(env, conv, texto) {
  * Retomar: sem aviso ou com aviso (só para quem recebeu o aviso da pausa ou escreveu durante ela; fila 'disjuntor_volta', uma vez).
  * Registro: msg_pausa (uma linha por pausa; GET /msg/pausas, só Admin total) e msg_pausa_conversa (marca "Atendido pela assistente"). */
 const DISJ_ERRO_ = 'Atendimento online pausado pelo encarregado. Volte quando ele liberar.';
+/* 30/12/2026 (pedido do Pablo): quem pode responder cliente com o atendimento online PAUSADO (loja cheia) ou FECHADO.
+ * Quatro níveis, por cfg: 'ninguem' | 'admin' (Admin total) | 'admin_encarregado' (Admin total ou quem pausa/retoma) | 'todos'.
+ * Padrão sem registro: pausado = 'ninguem' e fechado = 'admin' — exatamente o que valia antes desta mudança. */
+const ENVIO_NIVEIS_ = ['ninguem', 'admin', 'admin_encarregado', 'todos'];
+const envioNivel_ = (v, padrao) => (ENVIO_NIVEIS_.includes(String(v || '')) ? String(v) : padrao);
+async function envioNivelPausado_(env) { return envioNivel_(await cfgGet(env, 'msg_envio_pausado'), 'ninguem'); }
+async function envioNivelFechado_(env) { return envioNivel_(await cfgGet(env, 'msg_envio_fechado'), 'admin'); }
+function envioPermitido_(nivel, perms) {
+  const p = Array.isArray(perms) ? perms : [];
+  if (nivel === 'todos') return true;
+  if (nivel === 'admin') return p.includes('gerir_acessos');
+  if (nivel === 'admin_encarregado') return disjuntorPode_(p);
+  return false;
+}
 const DISJ_TEXTO_PADRAO_ = 'Oi! A loja está cheia agora e a equipe está no balcão 🙏 Assim que liberar, a gente te responde por aqui. Se puder, venha nos ver: Rua Dr. Moreira da Rocha, 759. 💛';   // 12/12: sem prometer assistente enquanto ela estiver desligada
 const DISJ_VOLTA_PADRAO_ = 'Oi! Voltamos 😊 Agora é com a gente — me conta como posso te ajudar?';
 const DISJ_POR_MINUTO_ = 5, DISJ_ALERTA_MS_ = 3 * 3600000, DISJ_FIM_EXPEDIENTE_MIN_ = 18 * 60;
@@ -9898,7 +9912,8 @@ export default {
           if ((('respostas' in d) && !direitos.respostas) || (('lerCelular' in d) && !direitos.configuracoes) || (('meuNome' in d)&&!direitos.responder)) return J({ok:false,erro:'Seu acesso não permite alterar esta configuração.'},403);
         }
       }
-      if (ehMsg && req.method === 'POST' && ['/msg/enviar', '/msg/agendar', '/msg/iniciar'].includes(p) && (await disjuntor_(env)).ligado) return J({ ok: false, pausado: true, erro: DISJ_ERRO_ }, 423);   // 10/12: loja cheia
+      if (ehMsg && req.method === 'POST' && ['/msg/enviar', '/msg/agendar', '/msg/iniciar'].includes(p) && (await disjuntor_(env)).ligado
+          && !envioPermitido_(await envioNivelPausado_(env), perms)) return J({ ok: false, pausado: true, erro: DISJ_ERRO_ }, 423);   // 10/12: loja cheia; 30/12: nível configurável
       if (p === '/msg/disjuntor' && req.method === 'GET') return J({ ok: true, disjuntor: await disjuntorPublico_(env, perms) });
       if (p === '/msg/disjuntor' && req.method === 'POST') {
         if (!disjuntorPode_(perms)) return J({ ok: false, erro: 'Só o encarregado da loja (ou o Admin total) pausa e retoma o atendimento online.' }, 403);
@@ -9909,7 +9924,7 @@ export default {
       }
       if (p === '/msg/pausas' && req.method === 'GET') { if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Somente o Admin total vê o histórico das pausas.' }, 403); return J(await pausasDisjuntor_(env)); }
       // 13/12: Atendimento online Aberto/Fechado — fechado, a equipe não envia em conversa individual (grupos e Admin total livres)
-      if (ehMsg && req.method === 'POST' && ['/msg/enviar', '/msg/iniciar'].includes(p) && !perms.includes('gerir_acessos') && !(await expediente_(env)).aberto) {
+      if (ehMsg && req.method === 'POST' && ['/msg/enviar', '/msg/iniciar'].includes(p) && !envioPermitido_(await envioNivelFechado_(env), perms) && !(await expediente_(env)).aberto) {
         let individual = true;
         if (p === '/msg/enviar') { const d0 = await req.clone().json().catch(() => ({})); const c0 = await env.DB.prepare('SELECT grupo FROM msg_conversa WHERE id=?').bind(Number(d0 && d0.conversa) || 0).first(); individual = !(c0 && Number(c0.grupo)); }
         if (individual) return J({ ok: false, fechado: true, erro: EXP_ERRO_ }, 423);
@@ -10556,6 +10571,10 @@ export default {
         const diag = {}; for (const c of MSG_CANAIS) { try { diag[c] = JSON.parse((await cfgGet(env, 'msg_leitura_diag_' + c)) || 'null'); } catch (e) { diag[c] = null; } }
         const perfil = await perfilAtendente_(env, req, perms), config = await msgCfg_(env);
         config.assinatura = perfil.mostrarNome;
+        // 30/12: quem responde cliente com o atendimento pausado / fechado (só o Admin total muda; os demais veem para saber a regra).
+        config.envioPausado = await envioNivelPausado_(env);
+        config.envioFechado = await envioNivelFechado_(env);
+        config.podeMudarEnvio = perms.includes('gerir_acessos');
         return J(Object.assign({ok:true,config,ultimaLeitura:diag,respostas:await respostasRapidas_(env)},perfil));
       }
       if (p === '/msg/config' && req.method === 'POST') {
@@ -10565,6 +10584,12 @@ export default {
           await cfgSet(env, 'msg_cfg', JSON.stringify(atual));
         }
         if (typeof d.assinatura === 'boolean') await cfgSet(env,'msg_assinatura_'+perfil.chave,d.assinatura?'1':'0');
+        for (const [campo, chave] of [['envioPausado', 'msg_envio_pausado'], ['envioFechado', 'msg_envio_fechado']]) {
+          if (typeof d[campo] !== 'string') continue;
+          if (!perms.includes('gerir_acessos')) return J({ ok: false, erro: 'Só o Admin total muda quem responde com o atendimento pausado ou fechado.' }, 403);
+          if (!ENVIO_NIVEIS_.includes(d[campo])) return J({ ok: false, erro: 'Escolha uma das opções de quem pode responder.' }, 400);
+          await cfgSet(env, chave, d[campo]);
+        }
         if (typeof d.meuNome === 'string') {
           const nome = nomeAtendenteLimpo_(d.meuNome);
           // Sobrescreve também aliases legados para o nome apagado não reaparecer.
@@ -10577,6 +10602,9 @@ export default {
           await cfgSet(env,'msg_respostas',JSON.stringify(respostas)); await cfgSet(env,'msg_resp_semeada','1');
         } else respostas = await respostasRapidas_(env);
         const novo=await perfilAtendente_(env,req,perms); atual.assinatura=novo.mostrarNome;
+        atual.envioPausado = await envioNivelPausado_(env);
+        atual.envioFechado = await envioNivelFechado_(env);
+        atual.podeMudarEnvio = perms.includes('gerir_acessos');
         return J(Object.assign({ok:true,config:atual,respostas},novo));
       }
       if (p === '/msg/auto' && (req.method === 'GET' || req.method === 'POST')) {   // v7.40.9: respostas automáticas (desligadas por padrão)
