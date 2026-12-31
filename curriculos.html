@@ -137,6 +137,9 @@ function telaLogin(msg) {
   };
 }
 const EMBUTIDO = /[?&]embed=1/.test(location.search);
+function semAcessoCv() {
+  $('app').innerHTML = '<div class="card"><h3 style="margin-top:0">Sem acesso</h3><p>Esta página é a dos currículos, do pessoal da loja. Seu perfil não permite ver currículos.</p>' + (EMBUTIDO ? '<p>Peça ao Admin total para liberar "Ver dados pessoais dos colegas".</p>' : '<p>Se você veio fazer um manual ou curso, é por aqui:</p><p><button type="button" onclick="location.href=\'treinamentos.html\'" style="min-height:44px">Ir para os meus cursos</button></p><p>Se era para ver currículos mesmo, fale com o Admin total para liberar "Ver dados pessoais dos colegas".</p>') + '</div>';
+}
 function falhaInicial(msg) {
   $('app').innerHTML = `<div class="card"><h3 style="margin-top:0">Não foi possível carregar</h3><p>${E(msg || 'Tente de novo.')}</p><button id="tentar">Tentar de novo</button></div>`;
   $('tentar').onclick = () => { $('app').innerHTML = '<div class="card">Carregando…</div>'; iniciar(); };
@@ -153,12 +156,12 @@ async function iniciar() {
     const u = await Promise.race([conferirSessao(), new Promise(res => setTimeout(() => res({ semRede: true }), 30000))]);
     if (!u) return telaLogin('');
     if (u.semRede) return falhaInicial('Sem conexão ou o servidor demorou demais.');
-    if (!temPermissao(u, 'dados_pessoais') && !temPermissao(u, 'gerir_acessos')) { $('app').innerHTML = '<div class="card"><h3 style="margin-top:0">Sem acesso</h3><p>Seu perfil não permite ver currículos. Peça ao Admin total para liberar "Ver dados pessoais dos colegas".</p></div>'; return; }
+    if (!temPermissao(u, 'dados_pessoais') && !temPermissao(u, 'gerir_acessos')) { semAcessoCv(); return; }
     sessao = u;
   }
   const r = pListaCv ? await pListaCv : await chamar('curriculos_listar');
   pListaCv = null;
-  if (!r.ok) return falhaInicial(r.semPermissao ? 'Seu perfil não permite ver currículos. Peça ao Admin total para liberar "Ver dados pessoais dos colegas".' : r.erro);
+  if (!r.ok) { if (r.semPermissao) { semAcessoCv(); return; } return falhaInicial(r.erro); }
   novos = etapasReais(r.curriculos); STATUS = r.status; MOTIVOS = r.motivos; carregou.novos = true;
   const abrir = (new URLSearchParams(location.search).get('abrir') || '').replace(/\D/g, '');
   const irParaAntigos = new URLSearchParams(location.search).get('aba') === 'antigos';
